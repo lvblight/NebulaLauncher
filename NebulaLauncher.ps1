@@ -59,7 +59,7 @@ function Read-VodkaConfig {
     if ([string]::IsNullOrWhiteSpace($dataDir)) { $dataDir = Join-Path $script:AppDataPath 'game-data'; $script:Config.paths | Add-Member -NotePropertyName dataDir -NotePropertyValue $dataDir -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.cacheDir)) { $script:Config.paths | Add-Member -NotePropertyName cacheDir -NotePropertyValue (Join-Path $script:AppDataPath 'cache') -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.bindings)) { $script:Config.paths | Add-Member -NotePropertyName bindings -NotePropertyValue (Join-Path $dataDir 'bindings.ini') -Force }
-    $launchDefaults = [ordered]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='K'; rt='hardware' }
+    $launchDefaults = [ordered]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='K'; rt='hardware'; nebulaAutoProfileKey='' }
     foreach ($entry in $launchDefaults.GetEnumerator()) { if ($null -eq $script:Config.launch.PSObject.Properties[$entry.Key]) { $script:Config.launch | Add-Member -NotePropertyName $entry.Key -NotePropertyValue $entry.Value -Force } }
     if ([string]$script:Config.launch.dlssPreset -match '^[a-z]$') { $script:Config.launch.dlssPreset = ([string]$script:Config.launch.dlssPreset).ToUpperInvariant() }
 
@@ -330,7 +330,11 @@ function Get-HardwareProfile {
     $isNvidiaRtx = $gpuName -match '(?i)RTX\s*\d{4}'
     $hasMfgUnlocker = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll')
     $nativeMfg = [bool]$isRtx50
-    $useMfgUnlocker = [bool]($hasMfgUnlocker -and ($isRtx20 -or $isRtx30 -or $isRtx40))
+    $mfgUnlockerAvailable = [bool]($hasMfgUnlocker -and ($isRtx20 -or $isRtx30 -or $isRtx40))
+    $useMfgUnlocker = $mfgUnlockerAvailable
+    # RTX 30 has DLSS Super Resolution, but NVIDIA Frame Generation is not native to it.
+    # Keep the third-party MFG path opt-in on RTX 30 to avoid adding latency/artifacts by default.
+    if ($isRtx30) { $useMfgUnlocker = $false }
     $hasStreamline = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'streamline')
     if ($nativeMfg -and $hasStreamline) { $frameGeneration = '2x' }
     elseif ($hasStreamline -and $isRtx40) { $frameGeneration = '2x' }
@@ -349,12 +353,31 @@ function Get-HardwareProfile {
     $vramLabel = if ($vramGb -gt 0) { "$vramGb GB" } else { 'VRAM inconnue' }
     $ramLabel = if ($ramGb -gt 0) { "$ramGb GB RAM" } else { 'RAM inconnue' }
     $summary = "$gpuName / $vramLabel • $cpuName • $ramLabel • Frame Generation $frameGeneration"
-    $featureNote = if ($nativeMfg -and $hasStreamline) { 'RTX 50 : 2× par défaut pour la stabilité; 4× et 6× restent sélectionnables.' } elseif ($useMfgUnlocker -and $hasStreamline) { 'MFG-Unlocker présent : 4×/6× sont disponibles, mais Nebula démarre en 2× pour éviter de masquer un faible FPS rendu.' } elseif ($isRtx40 -and $hasStreamline) { 'RTX 40 : Frame Generation DLSS 2×; le multiplicateur supérieur demande le MFG-Unlocker.' } elseif (($isRtx50 -or $isRtx40 -or $isRtx30) -and -not $hasStreamline) { 'Le runtime Streamline manque : Frame Generation reste désactivée; le jeu peut être lancé avec lʼupscaler disponible.' } else { 'Profil automatique basé sur le matériel détecté; une fonction incompatible est désactivée pour ce lancement.' }
+    $featureNote = if ($nativeMfg -and $hasStreamline) { 'RTX 50 : 2× par défaut pour la stabilité; 4× et 6× restent sélectionnables.' } elseif ($isRtx30) { 'RTX 30 : DLSS Super Resolution fonctionne; la Frame Generation NVIDIA native n’est pas prise en charge. MFG tiers reste désactivé par défaut.' } elseif ($useMfgUnlocker -and $hasStreamline) { 'MFG-Unlocker présent : 4×/6× sont disponibles, mais Nebula démarre en 2× pour éviter de masquer un faible FPS rendu.' } elseif ($isRtx40 -and $hasStreamline) { 'RTX 40 : Frame Generation DLSS 2×; le multiplicateur supérieur demande le MFG-Unlocker.' } elseif (($isRtx50 -or $isRtx40 -or $isRtx30) -and -not $hasStreamline) { 'Le runtime Streamline manque : Frame Generation reste désactivée; le jeu peut être lancé avec lʼupscaler disponible.' } else { 'Profil automatique basé sur le matériel détecté; une fonction incompatible est désactivée pour ce lancement.' }
     return [pscustomobject]@{
         GpuName=$gpuName; VramGb=$vramGb; DriverVersion=$driverVersion; CpuName=$cpuName; CpuCores=$cpuCores; LogicalProcessors=$logicalProcessors; CompileJobs=[int][Math]::Max(2,[Math]::Min(24,[Math]::Round($logicalProcessors * 0.75))); RamGb=$ramGb
         Resolution=$resolution; FrameGeneration=$frameGeneration; FrameRate='60'; UpscalerMode=$upscalerMode; TextureDetail=$textureDetail
-        Workers=$workers; RayTracing='hardware'; NativeMfg=$nativeMfg; IsNvidiaRtx=$isNvidiaRtx; IsRtx20=$isRtx20; IsRtx30=$isRtx30; IsRtx40=$isRtx40; SupportsFrameGeneration=[bool]($hasStreamline -and ($nativeMfg -or $isRtx40 -or $useMfgUnlocker)); PreferredUpscaler=$preferredUpscaler
+        Workers=$workers; RayTracing='hardware'; NativeMfg=$nativeMfg; IsNvidiaRtx=$isNvidiaRtx; IsRtx20=$isRtx20; IsRtx30=$isRtx30; IsRtx40=$isRtx40; MfgUnlockerAvailable=$mfgUnlockerAvailable; SupportsFrameGeneration=[bool]($hasStreamline -and ($nativeMfg -or $isRtx40 -or $mfgUnlockerAvailable)); PreferredUpscaler=$preferredUpscaler
         MaxFrameGeneration=$(if($hasStreamline -and ($nativeMfg -or $useMfgUnlocker)){'6x'}elseif($hasStreamline -and $isRtx40){'2x'}else{'off'}); UseMfgUnlocker=$useMfgUnlocker; Summary=$summary; FeatureNote=$featureNote
+    }
+}
+
+function Get-FirstRunHardwareProfileKey {
+    $hw = $script:HardwareProfile
+    if ($hw.GpuName -match '(?i)RTX\s*3070(?:\D|$)' -and $hw.VramGb -eq 8 -and $hw.RamGb -ge 32 -and $hw.CpuName -match '(?i)Ryzen\s+7\s+5800X') {
+        return 'rtx3070-5800x-32gb-v1'
+    }
+    return ''
+}
+
+function Apply-FirstRunHardwareProfile {
+    $profileKey = Get-FirstRunHardwareProfileKey
+    if ([string]::IsNullOrWhiteSpace($profileKey) -or [string]$script:Config.launch.nebulaAutoProfileKey -eq $profileKey) { return }
+    if ((Get-GameProcess).Count -gt 0) { return }
+    Set-DrivingPreset -Quiet
+    if (Save-CurrentSettings) {
+        $script:Config.launch.nebulaAutoProfileKey = $profileKey
+        Save-Json $script:ConfigPath $script:Config
     }
 }
 
@@ -692,8 +715,9 @@ function New-CinematicBackdrop {
     [void]$copy.Children.Add((Txt 'JASON & LUCIA' 26 '#F4F7FB' 'SemiBold'))
     [void]$copy.Children.Add((Txt 'La nuit est à vous.' 16 '#FFD18D' 'SemiBold'))
     [void]$copy.Children.Add((Txt 'Vice City, silhouettes de Jason et Lucia, voiture animée et cœur de Lucia.' 11 '#D5E0EA'))
-    [void]$copy.Children.Add((Txt ($script:HardwareProfile.GpuName + '  •  ' + [string]$script:HardwareProfile.VramGb + ' GB VRAM') 10 '#AFC2D2'))
-    [void]$copy.Children.Add((Txt ('PROFIL AUTO / ' + [string]$script:HardwareProfile.Resolution + ' / FG ' + [string]$script:HardwareProfile.FrameGeneration) 10 '#8AF0DE' 'SemiBold'))
+    [void]$copy.Children.Add((Txt ($script:HardwareProfile.GpuName + '  •  ' + [string]$script:HardwareProfile.VramGb + ' GB VRAM  •  ' + [string]$script:HardwareProfile.RamGb + ' GB RAM') 10 '#AFC2D2'))
+    $autoProfileLabel = if ([string]$script:Config.launch.nebulaAutoProfileKey -eq 'rtx3070-5800x-32gb-v1') { 'PROFIL RTX 3070 / 32 GO APPLIQUÉ • SAUVEGARDE CRÉÉE' } else { 'PROFIL AUTO / ' + [string]$script:HardwareProfile.Resolution + ' / FG ' + [string]$script:HardwareProfile.FrameGeneration }
+    [void]$copy.Children.Add((Txt $autoProfileLabel 10 '#8AF0DE' 'SemiBold'))
     [void]$layout.Children.Add($copy)
     return $layout
 }
@@ -763,7 +787,7 @@ function Page-Graphics {
     $right=Panel 20; $r=New-Object System.Windows.Controls.StackPanel
     [void]$r.Children.Add((Txt 'MOUVEMENT / DÉTAIL' 15 '#F0F5F9' 'SemiBold'))
     [void]$r.Children.Add((ComboRow 'frame_generator' 'Générateur' 'DLSS utilise Streamline et MFG-Unlocker.' @(@('DLSS','dlss'),@('FSR','fsr'),@('XeSS','xess'))))
-    [void]$r.Children.Add((ComboRow 'frame_generation' 'Frame Generation' '2× est le profil conduite. 4× et 6× augmentent les images calculées, pas les images rendues; les multiplicateurs élevés peuvent ajouter latence et images fantômes.' @(@('Désactivé','off'),@('2×','2x'),@('3×','3x'),@('4×','4x'),@('5×','5x'),@('6×','6x'))))
+    [void]$r.Children.Add((ComboRow 'frame_generation' 'Frame Generation' ('Auto : ' + [string]$script:HardwareProfile.FrameGeneration + '. RTX 30 : désactivée par défaut; le MFG tiers se règle manuellement après vérification des runtimes. Les multiplicateurs élevés peuvent ajouter latence et images fantômes.') @(@('Désactivé','off'),@('2×','2x'),@('3×','3x'),@('4×','4x'),@('5×','5x'),@('6×','6x'))))
     [void]$r.Children.Add((ComboRow 'reflex' 'NVIDIA Reflex' 'Réduit la file de rendu quand disponible.' @(@('Boost','boost'),@('On','on'),@('Off','off'),@('Default','default'))))
     [void]$r.Children.Add((Txt 'Le profil DLSS utilise le modèle K pour mieux stabiliser les détails en mouvement.' 10 '#75DACA'))
     [void]$r.Children.Add((ComboRow 'texture_detail' 'Textures' ('Auto : ' + [string]$script:HardwareProfile.TextureDetail + ' sur ' + [string]$script:HardwareProfile.VramGb + ' Go pour limiter les rechargements en conduite.') @(@('Auto / Default','default'),@('Full','full'),@('1 niveau en moins','1 level down'),@('2 niveaux en moins','2 levels down'))))
@@ -778,7 +802,7 @@ function Page-Graphics {
     [void]$a.Children.Add((Txt 'OPTIONS VODKA' 15 '#F0F5F9' 'SemiBold'))
     [void]$a.Children.Add((ComboRow 'subrenderWorkers' 'Workers de rendu' ('Profil auto : ' + [string]$script:HardwareProfile.Workers + ' workers pour ' + [string]$script:HardwareProfile.CpuName + '.') @(@('5','5'),@('6','6'),@('7','7'),@('8','8'))))
     [void]$a.Children.Add((ComboRow 'rt' 'Ray tracing du moteur' 'Choix du moteur : matériel ou désactivé. Laisse ta valeur actuelle pour conserver ton rendu.' @(@('Matériel','hardware'),@('Désactivé','off'))))
-    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Peuvent réduire le temps de préparation mais créer des saccades quand un nouveau pipeline est demandé; désactivés dans le profil automatique.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Peut réduire la latence sans V-Sync.'),@('perfOverlay','HUD au lancement','Le raccourci VODKA en jeu reste F9.'),@('autoMinimize','Réduire Nebula après lancement','Masquer lʼinterface pendant le jeu pour limiter son activité graphique.'),@('ultrawide','Ultrawide','Activer les correctifs dʼécran large VODKA.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker','Activer lʼextension DLSS FG fournie par VODKA.'))) {
+    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Peuvent réduire le temps de préparation mais créer des saccades quand un nouveau pipeline est demandé; désactivés dans le profil automatique.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Peut réduire la latence sans V-Sync.'),@('perfOverlay','HUD au lancement','Le raccourci VODKA en jeu reste F9.'),@('autoMinimize','Réduire Nebula après lancement','Masquer lʼinterface pendant le jeu pour limiter son activité graphique.'),@('ultrawide','Ultrawide','Activer les correctifs dʼécran large VODKA.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker','Option tierce; désactivée par défaut sur RTX 30. XeMFG et ses runtimes doivent être présents.'))) {
         $toggleKey=[string]$entry[0]
         [void]$a.Children.Add((ToggleRow $toggleKey $entry[1] $entry[2] ([bool]$script:Config.launch.$toggleKey)))
     }
@@ -959,11 +983,12 @@ function Start-GameDirect {
     $frameSelection = if($script:Controls.ContainsKey('frame_generation')){Get-ComboValue $script:Controls.frame_generation}else{'off'}
     $mfgPath = Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll'
     $mfgEnabled = $script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgPath)
-    $frameGenSupported = [bool]($script:HardwareProfile.IsRtx40 -or $script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.UseMfgUnlocker -and $mfgEnabled))
+    $xeMfgReady = [string]$script:XeMfgStatus -like 'XeMFG prêt*'
+    $frameGenSupported = [bool]($script:HardwareProfile.IsRtx40 -or $script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.MfgUnlockerAvailable -and $mfgEnabled -and $xeMfgReady))
     if($frameSelection -ne 'off' -and -not $frameGenSupported) {
         Select-Combo $script:Controls.frame_generation 'off'
         Message 'Cette carte ne prend pas en charge le générateur choisi avec les composants détectés. Nebula le désactive pour éviter un échec au démarrage.' 'Mode graphique compatible' 'Warning'
-    } elseif($frameSelection -in @('3x','4x','5x','6x') -and -not ($script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.UseMfgUnlocker -and $mfgEnabled))) {
+    } elseif($frameSelection -in @('3x','4x','5x','6x') -and -not ($script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.MfgUnlockerAvailable -and $mfgEnabled -and $xeMfgReady))) {
         Select-Combo $script:Controls.frame_generation '2x'
         Message 'Le mode multi-images choisi nécessite le MFG-Unlocker compatible ou une RTX 50 native. Nebula limite ce PC à 2×.' 'Frame Generation limitée' 'Warning'
     }
@@ -1351,6 +1376,7 @@ try {
         $script:NavButtons[$name]=$button; [void]$navStack.Children.Add($button)
     }
     Set-Page 'graphics'
+    Apply-FirstRunHardwareProfile
     Set-Page 'home'
     [void]$script:Window.ShowDialog()
 } catch {
