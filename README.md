@@ -1,6 +1,6 @@
 # Nebula Launcher
 
-Lanceur Windows autonome avec détection matérielle et profil graphique adaptatif. L'interface VODKA séparée n'est pas requise : Nebula démarre directement le moteur. Il n'embarque aucun fichier du jeu, de sauvegarde ou de mod.
+Lanceur Windows autonome avec détection matérielle et profil graphique adaptatif. L'interface VODKA séparée n'est pas requise : Nebula démarre directement le moteur. Il n'embarque aucun exécutable du jeu, aucune sauvegarde personnelle ni DLL de mod; l'illustration du launcher est intégrée séparément.
 
 ## Installation
 
@@ -35,7 +35,7 @@ Sur les GPU RTX 20 à 50, Nebula vérifie les runtimes Intel XeSS requis par XeM
 Sur Windows avec le compilateur .NET Framework fourni avec le système:
 
 ```powershell
-    .\Build-Release.ps1 -Version 0.1.9 -Repository lvblight/NebulaLauncher
+    .\Build-Release.ps1 -Version 1.0.1 -Repository lvblight/NebulaLauncher
 ```
 
 La compilation crée `dist\NebulaLauncher.exe` et `dist\NebulaUpdate.json`.

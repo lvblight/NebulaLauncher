@@ -18,7 +18,11 @@ $scriptResource = Join-Path $dist 'NebulaLauncherScript.build.ps1'
 $scriptText = [System.IO.File]::ReadAllText($ps1)
 # Windows PowerShell 5.1 decodes -File as ANSI unless the script starts with a UTF-8 BOM.
 [System.IO.File]::WriteAllText($scriptResource, $scriptText, [System.Text.UTF8Encoding]::new($true))
-& $csc /nologo /target:winexe /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll "/resource:$scriptResource,NebulaLauncherScript" "/out:$exe" $hostPath
+$resourceArgs = @("/resource:$scriptResource,NebulaLauncherScript")
+$heroArt = Join-Path $root 'assets\jason-lucia-robbery.jpg'
+if (-not (Test-Path -LiteralPath $heroArt -PathType Leaf)) { throw "Visuel de fond introuvable : $heroArt" }
+$resourceArgs += "/resource:$heroArt,NebulaHeroArt"
+& $csc /nologo /target:winexe /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll $resourceArgs "/out:$exe" $hostPath
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) { throw 'Échec de compilation du lanceur.' }
 $manifest = [ordered]@{
     version = "$Version.0"

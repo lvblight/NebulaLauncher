@@ -32,6 +32,8 @@ internal static class NebulaLauncherHost
                 return 0;
             }
 
+            ExtractEmbeddedArt(appRoot);
+
             byte[] scriptBytes;
             using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("NebulaLauncherScript"))
             {
@@ -100,6 +102,39 @@ internal static class NebulaLauncherHost
             File.AppendAllText(Path.Combine(appRoot, "startup-errors.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine + message + Environment.NewLine + Environment.NewLine, new UTF8Encoding(false));
         }
         catch { }
+    }
+
+    private static void ExtractEmbeddedArt(string appRoot)
+    {
+        using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("NebulaHeroArt"))
+        {
+            if (resource == null) return;
+            using (MemoryStream buffer = new MemoryStream())
+            {
+                resource.CopyTo(buffer);
+                byte[] art = buffer.ToArray();
+                string assetDir = Path.Combine(appRoot, "assets");
+                string assetPath = Path.Combine(assetDir, "jason-lucia-robbery.jpg");
+                bool write = !File.Exists(assetPath);
+                if (!write)
+                {
+                    byte[] current = File.ReadAllBytes(assetPath);
+                    write = current.Length != art.Length;
+                    if (!write)
+                    {
+                        for (int i = 0; i < art.Length; i++)
+                        {
+                            if (art[i] != current[i]) { write = true; break; }
+                        }
+                    }
+                }
+                if (write)
+                {
+                    Directory.CreateDirectory(assetDir);
+                    File.WriteAllBytes(assetPath, art);
+                }
+            }
+        }
     }
 
     private static bool TryInstallUpdate()

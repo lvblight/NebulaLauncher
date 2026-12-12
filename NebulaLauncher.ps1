@@ -45,7 +45,7 @@ function Read-VodkaConfig {
         $dataDir = Join-Path $script:AppDataPath 'game-data'
         $script:Config = [pscustomobject]@{
             paths = [pscustomobject]@{ gameDir=$gameDir; dataDir=$dataDir; cacheDir=(Join-Path $script:AppDataPath 'cache'); bindings=(Join-Path $dataDir 'bindings.ini'); larpExe=(Join-Path $script:RuntimeRoot 'vodka.exe') }
-        launch = [pscustomobject]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; vsync=$false; allowTearing=$true; perfOverlay=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='K'; rt='hardware' }
+        launch = [pscustomobject]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='K'; rt='hardware' }
         }
     }
     if ($null -eq $script:Config.paths) { $script:Config | Add-Member -NotePropertyName paths -NotePropertyValue ([pscustomobject]@{}) -Force }
@@ -59,7 +59,7 @@ function Read-VodkaConfig {
     if ([string]::IsNullOrWhiteSpace($dataDir)) { $dataDir = Join-Path $script:AppDataPath 'game-data'; $script:Config.paths | Add-Member -NotePropertyName dataDir -NotePropertyValue $dataDir -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.cacheDir)) { $script:Config.paths | Add-Member -NotePropertyName cacheDir -NotePropertyValue (Join-Path $script:AppDataPath 'cache') -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.bindings)) { $script:Config.paths | Add-Member -NotePropertyName bindings -NotePropertyValue (Join-Path $dataDir 'bindings.ini') -Force }
-    $launchDefaults = [ordered]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; vsync=$false; allowTearing=$true; perfOverlay=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='K'; rt='hardware' }
+    $launchDefaults = [ordered]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='K'; rt='hardware' }
     foreach ($entry in $launchDefaults.GetEnumerator()) { if ($null -eq $script:Config.launch.PSObject.Properties[$entry.Key]) { $script:Config.launch | Add-Member -NotePropertyName $entry.Key -NotePropertyValue $entry.Value -Force } }
     if ([string]$script:Config.launch.dlssPreset -match '^[a-z]$') { $script:Config.launch.dlssPreset = ([string]$script:Config.launch.dlssPreset).ToUpperInvariant() }
 
@@ -419,7 +419,13 @@ function Get-GameProcess {
     @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(vodka|game_scarlett_master|gta6)$' })
 }
 
+$script:ColorMap = @{
+    '#101B2A'='#17111C'; '#111B2A'='#1A1420'; '#111E2B'='#1C1421'; '#0A1421'='#15101C'; '#0A1420'='#15101C'; '#0A1320'='#15101C'; '#0B1421'='#17111D'; '#0B1420'='#17111D'; '#142031'='#201824'; '#142338'='#241427'; '#14283A'='#2A1728'; '#101827'='#17101C'; '#101A28'='#17101C'; '#10243C'='#211227'; '#0C1A2A'='#17101D'; '#0B1B2A'='#160B1B'; '#080F1A'='#0C0810'; '#07101C'='#0B0711'; '#07101A'='#0B0711'; '#0D1725'='#170D1C'; '#131326'='#271122'; '#1A2030'='#211725'; '#172A3B'='#29192D'; '#1D5362'='#A62D64'; '#26384B'='#423149'; '#263A4D'='#423149'; '#2B3C4F'='#423149'; '#34485C'='#503A54'; '#2A3A4B'='#49354D'; '#1D2D3E'='#3D2A42'; '#2C4054'='#493249'; '#17283A'='#3A2439'; '#1B2B3C'='#3C263B'; '#3A938B'='#D84890'; '#397D7A'='#D84890'; '#3C9C91'='#F55DA4'; '#17484A'='#702343'; '#193943'='#54213E'; '#154445'='#48203A'; '#161E2B'='#241523'; '#503141'='#6E3150'; '#2A1D2A'='#3B1A2A'; '#483454'='#572A51'; '#743A67'='#8E3974'; '#326F83'='#6A3167'; '#00743A'='#8E3974';
+    '#58DCC8'='#FF65A8'; '#60DFCE'='#FF73B7'; '#8AF0DE'='#FFABD0'; '#7BE6D6'='#FF8FC4'; '#68E8D6'='#FF5FA2'; '#69D8D0'='#FF5FA2'; '#68DCD0'='#FF6AAE'; '#56D6D0'='#FF61A7'; '#79EFDC'='#FFB3D2'; '#79C1B5'='#FB7FB4'; '#8BD7D0'='#FFB4D3'; '#74AAA9'='#B06D8F'; '#42D5C2'='#FF5FA2'; '#84D9C9'='#FF85BE'; '#6EDBCB'='#FF7AB6'; '#6FE0C8'='#FF82BA'; '#75DACA'='#FF99C7'; '#87DCCD'='#FF91C4'; '#61DCC9'='#FF7EB8'; '#7C91A6'='#B7A5B6'; '#62778D'='#A08FA5'; '#61758A'='#A08FA5'; '#73869A'='#A998A8'; '#8294A7'='#A998A8'; '#8596A8'='#A998A8'; '#899BAD'='#AE9BAE'; '#91A5B8'='#B6A5B5'; '#95A6B8'='#B7A7B7'; '#A6B7C7'='#C0AFC0'; '#A8B7C6'='#BDAEBC'; '#A8B7C7'='#BDAEBC'; '#A9B8C6'='#C2B2C1'; '#AAB8C6'='#C2B2C1'; '#AFC2D2'='#CDBBCC'; '#B6C5D2'='#D1C0CF'; '#B8C8D6'='#D0BFCE'; '#B9C9D6'='#D1C2D0'; '#BBC8D6'='#D0C0CE'; '#C0CCD8'='#DDCAD8'; '#C1CEDA'='#DDCAD8'; '#C5D0DC'='#DDCDD9'; '#D1A889'='#E7A8BF'; '#D5E0EA'='#E7DDE6'; '#D7E2EC'='#F0E5EF'; '#E1E9F1'='#F6EDF5'; '#E1EAF2'='#F6EDF5'; '#E4FFF8'='#FFF2FA'; '#E5EDF5'='#F7F1F6'; '#E7EDF5'='#F7F1F6'; '#E8F0F7'='#F4ECF3'; '#EDF4FA'='#F7EFF6'; '#EEF4FA'='#F7EFF6'; '#F0F5F9'='#FFF7FC'; '#F1F6FA'='#FFF7FC'; '#F3F7FB'='#FFF7FC'; '#F4F7FB'='#FFF7FC'; '#FFBF98'='#FF9BBA'; '#FFBD96'='#FF9BBA'; '#FF9D8F'='#FF6D96'; '#FFD18D'='#F6B1D0';
+}
+
 function Brush([string]$Color) {
+    if ($script:ColorMap.ContainsKey($Color)) { $Color = $script:ColorMap[$Color] }
     $converter=New-Object System.Windows.Media.BrushConverter
     return $converter.ConvertFromString($Color)
 }
@@ -439,12 +445,12 @@ function Txt([string]$Text,[double]$Size=13,[string]$Color='#E5EDF5',[string]$We
 
 function Panel([double]$Padding=20) {
     $b = New-Object System.Windows.Controls.Border
-    $b.CornerRadius = [System.Windows.CornerRadius]::new(17)
+    $b.CornerRadius = [System.Windows.CornerRadius]::new(18)
     $b.Padding = [System.Windows.Thickness]::new($Padding)
     $b.Margin = [System.Windows.Thickness]::new(0,0,14,14)
     $b.Background = Brush '#101B2A'; $b.BorderBrush = Brush '#26384B'; $b.BorderThickness = [System.Windows.Thickness]::new(1)
     $fx = New-Object System.Windows.Media.Effects.DropShadowEffect
-    $fx.BlurRadius = 21; $fx.ShadowDepth = 5; $fx.Opacity = .18; $b.Effect = $fx
+    $fx.Color=[System.Windows.Media.Color]::FromRgb(224,72,145); $fx.BlurRadius = 24; $fx.ShadowDepth = 4; $fx.Opacity = .15; $b.Effect = $fx
     return $b
 }
 
@@ -456,6 +462,7 @@ function Button([string]$Label,[scriptblock]$Click,[bool]$Primary=$false) {
     $b.BorderBrush = Brush $(if($Primary){'#3C9C91'}else{'#2A3A4B'})
     $b.Foreground = Brush $(if($Primary){'#E4FFF8'}else{'#D7E2EC'})
     $b.FontWeight = [System.Windows.FontWeights]::SemiBold; $b.Cursor = [System.Windows.Input.Cursors]::Hand
+    $b.MinHeight=40; $b.FocusVisualStyle=$null
     $handler = {
         try { & $Click }
         catch {
@@ -480,19 +487,19 @@ function Style-ComboItem($Item) {
 }
 
 function ComboRow([string]$Key,[string]$Label,[string]$Hint,[array]$Options) {
-    $grid = New-Object System.Windows.Controls.Grid; $grid.Margin = [System.Windows.Thickness]::new(0,8,0,8)
+    $grid = New-Object System.Windows.Controls.Grid; $grid.Margin = [System.Windows.Thickness]::new(0,9,0,9)
     $c1 = New-Object System.Windows.Controls.ColumnDefinition; $c1.Width = [System.Windows.GridLength]::new(1,[System.Windows.GridUnitType]::Star)
-    $c2 = New-Object System.Windows.Controls.ColumnDefinition; $c2.Width = [System.Windows.GridLength]::new(205)
+    $c2 = New-Object System.Windows.Controls.ColumnDefinition; $c2.Width = [System.Windows.GridLength]::new(225)
     [void]$grid.ColumnDefinitions.Add($c1); [void]$grid.ColumnDefinitions.Add($c2)
     $text = New-Object System.Windows.Controls.StackPanel
     [void]$text.Children.Add((Txt $Label 12 '#E1E9F1' 'SemiBold'))
     [void]$text.Children.Add((Txt $Hint 10 '#8294A7'))
     [void]$grid.Children.Add($text)
-    $combo = New-Object System.Windows.Controls.ComboBox; $combo.Height = 35; $combo.VerticalContentAlignment = 'Center'
-    $combo.Padding = [System.Windows.Thickness]::new(8,3,8,3)
+    $combo = New-Object System.Windows.Controls.ComboBox; $combo.Height = 39; $combo.VerticalContentAlignment = 'Center'
+    $combo.Padding = [System.Windows.Thickness]::new(10,4,10,4); $combo.FontSize=12; $combo.FontWeight=[System.Windows.FontWeights]::SemiBold
     $combo.Background = Brush '#0A1421'; $combo.Foreground = Brush '#E8F0F7'; $combo.BorderBrush = Brush '#34485C'
     foreach($pair in $Options) { $item = New-Object System.Windows.Controls.ComboBoxItem; $item.Content=$pair[0]; $item.Tag=[string]$pair[1]; $item=Style-ComboItem $item; [void]$combo.Items.Add($item) }
-    if ($Key -in @('console','resolution','subrenderWorkers')) { $value = [string]$script:Config.launch.$Key }
+    if ($Key -in @('console','resolution','subrenderWorkers','dlssPreset','rt','perfOverlayMode')) { $value = [string]$script:Config.launch.$Key }
     else { $value = [string]$script:Ini[$Key.ToLowerInvariant()] }
     if ([string]::IsNullOrWhiteSpace($value)) { $value = 'default' }
     if ($Key -eq 'subrenderWorkers' -and [string]::IsNullOrWhiteSpace([string]$script:Config.launch.subrenderWorkers)) { $value = '8' }
@@ -515,8 +522,9 @@ function Get-ComboValue($Combo) {
 
 function Set-DrivingPreset([switch]$Quiet) {
     $hw = $script:HardwareProfile
-    if ($null -eq $script:Config.launch.PSObject.Properties['dlssPreset']) { $script:Config.launch | Add-Member -NotePropertyName dlssPreset -NotePropertyValue 'k' -Force }
+    if ($null -eq $script:Config.launch.PSObject.Properties['dlssPreset']) { $script:Config.launch | Add-Member -NotePropertyName dlssPreset -NotePropertyValue 'K' -Force }
     else { $script:Config.launch.dlssPreset = 'K' }
+    if($script:Controls.ContainsKey('dlssPreset')) { Select-Combo $script:Controls['dlssPreset'] 'K' }
     if($script:Controls.ContainsKey('frame_generation')) { Select-Combo $script:Controls['frame_generation'] ([string]$hw.FrameGeneration) }
     if($script:Controls.ContainsKey('resolution')) { Select-Combo $script:Controls['resolution'] ([string]$hw.Resolution) }
     if($script:Controls.ContainsKey('upscaler')) { Select-Combo $script:Controls['upscaler'] ([string]$hw.PreferredUpscaler) }
@@ -535,7 +543,7 @@ function Set-DrivingPreset([switch]$Quiet) {
 }
 function ToggleRow([string]$Key,[string]$Title,[string]$Hint,[bool]$Value) {
     $check = New-Object System.Windows.Controls.CheckBox; $check.IsChecked=$Value; $check.Margin=[System.Windows.Thickness]::new(0,8,0,8)
-    $check.Foreground=Brush '#E1E9F1'; $check.FontSize=12
+    $check.Foreground=Brush '#E1E9F1'; $check.FontSize=12; $check.Margin=[System.Windows.Thickness]::new(0,10,0,10)
     $body=New-Object System.Windows.Controls.StackPanel
     [void]$body.Children.Add((Txt $Title 12 '#E7EDF5' 'SemiBold')); [void]$body.Children.Add((Txt $Hint 10 '#8596A8'))
     $check.Content=$body; $script:Controls[$Key]=$check
@@ -544,6 +552,7 @@ function ToggleRow([string]$Key,[string]$Title,[string]$Hint,[bool]$Value) {
 
 function Header([string]$Tag,[string]$Title,[string]$Description) {
     $s=New-Object System.Windows.Controls.StackPanel; $s.Margin=[System.Windows.Thickness]::new(0,0,0,17)
+    $accent=New-Object System.Windows.Controls.Border; $accent.Width=42; $accent.Height=3; $accent.HorizontalAlignment='Left'; $accent.CornerRadius=[System.Windows.CornerRadius]::new(2); $accent.Background=Brush '#58DCC8'; $accent.Margin=[System.Windows.Thickness]::new(0,0,0,9); [void]$s.Children.Add($accent)
     [void]$s.Children.Add((Txt $Tag 9 '#60DFCE' 'Bold')); [void]$s.Children.Add((Txt $Title 27 '#F1F6FA' 'SemiBold')); [void]$s.Children.Add((Txt $Description 12 '#95A6B8'))
     return $s
 }
@@ -737,13 +746,19 @@ function Page-Graphics {
     [void]$presetBody.Children.Add((Txt ('PC détecté : ' + $script:HardwareProfile.GpuName + ' / ' + $script:HardwareProfile.CpuName + '. Profil automatique : résolution, upscaler, plafond FPS, threads de rendu et Frame Generation compatibles.') 10 '#91A5B8'))
     [void]$presetBody.Children.Add((Button 'APPLIQUER LE PROFIL COMPATIBLE' { Set-DrivingPreset } $true))
     $presetCard.Child=$presetBody; [void]$script:Stack.Children.Add($presetCard)
+    $memoryCard=Panel 14; $memoryBody=New-Object System.Windows.Controls.StackPanel
+    [void]$memoryBody.Children.Add((Txt 'MÉMOIRE VIDÉO / AUTO' 12 '#60DFCE' 'Bold'))
+    [void]$memoryBody.Children.Add((Txt ([string]$script:HardwareProfile.VramGb + ' Go détectés • budget de streaming laissé en automatique') 11 '#F0F5F9' 'SemiBold'))
+    [void]$memoryBody.Children.Add((Txt 'Pas de plafond fixe forcé : une limite trop basse peut faire recharger ou disparaître les textures. Les réglages graphiques actuels restent inchangés tant que tu ne les appliques pas.' 10 '#95A6B8'))
+    $memoryCard.Child=$memoryBody; [void]$script:Stack.Children.Add($memoryCard)
     $grid=New-Object System.Windows.Controls.Grid; $c1=New-Object System.Windows.Controls.ColumnDefinition; $c2=New-Object System.Windows.Controls.ColumnDefinition; $c1.Width=[System.Windows.GridLength]::new(1,[System.Windows.GridUnitType]::Star); $c2.Width=$c1.Width; [void]$grid.ColumnDefinitions.Add($c1); [void]$grid.ColumnDefinitions.Add($c2)
     $left=Panel 20; $l=New-Object System.Windows.Controls.StackPanel
     [void]$l.Children.Add((Txt 'RENDU / SORTIE' 15 '#F0F5F9' 'SemiBold'))
     [void]$l.Children.Add((ComboRow 'console' 'Profil console' 'Series S est le profil courant.' @(@('Series S','series-s'),@('Series X','series-x'))))
     [void]$l.Children.Add((ComboRow 'resolution' 'Résolution' '1080p réduit la charge de rendu et de mémoire pendant les trajets rapides.' @(@('Auto / Default','default'),@('1080p  •  1920×1080','1920x1080'),@('1440p  •  2560×1440','2560x1440'),@('4K  •  3840×2160','3840x2160'))))
     [void]$l.Children.Add((ComboRow 'upscaler' 'Upscaler' ('Choix automatique actuel : ' + [string]$script:HardwareProfile.PreferredUpscaler + '.') @(@('DLSS','dlss'),@('FSR','fsr'),@('XeSS','xess'),@('Default','default'))))
-    [void]$l.Children.Add((ComboRow 'upscaler_mode' 'Mode qualité' 'Native / DLAA est réservé au profil Series X.' @(@('Ultra Quality','ultra quality'),@('Quality','quality'),@('Balanced','balanced'),@('Performance','performance'),@('Ultra Performance','ultra performance'),@('Native / DLAA','native'),@('Default','default'))))
+    [void]$l.Children.Add((ComboRow 'upscaler_mode' 'Mode qualité DLSS / upscaler' 'Choisis qualité, équilibré, performance, Ultra Performance ou DLAA si le moteur le propose.' @(@('Ultra Quality','ultra quality'),@('Quality','quality'),@('Balanced','balanced'),@('Performance','performance'),@('Ultra Performance','ultra performance'),@('Native / DLAA','native'),@('Default','default'))))
+    [void]$l.Children.Add((ComboRow 'dlssPreset' 'DLSS — modèle' 'Preset transmis au moteur au prochain lancement. K reste ton choix actuel; M/L/J demandent un runtime DLSS compatible.' @(@('Automatique','default'),@('M — récent','M'),@('L','L'),@('K — actuel','K'),@('J','J'),@('E — ancien','E'),@('D — ancien','D'),@('C — ancien','C'),@('B — ancien','B'),@('A — ancien','A'))))
     $left.Child=$l; [System.Windows.Controls.Grid]::SetColumn($left,0); [void]$grid.Children.Add($left)
     $right=Panel 20; $r=New-Object System.Windows.Controls.StackPanel
     [void]$r.Children.Add((Txt 'MOUVEMENT / DÉTAIL' 15 '#F0F5F9' 'SemiBold'))
@@ -762,10 +777,12 @@ function Page-Graphics {
     $advanced=Panel 20; $a=New-Object System.Windows.Controls.StackPanel
     [void]$a.Children.Add((Txt 'OPTIONS VODKA' 15 '#F0F5F9' 'SemiBold'))
     [void]$a.Children.Add((ComboRow 'subrenderWorkers' 'Workers de rendu' ('Profil auto : ' + [string]$script:HardwareProfile.Workers + ' workers pour ' + [string]$script:HardwareProfile.CpuName + '.') @(@('5','5'),@('6','6'),@('7','7'),@('8','8'))))
-    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Peuvent réduire le temps de préparation mais créer des saccades quand un nouveau pipeline est demandé; désactivés dans le profil automatique.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Peut réduire la latence sans V-Sync.'),@('perfOverlay','HUD au lancement','Le raccourci VODKA en jeu reste F9.'),@('ultrawide','Ultrawide','Activer les correctifs dʼécran large VODKA.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker','Activer lʼextension DLSS FG fournie par VODKA.'))) {
+    [void]$a.Children.Add((ComboRow 'rt' 'Ray tracing du moteur' 'Choix du moteur : matériel ou désactivé. Laisse ta valeur actuelle pour conserver ton rendu.' @(@('Matériel','hardware'),@('Désactivé','off'))))
+    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Peuvent réduire le temps de préparation mais créer des saccades quand un nouveau pipeline est demandé; désactivés dans le profil automatique.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Peut réduire la latence sans V-Sync.'),@('perfOverlay','HUD au lancement','Le raccourci VODKA en jeu reste F9.'),@('autoMinimize','Réduire Nebula après lancement','Masquer lʼinterface pendant le jeu pour limiter son activité graphique.'),@('ultrawide','Ultrawide','Activer les correctifs dʼécran large VODKA.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker','Activer lʼextension DLSS FG fournie par VODKA.'))) {
         $toggleKey=[string]$entry[0]
         [void]$a.Children.Add((ToggleRow $toggleKey $entry[1] $entry[2] ([bool]$script:Config.launch.$toggleKey)))
     }
+    [void]$a.Children.Add((ComboRow 'perfOverlayMode' 'Taille du HUD FPS / VRAM' 'Le mode moyen affiche le compteur et les mesures dès le lancement. F9 bascule le HUD en jeu.' @(@('Compact','mini'),@('Moyen — FPS + mesures','medium'))))
     [void]$a.Children.Add((Txt 'Le profil adapte résolution, upscaler, plafond FPS, threads et Frame Generation au matériel détecté; le reste des options reste modifiable.' 11 '#87DCCD'))
     [void]$a.Children.Add((Txt $script:HardwareProfile.FeatureNote 11 '#FFBD96'))
     [void]$a.Children.Add((Txt 'Profil conduite : Draw Distance 90%, foule et trafic 75%; les curseurs restent modifiables en direct dans F10 → Graphics.' 11 '#B8C8D6'))
@@ -780,7 +797,7 @@ function Page-Graphics {
     $fx.Child=$f; [void]$script:Stack.Children.Add($fx)
     $keys=Panel 17; $k=New-Object System.Windows.Controls.StackPanel
     [void]$k.Children.Add((Txt 'TOUCHES EN JEU' 13 '#F0F5F9' 'SemiBold'))
-    [void]$k.Children.Add((Txt 'F9  HUD FPS     •     F10  panneau de réglages VODKA     •     Alt+Entrée  fenêtré sans bordure' 11 '#C1CEDA'))
+    [void]$k.Children.Add((Txt 'F9 HUD FPS  /  F10 réglages VODKA  /  Delete Menyoo 4.1  /  Alt+Entrée sans bordure' 11 '#C1CEDA'))
     [void]$k.Children.Add((Txt 'Nebula prépare les réglages VODKA avant le prochain lancement; il ne sʼinjecte pas dans le jeu.' 10 '#8294A7'))
     $keys.Child=$k; [void]$script:Stack.Children.Add($keys)
     $buttons=New-Object System.Windows.Controls.WrapPanel
@@ -795,10 +812,10 @@ function Save-Profile {
     $profiles=@(); if(Test-Path $script:ProfilePath){try{$profiles=@(Get-Content $script:ProfilePath -Raw | ConvertFrom-Json)}catch{}}
     $profiles=@($profiles | Where-Object {$_.name -ne $name})
     $values=[ordered]@{}
-    foreach($key in @('console','resolution','upscaler','upscaler_mode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','draw_scale','crowd_density','traffic_density','frame_rate','hdr','subrenderWorkers','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')) {
+    foreach($key in @('console','resolution','upscaler','upscaler_mode','dlssPreset','rt','perfOverlayMode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','draw_scale','crowd_density','traffic_density','frame_rate','hdr','subrenderWorkers','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')) {
         if($script:Controls.ContainsKey($key)){ $values[$key]=[string]$script:Controls[$key].SelectedItem.Tag }
     }
-    foreach($key in @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','ultrawide','weatherFix','skipIntro','useMfgUnlocker')) { $values[$key]=[bool]$script:Controls[$key].IsChecked }
+    foreach($key in @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','autoMinimize','ultrawide','weatherFix','skipIntro','useMfgUnlocker')) { $values[$key]=[bool]$script:Controls[$key].IsChecked }
     $saved=[pscustomobject]@{name=$name.Trim();values=$values}
     $profiles+= $saved
     Save-Json $script:ProfilePath $profiles
@@ -821,7 +838,11 @@ function Save-CurrentSettings {
         $script:Config.launch.console=([string]$script:Controls.console.SelectedItem.Tag)
         $script:Config.launch.resolution=([string]$script:Controls.resolution.SelectedItem.Tag)
         $script:Config.launch.subrenderWorkers=[int]$script:Controls.subrenderWorkers.SelectedItem.Tag
-        foreach($key in @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','ultrawide','weatherFix','skipIntro','useMfgUnlocker')){$script:Config.launch.$key=[bool]$script:Controls[$key].IsChecked}
+        $script:Config.launch.dlssPreset=[string]$script:Controls.dlssPreset.SelectedItem.Tag
+        $script:Config.launch.rt=[string]$script:Controls.rt.SelectedItem.Tag
+        $script:Config.launch.perfOverlayMode=[string]$script:Controls.perfOverlayMode.SelectedItem.Tag
+        foreach($key in @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','autoMinimize','ultrawide','weatherFix','skipIntro','useMfgUnlocker')){$script:Config.launch.$key=[bool]$script:Controls[$key].IsChecked}
+        $script:Config.launch.perfOverlay=[bool]($script:Controls.perfOverlay.IsChecked -and $script:Config.launch.perfOverlayMode -ne 'off')
         Save-Json $script:ConfigPath $script:Config
         $ini=@{}
         foreach($key in @('upscaler','upscaler_mode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','draw_scale','crowd_density','traffic_density','frame_rate','hdr','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')){$ini[$key]=[string]$script:Controls[$key].SelectedItem.Tag}
@@ -985,7 +1006,7 @@ function Start-GameDirect {
         LARP_LAZY_PIPELINES=$(if($launch.lazyPipelines){'1'}else{$null})
         LARP_VSYNC=$(if($launch.vsync){'1'}else{'0'})
         LARP_ALLOW_TEARING=$(if($launch.allowTearing){'1'}else{'0'})
-        LARP_PERF_OVERLAY=$(if($launch.perfOverlay){'mini'}else{$null})
+        LARP_PERF_OVERLAY=$(if($launch.perfOverlay){if($launch.perfOverlayMode -in @('mini','medium')){[string]$launch.perfOverlayMode}else{'medium'}}else{$null})
         LARP_ULTRAWIDE=$(if($launch.ultrawide){'1'}else{$null})
         LARP_WEATHER_FIX=$(if($launch.weatherFix){'1'}else{$null})
         LARP_DS_TRIGGERS=$(if($launch.dsTriggers){'1'}else{'0'})
@@ -1015,6 +1036,7 @@ function Start-GameDirect {
         if($launch.skipIntro){$arguments += ' -- -skipToIIS'}
         $process=Start-Process -FilePath $script:CorePath -ArgumentList $arguments -WorkingDirectory $script:CoreRoot -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
         Message ("Nebula a démarré le jeu directement avec le cœur VODKA. PID " + $process.Id + [Environment]::NewLine + "Journaux : " + $script:LogPath) 'Lancement direct' 'Information'
+        if($launch.autoMinimize){$script:Window.WindowState='Minimized'}
     } catch {
         Message ("Échec du lancement direct : " + $_.Exception.Message) 'Lancement échoué' 'Error'
     } finally {
@@ -1203,61 +1225,64 @@ try {
         Title="Nebula Launcher" Width="1400" Height="900" MinWidth="1120" MinHeight="760"
         WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResizeWithGrip"
         AllowsTransparency="True" Background="Transparent" FontFamily="Segoe UI">
-  <Border CornerRadius="22" BorderBrush="#2C4054" BorderThickness="1" Background="#080F1A" SnapsToDevicePixels="True">
+  <Border CornerRadius="24" BorderBrush="#493249" BorderThickness="1" Background="#0C0810" SnapsToDevicePixels="True">
     <Grid ClipToBounds="True">
       <Grid.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-          <GradientStop Color="#07101C" Offset="0"/>
-          <GradientStop Color="#0D1725" Offset="0.52"/>
-          <GradientStop Color="#131326" Offset="1"/>
+          <GradientStop Color="#0B0711" Offset="0"/>
+          <GradientStop Color="#170D1C" Offset="0.52"/>
+          <GradientStop Color="#271122" Offset="1"/>
         </LinearGradientBrush>
       </Grid.Background>
+      <Image x:Name="HeroArt" Stretch="UniformToFill" Opacity="0.52" IsHitTestVisible="False" ToolTip="Illustration de fond Nebula"/>
+      <Rectangle Fill="#B20C0613" IsHitTestVisible="False"/>
       <Canvas IsHitTestVisible="False" Opacity="0.46" ClipToBounds="True">
         <Ellipse Width="520" Height="260" Canvas.Left="610" Canvas.Top="-140">
-          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#326F83" Offset="0"/><GradientStop Color="#00326F83" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#5AFF62AA" Offset="0"/><GradientStop Color="#00FF62AA" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
         </Ellipse>
         <Ellipse Width="430" Height="210" Canvas.Left="1040" Canvas.Top="530">
-          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#743A67" Offset="0"/><GradientStop Color="#00743A67" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#8046298A" Offset="0"/><GradientStop Color="#0046298A" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
         </Ellipse>
-        <Path Fill="#0B1B2A" Opacity="0.82" Data="M0,640 L0,520 70,520 70,470 118,470 118,535 170,535 170,435 224,435 224,500 265,500 265,390 324,390 324,530 375,530 375,460 424,460 424,535 470,535 470,410 530,410 530,510 580,510 580,370 635,370 635,515 680,515 680,450 735,450 735,530 790,530 790,400 838,400 838,525 900,525 900,435 955,435 955,500 1000,500 1000,365 1058,365 1058,520 1110,520 1110,445 1160,445 1160,525 1220,525 1220,400 1272,400 1272,520 1332,520 1332,450 1400,450 1400,640 Z"/>
-        <Path Fill="#142338" Opacity="0.68" Data="M0,674 L0,590 55,590 55,540 105,540 105,610 163,610 163,500 211,500 211,590 280,590 280,470 330,470 330,625 385,625 385,555 446,555 446,625 504,625 504,490 561,490 561,605 620,605 620,458 675,458 675,615 728,615 728,520 785,520 785,628 850,628 850,475 904,475 904,605 960,605 960,540 1020,540 1020,630 1080,630 1080,500 1138,500 1138,615 1190,615 1190,535 1255,535 1255,628 1310,628 1310,530 1400,530 1400,674 Z"/>
-        <Path Stroke="#42D5C2" StrokeThickness="1" Opacity="0.22" Data="M0,642 L1400,642"/>
+        <Path Fill="#160B1B" Opacity="0.82" Data="M0,640 L0,520 70,520 70,470 118,470 118,535 170,535 170,435 224,435 224,500 265,500 265,390 324,390 324,530 375,530 375,460 424,460 424,535 470,535 470,410 530,410 530,510 580,510 580,370 635,370 635,515 680,515 680,450 735,450 735,530 790,530 790,400 838,400 838,525 900,525 900,435 955,435 955,500 1000,500 1000,365 1058,365 1058,520 1110,520 1110,445 1160,445 1160,525 1220,525 1220,400 1272,400 1272,520 1332,520 1332,450 1400,450 1400,640 Z"/>
+        <Path Fill="#241427" Opacity="0.68" Data="M0,674 L0,590 55,590 55,540 105,540 105,610 163,610 163,500 211,500 211,590 280,590 280,470 330,470 330,625 385,625 385,555 446,555 446,625 504,625 504,490 561,490 561,605 620,605 620,458 675,458 675,615 728,615 728,520 785,520 785,628 850,628 850,475 904,475 904,605 960,605 960,540 1020,540 1020,630 1080,630 1080,500 1138,500 1138,615 1190,615 1190,535 1255,535 1255,628 1310,628 1310,530 1400,530 1400,674 Z"/>
+        <Path Stroke="#FF4F9A" StrokeThickness="1" Opacity="0.3" Data="M0,642 L1400,642"/>
       </Canvas>
       <Grid>
         <Grid.RowDefinitions><RowDefinition Height="72"/><RowDefinition Height="*"/><RowDefinition Height="26"/></Grid.RowDefinitions>
-        <Border x:Name="HeaderDrag" Grid.Row="0" Background="#620B1421" BorderBrush="#17283A" BorderThickness="0,0,0,1">
+        <Border x:Name="HeaderDrag" Grid.Row="0" Background="#75140B19" BorderBrush="#3A2439" BorderThickness="0,0,0,1">
           <Grid Margin="24,0,18,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Border Width="38" Height="38" CornerRadius="12" Background="#154445" BorderBrush="#3A938B" BorderThickness="1">
-                <TextBlock Text="N" Foreground="#79EFDC" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <Border Width="40" Height="40" CornerRadius="13" Background="#48203A" BorderBrush="#D84890" BorderThickness="1">
+                <TextBlock Text="N" Foreground="#FFB3D2" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
               <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="NEBULA" Foreground="#F3F7FB" FontSize="15" FontWeight="Bold"/>
                 <TextBlock Text="GTA VI  /  DIRECT CORE" Foreground="#7C91A6" FontSize="9" FontWeight="SemiBold"/>
               </StackPanel>
-              <Border Margin="25,0,0,0" Padding="10,5" CornerRadius="10" Background="#161E2B">
-                <TextBlock Text="BUILD 01  •  LOCAL" Foreground="#84D9C9" FontSize="9" FontWeight="Bold"/>
+              <Border Margin="25,0,0,0" Padding="11,6" CornerRadius="10" Background="#241523" BorderBrush="#563248" BorderThickness="1">
+                <TextBlock Text="NEBULA 1.0.1" Foreground="#FF85BE" FontSize="9" FontWeight="Bold"/>
               </Border>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-              <Button x:Name="MinBtn" Content="—" Width="34" Height="30" Margin="0,0,8,0" Background="#142031" Foreground="#C5D0DC" BorderBrush="#27384A" BorderThickness="1" FontSize="14"/>
-              <Button x:Name="CloseBtn" Content="×" Width="34" Height="30" Background="#2A1D2A" Foreground="#FF9D8F" BorderBrush="#503141" BorderThickness="1" FontSize="18"/>
+              <Button x:Name="MinBtn" Content="—" Width="36" Height="32" Margin="0,0,8,0" Background="#201824" Foreground="#DDCDD9" BorderBrush="#49354D" BorderThickness="1" FontSize="14"/>
+              <Button x:Name="CloseBtn" Content="×" Width="36" Height="32" Background="#3B1A2A" Foreground="#FF85B5" BorderBrush="#6E3150" BorderThickness="1" FontSize="18"/>
             </StackPanel>
           </Grid>
         </Border>
         <Grid Grid.Row="1">
           <Grid.ColumnDefinitions><ColumnDefinition Width="212"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <Border Grid.Column="0" Background="#5408101A" BorderBrush="#1B2B3C" BorderThickness="0,0,1,0">
+          <Border Grid.Column="0" Background="#780C0812" BorderBrush="#3C263B" BorderThickness="0,0,1,0">
             <Grid Margin="14,22,14,16">
               <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <StackPanel x:Name="NavStack"/>
               <StackPanel Grid.Row="1">
-                <Border CornerRadius="14" Background="#111E2B" BorderBrush="#263A4D" BorderThickness="1" Padding="13" Margin="0,0,0,10">
+                <Border CornerRadius="16" Background="#1C1421" BorderBrush="#423149" BorderThickness="1" Padding="15" Margin="0,0,0,10">
                   <StackPanel>
-                    <TextBlock Text="RACCOURCIS VODKA" Foreground="#6EDBCB" FontSize="9" FontWeight="Bold"/>
-                    <TextBlock Text="F9  HUD FPS" Foreground="#C0CCD8" FontSize="11" Margin="0,8,0,0"/>
-                    <TextBlock Text="F10  MENU EN JEU" Foreground="#C0CCD8" FontSize="11" Margin="0,4,0,0"/>
+                    <TextBlock Text="RACCOURCIS VODKA" Foreground="#FF7AB6" FontSize="9" FontWeight="Bold"/>
+                    <TextBlock Text="F9  HUD FPS" Foreground="#DDCAD8" FontSize="11" Margin="0,9,0,0"/>
+                    <TextBlock Text="F10  RÉGLAGES VODKA" Foreground="#DDCAD8" FontSize="11" Margin="0,5,0,0"/>
+                    <TextBlock Text="DELETE  MENYOO 4.1" Foreground="#DDCAD8" FontSize="11" Margin="0,5,0,0"/>
                   </StackPanel>
                 </Border>
                 <TextBlock Text="NEBULA  •  PERSONAL EDITION" Foreground="#61758A" FontSize="8" HorizontalAlignment="Center"/>
@@ -1268,8 +1293,8 @@ try {
         </Grid>
         <Grid Grid.Row="2" Margin="18,0,18,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBlock Text="SESSION SÛRE  •  PROFILS LOCAUX  •  SAUVEGARDES RÉVERSIBLES" Foreground="#62778D" FontSize="8" VerticalAlignment="Center"/>
-          <TextBlock x:Name="StatusText" Grid.Column="1" Text="CORE DIRECT PRÊT" Foreground="#61DCC9" FontSize="8" FontWeight="Bold" VerticalAlignment="Center"/>
+          <TextBlock Text="SESSION SÛRE  •  PROFILS LOCAUX  •  SAUVEGARDES RÉVERSIBLES" Foreground="#A08FA5" FontSize="8" VerticalAlignment="Center"/>
+          <TextBlock x:Name="StatusText" Grid.Column="1" Text="CORE DIRECT PRÊT" Foreground="#FF7EB8" FontSize="8" FontWeight="Bold" VerticalAlignment="Center"/>
         </Grid>
       </Grid>
     </Grid>
@@ -1286,6 +1311,35 @@ try {
     $script:Window.Width=$targetWidth
     $script:Window.Height=$targetHeight
     $script:PageHost=$script:Window.FindName('PageHost')
+    $heroImage=$script:Window.FindName('HeroArt')
+    $heroArtPath=Join-Path $script:AppDataPath 'assets\jason-lucia-robbery.jpg'
+    if(Test-Path -LiteralPath $heroArtPath -PathType Leaf) {
+        $heroBitmap=New-Object System.Windows.Media.Imaging.BitmapImage
+        $heroBitmap.BeginInit(); $heroBitmap.CacheOption=[System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+        $heroBitmap.UriSource=[Uri]::new($heroArtPath,[UriKind]::Absolute); $heroBitmap.EndInit(); $heroBitmap.Freeze()
+        $heroImage.Source=$heroBitmap
+        $heroTransform=New-Object System.Windows.Media.TransformGroup
+        [void]$heroTransform.Children.Add([System.Windows.Media.ScaleTransform]::new(1.07,1.07))
+        $script:HeroShift=New-Object System.Windows.Media.TranslateTransform
+        [void]$heroTransform.Children.Add($script:HeroShift)
+        $heroImage.RenderTransformOrigin=[System.Windows.Point]::new(.5,.5)
+        $heroImage.RenderTransform=$heroTransform
+        $heroMove={
+            param($sender,$eventArgs)
+            if($script:Window.WindowState -eq 'Minimized'){return}
+            $point=$eventArgs.GetPosition($script:Window)
+            $width=[Math]::Max(1.0,$script:Window.ActualWidth); $height=[Math]::Max(1.0,$script:Window.ActualHeight)
+            $x=([Math]::Min(1.0,[Math]::Max(0.0,$point.X/$width))-.5)*-10.0
+            $y=([Math]::Min(1.0,[Math]::Max(0.0,$point.Y/$height))-.5)*-7.0
+            $ax=New-Object System.Windows.Media.Animation.DoubleAnimation
+            $ax.To=$x; $ax.Duration=[TimeSpan]::FromMilliseconds(320)
+            $ay=New-Object System.Windows.Media.Animation.DoubleAnimation
+            $ay.To=$y; $ay.Duration=[TimeSpan]::FromMilliseconds(320)
+            $script:HeroShift.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty,$ax)
+            $script:HeroShift.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty,$ay)
+        }.GetNewClosure()
+        $script:Window.Add_MouseMove($heroMove)
+    }
     $navStack=$script:Window.FindName('NavStack')
     $script:Window.FindName('MinBtn').Add_Click({$script:Window.WindowState='Minimized'})
     $script:Window.FindName('CloseBtn').Add_Click({$script:Window.Close()})
