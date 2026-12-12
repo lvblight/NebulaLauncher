@@ -1,0 +1,1054 @@
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName WindowsBase
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+Add-Type -AssemblyName Microsoft.VisualBasic
+
+$script:ConfigPath = Join-Path $env:APPDATA 'app.skuza.vodka\launcher-config.json'
+$script:AppDataPath = Join-Path $env:LOCALAPPDATA 'NebulaLauncher'
+$script:ProfilePath = Join-Path $script:AppDataPath 'profiles.json'
+$script:LocalConfigPath = Join-Path $script:AppDataPath 'nebula-local.json'
+$script:ConfigBackupPath = Join-Path $script:AppDataPath 'config-backups'
+$script:SaveBackupPath = Join-Path $script:AppDataPath 'save-backups'
+$script:LogPath = Join-Path $script:AppDataPath 'logs'
+$script:Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+$script:Controls = @{}
+$script:NavButtons = @{}
+
+function Read-VodkaConfig {
+    if (-not (Test-Path -LiteralPath $script:ConfigPath)) { throw "Config VODKA introuvable : $script:ConfigPath" }
+    $script:Config = Get-Content -LiteralPath $script:ConfigPath -Raw | ConvertFrom-Json
+    $script:CorePath = [string]$script:Config.paths.larpExe
+    $script:GameExe = Join-Path ([string]$script:Config.paths.gameDir) 'game_scarlett_master.exe'
+    $script:CoreRoot = Split-Path -Parent $script:CorePath
+    $script:ModsRoot = Join-Path $script:CoreRoot 'mods'
+    $script:SettingsPath = Join-Path $script:Config.paths.dataDir '7952987A\settings.ini'
+    $script:SaveRoot = Join-Path $script:Config.paths.dataDir '7952987A\saves'
+    $script:Ini = Read-Ini $script:SettingsPath
+    $script:LocalSettings = [pscustomobject]@{modsEnabled=$true; modsDirectory=''}
+    if(Test-Path -LiteralPath $script:LocalConfigPath) {
+        try { $script:LocalSettings = Get-Content -LiteralPath $script:LocalConfigPath -Raw | ConvertFrom-Json } catch { }
+    }
+}
+
+function Get-VodkaVersion {
+    $changelog=Join-Path $script:CoreRoot 'CHANGELOG.md'
+    if(Test-Path -LiteralPath $changelog){$first=Get-Content -LiteralPath $changelog -TotalCount 8 | Where-Object {$_ -match '^##\s+\d+\.\d+\.\d+'} | Select-Object -First 1;if($first -match '^##\s+(\d+\.\d+\.\d+)') {return $Matches[1]}}
+    return 'inconnue'
+}
+
+function Get-HardwareProfile {
+    $gpuName = 'Carte NVIDIA non détectée'
+    $cpuName = 'Processeur non détecté'
+    $driverVersion = ''
+    $vramGb = 0
+    $ramGb = 0
+    $cpuCores = 6
+    $logicalProcessors = 12
+    $displayWidth = 1920
+    $displayHeight = 1080
+    $gpuRows = @()
+    try { $gpuRows = @(Get-CimInstance -ClassName Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -and $_.Name -notmatch 'Microsoft Basic' }) } catch { }
+    if ($gpuRows.Count -eq 0) { try { $gpuRows = @(Get-WmiObject -Class Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -and $_.Name -notmatch 'Microsoft Basic' }) } catch { } }
+    $gpuRow = $gpuRows | Where-Object { $_.Name -match '(?i)NVIDIA|RTX' } | Select-Object -First 1
+    if (-not $gpuRow) { $gpuRow = $gpuRows | Where-Object { $_.Name -match '(?i)AMD|Radeon|Arc' } | Select-Object -First 1 }
+    if (-not $gpuRow) { $gpuRow = $gpuRows | Select-Object -First 1 }
+    if ($gpuRow) { $gpuName = [string]$gpuRow.Name; $driverVersion = [string]$gpuRow.DriverVersion }
+    try {
+        $cpuRow = Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop | Select-Object -First 1
+        if ($cpuRow) { $cpuName = [string]$cpuRow.Name; if ($cpuRow.NumberOfCores -gt 0) { $cpuCores = [int]$cpuRow.NumberOfCores }; if ($cpuRow.NumberOfLogicalProcessors -gt 0) { $logicalProcessors = [int]$cpuRow.NumberOfLogicalProcessors } }
+    } catch { try { $cpuRow = Get-WmiObject -Class Win32_Processor -ErrorAction Stop | Select-Object -First 1; if ($cpuRow) { $cpuName = [string]$cpuRow.Name; if ($cpuRow.NumberOfCores -gt 0) { $cpuCores = [int]$cpuRow.NumberOfCores }; if ($cpuRow.NumberOfLogicalProcessors -gt 0) { $logicalProcessors = [int]$cpuRow.NumberOfLogicalProcessors } } } catch { } }
+    try { $computer = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop; $ramGb = [int][Math]::Round(([double]$computer.TotalPhysicalMemory / 1GB)) } catch { }
+    try { $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $displayWidth = [int]$bounds.Width; $displayHeight = [int]$bounds.Height } catch { }
+    $smiPaths = @()
+    try { $smiPaths += (Get-Command 'nvidia-smi.exe' -ErrorAction Stop).Source } catch { }
+    $smiPaths += @((Join-Path $env:ProgramFiles 'NVIDIA Corporation\NVSMI\nvidia-smi.exe'),(Join-Path $env:WINDIR 'System32\nvidia-smi.exe'))
+    foreach ($smiPath in $smiPaths | Select-Object -Unique) {
+        if (-not (Test-Path -LiteralPath $smiPath)) { continue }
+        try {
+            $smiRow = & $smiPath --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>$null | Select-Object -First 1
+            if ($smiRow -match '^\s*(.+?),\s*(\d+)\s*MiB,\s*(.+?)\s*$') { $gpuName = $Matches[1].Trim(); $vramGb = [int][Math]::Round(([double]$Matches[2] / 1024)); $driverVersion = $Matches[3].Trim(); break }
+        } catch { }
+    }
+    if ($vramGb -eq 0) {
+        if ($gpuName -match '(?i)RTX\s*3060\s*Ti') { $vramGb = 8 }
+        elseif ($gpuName -match '(?i)RTX\s*3060.*8\s*GB') { $vramGb = 8 }
+        elseif ($gpuName -match '(?i)RTX\s*3060(?:\D|$)') { $vramGb = 12 }
+        elseif ($gpuName -match '(?i)RTX\s*(3050|4060|5060)(?:\D|$)') { $vramGb = 8 }
+        elseif ($gpuName -match '(?i)RTX\s*(3060\s*Ti|3070|3070\s*Ti)(?:\D|$)') { $vramGb = 8 }
+        elseif ($gpuName -match '(?i)RTX\s*3080\s*Ti') { $vramGb = 12 }
+        elseif ($gpuName -match '(?i)RTX\s*3080(?:\D|$)') { $vramGb = 10 }
+        elseif ($gpuName -match '(?i)RTX\s*(3090\s*Ti|3090)(?:\D|$)') { $vramGb = 24 }
+        elseif ($gpuName -match '(?i)RTX\s*4070(?:\D|$)') { $vramGb = 12 }
+        elseif ($gpuName -match '(?i)RTX\s*4080(?:\D|$)') { $vramGb = 16 }
+        elseif ($gpuName -match '(?i)RTX\s*4090(?:\D|$)') { $vramGb = 24 }
+        elseif ($gpuName -match '(?i)RTX\s*5070(?:\D|$)') { $vramGb = 12 }
+        elseif ($gpuName -match '(?i)RTX\s*5080(?:\D|$)') { $vramGb = 16 }
+        elseif ($gpuName -match '(?i)RTX\s*5090(?:\D|$)') { $vramGb = 32 }
+    }
+    $isRtx50 = $gpuName -match '(?i)RTX\s*50\d{2}'
+    $isRtx40 = $gpuName -match '(?i)RTX\s*40\d{2}'
+    $isRtx30 = $gpuName -match '(?i)RTX\s*30\d{2}'
+    $isNvidiaRtx = $gpuName -match '(?i)RTX\s*\d{4}'
+    $hasMfgUnlocker = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll')
+    $nativeMfg = [bool]$isRtx50
+    $useMfgUnlocker = [bool]($hasMfgUnlocker -and $isRtx30)
+    $hasStreamline = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'streamline')
+    if ($nativeMfg -and $hasStreamline) { $frameGeneration = '2x' }
+    elseif ($hasStreamline -and $isRtx40) { $frameGeneration = '2x' }
+    elseif ($hasStreamline -and $useMfgUnlocker) { $frameGeneration = '2x' }
+    else { $frameGeneration = 'off' }
+    if ($vramGb -ge 16 -and $displayWidth -ge 3840 -and $displayHeight -ge 2160) { $resolution = '3840x2160' }
+    elseif ($vramGb -ge 8 -and $displayWidth -ge 2560 -and $displayHeight -ge 1440) { $resolution = '2560x1440' }
+    else { $resolution = '1920x1080' }
+    $upscalerMode = if ($resolution -eq '3840x2160') { 'performance' } else { 'quality' }
+    if ($cpuCores -ge 12) { $workers = 8 } elseif ($cpuCores -ge 8) { $workers = 7 } elseif ($cpuCores -ge 6) { $workers = 5 } else { $workers = 5 }
+    $textureDetail = if ($vramGb -gt 0 -and $vramGb -le 8) { '1 level down' } else { 'default' }
+    if ($isNvidiaRtx -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss'))) { $preferredUpscaler = 'dlss' }
+    elseif ($gpuName -match '(?i)AMD|Radeon' -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'fsr'))) { $preferredUpscaler = 'fsr' }
+    elseif ($gpuName -match '(?i)Intel.*Arc' -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'xess'))) { $preferredUpscaler = 'xess' }
+    else { $preferredUpscaler = 'default' }
+    $vramLabel = if ($vramGb -gt 0) { "$vramGb GB" } else { 'VRAM inconnue' }
+    $ramLabel = if ($ramGb -gt 0) { "$ramGb GB RAM" } else { 'RAM inconnue' }
+    $summary = "$gpuName / $vramLabel • $cpuName • $ramLabel • Frame Generation $frameGeneration"
+    $featureNote = if ($nativeMfg -and $hasStreamline) { 'RTX 50 détectée : profil 2× pour limiter les contours et la latence; 4× reste sélectionnable manuellement.' } elseif ($isRtx40 -and $hasStreamline) { 'RTX 40 détectée : profil DLSS Frame Generation 2×.' } elseif ($useMfgUnlocker -and $hasStreamline) { 'RTX 30 détectée : Frame Generation limitée à 2× avec le MFG-Unlocker VODKA présent.' } elseif (($isRtx50 -or $isRtx40 -or $isRtx30) -and -not $hasStreamline) { 'Le runtime Streamline manque : Frame Generation reste désactivée; le jeu peut être lancé avec lʼupscaler disponible.' } else { 'Profil automatique basé sur le matériel détecté; une fonction incompatible est désactivée pour ce lancement.' }
+    return [pscustomobject]@{
+        GpuName=$gpuName; VramGb=$vramGb; DriverVersion=$driverVersion; CpuName=$cpuName; CpuCores=$cpuCores; LogicalProcessors=$logicalProcessors; CompileJobs=[int][Math]::Max(2,[Math]::Min(24,[Math]::Round($logicalProcessors * 0.75))); RamGb=$ramGb
+        Resolution=$resolution; FrameGeneration=$frameGeneration; FrameRate='60'; UpscalerMode=$upscalerMode; TextureDetail=$textureDetail
+        Workers=$workers; RayTracing='hardware'; NativeMfg=$nativeMfg; IsNvidiaRtx=$isNvidiaRtx; IsRtx30=$isRtx30; IsRtx40=$isRtx40; SupportsFrameGeneration=[bool]($hasStreamline -and ($nativeMfg -or $isRtx40 -or $useMfgUnlocker)); PreferredUpscaler=$preferredUpscaler
+        MaxFrameGeneration=$(if($nativeMfg -and $hasStreamline){'4x'}elseif($hasStreamline -and ($isRtx40 -or $useMfgUnlocker)){'2x'}else{'off'}); UseMfgUnlocker=$useMfgUnlocker; Summary=$summary; FeatureNote=$featureNote
+    }
+}
+
+function Read-Ini([string]$Path) {
+    $map = @{}
+    if (-not (Test-Path -LiteralPath $Path)) { return $map }
+    $section = ''
+    foreach ($line in (Get-Content -LiteralPath $Path)) {
+        if ($line -match '^\s*\[([^\]]+)\]') { $section = $Matches[1].Trim().ToLowerInvariant(); continue }
+        if ($section -eq 'picture' -and $line -match '^\s*([^;#][^=]*?)\s*=\s*(.*?)\s*$') {
+            $map[$Matches[1].Trim().ToLowerInvariant()] = $Matches[2].Trim()
+        }
+    }
+    return $map
+}
+
+function Write-PictureIni([hashtable]$Values) {
+    $lines = @()
+    if (Test-Path -LiteralPath $script:SettingsPath) { $lines = @(Get-Content -LiteralPath $script:SettingsPath) }
+    $out = New-Object 'System.Collections.Generic.List[string]'
+    $section = ''
+    $hasPicture = $false
+    $done = @{}
+    foreach ($line in $lines) {
+        if ($line -match '^\s*\[([^\]]+)\]') {
+            $nextSection = $Matches[1].Trim().ToLowerInvariant()
+            if ($section -eq 'picture' -and $nextSection -ne 'picture') {
+                foreach ($key in $Values.Keys) { if (-not $done.ContainsKey($key)) { $out.Add(('{0} = {1}' -f $key,$Values[$key])); $done[$key] = $true } }
+            }
+            $section = $nextSection
+            if ($section -eq 'picture') { $hasPicture = $true }
+            $out.Add($line)
+            continue
+        }
+        if ($section -eq 'picture' -and $line -match '^\s*([^;#][^=]*?)\s*=') {
+            $key = $Matches[1].Trim().ToLowerInvariant()
+            if ($Values.ContainsKey($key)) {
+                $out.Add(('{0} = {1}' -f $key,$Values[$key]))
+                $done[$key] = $true
+                continue
+            }
+        }
+        $out.Add($line)
+    }
+    if (-not $hasPicture) {
+        if ($out.Count -gt 0) { $out.Add('') }
+        $out.Add('[picture]')
+        foreach ($key in $Values.Keys) { if (-not $done.ContainsKey($key)) { $out.Add(('{0} = {1}' -f $key,$Values[$key])); $done[$key] = $true } }
+    } elseif ($section -eq 'picture') {
+        foreach ($key in $Values.Keys) { if (-not $done.ContainsKey($key)) { $out.Add(('{0} = {1}' -f $key,$Values[$key])); $done[$key] = $true } }
+    }
+    $parent = Split-Path -Parent $script:SettingsPath
+    New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    [System.IO.File]::WriteAllText($script:SettingsPath,($out -join [Environment]::NewLine) + [Environment]::NewLine,$script:Utf8NoBom)
+}
+
+function Save-Json([string]$Path,$Object) {
+    [System.IO.File]::WriteAllText($Path,($Object | ConvertTo-Json -Depth 60),$script:Utf8NoBom)
+}
+
+function Get-GameProcess {
+    @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(vodka|game_scarlett_master|gta6)$' })
+}
+
+function Brush([string]$Color) {
+    $converter=New-Object System.Windows.Media.BrushConverter
+    return $converter.ConvertFromString($Color)
+}
+
+function Txt([string]$Text,[double]$Size=13,[string]$Color='#E5EDF5',[string]$Weight='Normal') {
+    $t = New-Object System.Windows.Controls.TextBlock
+    $t.Text = $Text; $t.FontSize = $Size; $t.Foreground = Brush $Color
+    switch($Weight) {
+        'Bold' { $t.FontWeight = [System.Windows.FontWeights]::Bold }
+        'SemiBold' { $t.FontWeight = [System.Windows.FontWeights]::SemiBold }
+        default { $t.FontWeight = [System.Windows.FontWeights]::Normal }
+    }
+    $t.FontFamily = [System.Windows.Media.FontFamily]::new('Segoe UI')
+    $t.TextWrapping = 'Wrap'
+    return $t
+}
+
+function Panel([double]$Padding=20) {
+    $b = New-Object System.Windows.Controls.Border
+    $b.CornerRadius = [System.Windows.CornerRadius]::new(17)
+    $b.Padding = [System.Windows.Thickness]::new($Padding)
+    $b.Margin = [System.Windows.Thickness]::new(0,0,14,14)
+    $b.Background = Brush '#101B2A'; $b.BorderBrush = Brush '#26384B'; $b.BorderThickness = [System.Windows.Thickness]::new(1)
+    $fx = New-Object System.Windows.Media.Effects.DropShadowEffect
+    $fx.BlurRadius = 21; $fx.ShadowDepth = 5; $fx.Opacity = .18; $b.Effect = $fx
+    return $b
+}
+
+function Button([string]$Label,[scriptblock]$Click,[bool]$Primary=$false) {
+    $b = New-Object System.Windows.Controls.Button
+    $b.Content = $Label; $b.Padding = [System.Windows.Thickness]::new(16,10,16,10)
+    $b.Margin = [System.Windows.Thickness]::new(0,0,9,8); $b.BorderThickness = [System.Windows.Thickness]::new(1)
+    $b.Background = Brush $(if($Primary){'#17484A'}else{'#142031'})
+    $b.BorderBrush = Brush $(if($Primary){'#3C9C91'}else{'#2A3A4B'})
+    $b.Foreground = Brush $(if($Primary){'#E4FFF8'}else{'#D7E2EC'})
+    $b.FontWeight = [System.Windows.FontWeights]::SemiBold; $b.Cursor = [System.Windows.Input.Cursors]::Hand
+    $handler = {
+        try { & $Click }
+        catch {
+            $detail = $_.Exception.Message
+            try {
+                New-Item -ItemType Directory -Path $script:LogPath -Force | Out-Null
+                $entry = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $_.ToString() + [Environment]::NewLine
+                [System.IO.File]::AppendAllText((Join-Path $script:LogPath 'ui-errors.log'),$entry,$script:Utf8NoBom)
+            } catch { }
+            Message ("Cette action a échoué : " + $detail) 'Action échouée' 'Error'
+        }
+    }.GetNewClosure()
+    $b.Add_Click($handler)
+    return $b
+}
+
+function Style-ComboItem($Item) {
+    $Item.Background = Brush '#111B2A'
+    $Item.Foreground = Brush '#EDF4FA'
+    $Item.Padding = [System.Windows.Thickness]::new(9,6,9,6)
+    return $Item
+}
+
+function ComboRow([string]$Key,[string]$Label,[string]$Hint,[array]$Options) {
+    $grid = New-Object System.Windows.Controls.Grid; $grid.Margin = [System.Windows.Thickness]::new(0,8,0,8)
+    $c1 = New-Object System.Windows.Controls.ColumnDefinition; $c1.Width = [System.Windows.GridLength]::new(1,[System.Windows.GridUnitType]::Star)
+    $c2 = New-Object System.Windows.Controls.ColumnDefinition; $c2.Width = [System.Windows.GridLength]::new(205)
+    [void]$grid.ColumnDefinitions.Add($c1); [void]$grid.ColumnDefinitions.Add($c2)
+    $text = New-Object System.Windows.Controls.StackPanel
+    [void]$text.Children.Add((Txt $Label 12 '#E1E9F1' 'SemiBold'))
+    [void]$text.Children.Add((Txt $Hint 10 '#8294A7'))
+    [void]$grid.Children.Add($text)
+    $combo = New-Object System.Windows.Controls.ComboBox; $combo.Height = 35; $combo.VerticalContentAlignment = 'Center'
+    $combo.Padding = [System.Windows.Thickness]::new(8,3,8,3)
+    $combo.Background = Brush '#0A1421'; $combo.Foreground = Brush '#E8F0F7'; $combo.BorderBrush = Brush '#34485C'
+    foreach($pair in $Options) { $item = New-Object System.Windows.Controls.ComboBoxItem; $item.Content=$pair[0]; $item.Tag=[string]$pair[1]; $item=Style-ComboItem $item; [void]$combo.Items.Add($item) }
+    if ($Key -in @('console','resolution','subrenderWorkers')) { $value = [string]$script:Config.launch.$Key }
+    else { $value = [string]$script:Ini[$Key.ToLowerInvariant()] }
+    if ([string]::IsNullOrWhiteSpace($value)) { $value = 'default' }
+    if ($Key -eq 'subrenderWorkers' -and [string]::IsNullOrWhiteSpace([string]$script:Config.launch.subrenderWorkers)) { $value = '8' }
+    Select-Combo $combo $value
+    [System.Windows.Controls.Grid]::SetColumn($combo,1); [void]$grid.Children.Add($combo)
+    $script:Controls[$Key]=$combo
+    return $grid
+}
+
+function Select-Combo($Combo,[string]$Value) {
+    foreach($item in $Combo.Items) { if([string]$item.Tag -eq $Value) { $Combo.SelectedItem=$item; return } }
+    if ($Combo.Items.Count -gt 0) { $Combo.SelectedIndex=0 }
+}
+
+function Get-ComboValue($Combo) {
+    if ($null -eq $Combo -or $null -eq $Combo.SelectedItem) { return '' }
+    if ($null -ne $Combo.SelectedItem.Tag) { return [string]$Combo.SelectedItem.Tag }
+    return [string]$Combo.SelectedItem.Content
+}
+
+function Set-DrivingPreset([switch]$Quiet) {
+    $hw = $script:HardwareProfile
+    if($script:Controls.ContainsKey('frame_generation')) { Select-Combo $script:Controls['frame_generation'] ([string]$hw.FrameGeneration) }
+    if($script:Controls.ContainsKey('resolution')) { Select-Combo $script:Controls['resolution'] ([string]$hw.Resolution) }
+    if($script:Controls.ContainsKey('upscaler')) { Select-Combo $script:Controls['upscaler'] ([string]$hw.PreferredUpscaler) }
+    if($script:Controls.ContainsKey('upscaler_mode')) { Select-Combo $script:Controls['upscaler_mode'] ([string]$hw.UpscalerMode) }
+    if($script:Controls.ContainsKey('frame_rate')) { Select-Combo $script:Controls['frame_rate'] ([string]$hw.FrameRate) }
+    if($script:Controls.ContainsKey('subrenderWorkers')) { Select-Combo $script:Controls['subrenderWorkers'] ([string]$hw.Workers) }
+    if($script:Controls.ContainsKey('texture_detail')) { Select-Combo $script:Controls['texture_detail'] ([string]$hw.TextureDetail) }
+    if($script:Controls.ContainsKey('upscaler_sharpening')) { Select-Combo $script:Controls['upscaler_sharpening'] '0.2' }
+    foreach($key in @('motion_blur','aim_vignette')) { if($script:Controls.ContainsKey($key)) { Select-Combo $script:Controls[$key] 'off' } }
+    if($script:Controls.ContainsKey('lazyPipelines')) { $script:Controls['lazyPipelines'].IsChecked = $false }
+    if($script:Controls.ContainsKey('useMfgUnlocker')) { $script:Controls['useMfgUnlocker'].IsChecked = [bool]$hw.UseMfgUnlocker }
+    if(-not $Quiet) { Message ('Profil adapté à ' + $hw.GpuName + ' : ' + [string]$hw.Resolution + ', ' + [string]$hw.FrameGeneration + ' Frame Generation. La compilation différée est coupée pour réduire les à-coups lors des premières visites; le premier chargement peut être plus long.') 'Profil matériel Nebula' 'Information' }
+}
+function ToggleRow([string]$Key,[string]$Title,[string]$Hint,[bool]$Value) {
+    $check = New-Object System.Windows.Controls.CheckBox; $check.IsChecked=$Value; $check.Margin=[System.Windows.Thickness]::new(0,8,0,8)
+    $check.Foreground=Brush '#E1E9F1'; $check.FontSize=12
+    $body=New-Object System.Windows.Controls.StackPanel
+    [void]$body.Children.Add((Txt $Title 12 '#E7EDF5' 'SemiBold')); [void]$body.Children.Add((Txt $Hint 10 '#8596A8'))
+    $check.Content=$body; $script:Controls[$Key]=$check
+    return $check
+}
+
+function Header([string]$Tag,[string]$Title,[string]$Description) {
+    $s=New-Object System.Windows.Controls.StackPanel; $s.Margin=[System.Windows.Thickness]::new(0,0,0,17)
+    [void]$s.Children.Add((Txt $Tag 9 '#60DFCE' 'Bold')); [void]$s.Children.Add((Txt $Title 27 '#F1F6FA' 'SemiBold')); [void]$s.Children.Add((Txt $Description 12 '#95A6B8'))
+    return $s
+}
+
+function Set-Page([string]$Name) {
+    foreach($key in $script:NavButtons.Keys) {
+        $active = $key -eq $Name
+        $script:NavButtons[$key].Background = Brush $(if($active){'#193943'}else{'#0B1420'})
+        $script:NavButtons[$key].Foreground = Brush $(if($active){'#7BE6D6'}else{'#AAB8C6'})
+        $script:NavButtons[$key].BorderBrush = Brush $(if($active){'#397D7A'}else{'#1D2D3E'})
+    }
+    $root = New-Object System.Windows.Controls.StackPanel
+    $scroll = New-Object System.Windows.Controls.ScrollViewer; $scroll.VerticalScrollBarVisibility='Auto'; $scroll.Padding=[System.Windows.Thickness]::new(25,20,16,18); $scroll.Content=$root
+    $script:Stack=$root; $script:PageHost.Content=$scroll
+    switch($Name) { 'home' { Page-Home } 'graphics' { Page-Graphics } 'saves' { Page-Saves } 'mods' { Page-Mods } 'tools' { Page-Tools } }
+}
+
+function Scene-AddPath([System.Windows.Controls.Canvas]$Target,[string]$Data,[string]$Color,[double]$Left=0,[double]$Top=0,[double]$Opacity=1) {
+    $shape=New-Object System.Windows.Shapes.Path
+    $shape.Data=[System.Windows.Media.Geometry]::Parse($Data)
+    $shape.Fill=Brush $Color
+    $shape.Opacity=$Opacity
+    [System.Windows.Controls.Canvas]::SetLeft($shape,$Left)
+    [System.Windows.Controls.Canvas]::SetTop($shape,$Top)
+    [void]$Target.Children.Add($shape)
+    return $shape
+}
+function Scene-AddEllipse([System.Windows.Controls.Canvas]$Target,[double]$Left,[double]$Top,[double]$Width,[double]$Height,[string]$Color,[double]$Opacity=1) {
+    $shape=New-Object System.Windows.Shapes.Ellipse
+    $shape.Width=$Width; $shape.Height=$Height; $shape.Fill=Brush $Color; $shape.Opacity=$Opacity
+    [System.Windows.Controls.Canvas]::SetLeft($shape,$Left)
+    [System.Windows.Controls.Canvas]::SetTop($shape,$Top)
+    [void]$Target.Children.Add($shape)
+    return $shape
+}
+function New-CinematicBackdrop {
+    $layout=New-Object System.Windows.Controls.Grid
+    $layout.ClipToBounds=$true
+    $art=New-Object System.Windows.Controls.Canvas
+    $art.Width=1100; $art.Height=280; $art.ClipToBounds=$true
+    $sky=New-Object System.Windows.Media.LinearGradientBrush
+    $sky.StartPoint=[System.Windows.Point]::new(0,0); $sky.EndPoint=[System.Windows.Point]::new(0,1)
+    $sky.GradientStops.Add([System.Windows.Media.GradientStop]::new((Brush '#10243C').Color,0)) | Out-Null
+    $sky.GradientStops.Add([System.Windows.Media.GradientStop]::new((Brush '#483454').Color,.55)) | Out-Null
+    $sky.GradientStops.Add([System.Windows.Media.GradientStop]::new((Brush '#D66B70').Color,.78)) | Out-Null
+    $sky.GradientStops.Add([System.Windows.Media.GradientStop]::new((Brush '#101A28').Color,1)) | Out-Null
+    $art.Background=$sky
+    $sun=New-Object System.Windows.Shapes.Ellipse
+    $sun.Width=225; $sun.Height=150
+    $sun.Fill=Brush '#79C1B5'; $sun.Opacity=.25
+    [System.Windows.Controls.Canvas]::SetLeft($sun,714); [System.Windows.Controls.Canvas]::SetTop($sun,20)
+    [void]$art.Children.Add($sun)
+    [void](Scene-AddPath $art 'M0,198 L0,150 48,150 48,116 88,116 88,174 119,174 119,100 157,100 157,162 199,162 199,126 237,126 237,174 278,174 278,87 325,87 325,156 364,156 364,131 401,131 401,184 444,184 444,118 482,118 482,165 525,165 525,96 566,96 566,171 607,171 607,125 642,125 642,177 686,177 686,105 724,105 724,158 764,158 764,79 810,79 810,169 850,169 850,118 890,118 890,179 930,179 930,96 978,96 978,164 1020,164 1020,125 1060,125 1060,172 1100,172 1100,210 Z' '#142338' 0 0 .86)
+    [void](Scene-AddPath $art 'M0,215 L0,184 55,184 55,150 91,150 91,202 131,202 131,169 168,169 168,210 216,210 216,143 255,143 255,203 292,203 292,173 334,173 334,210 378,210 378,157 416,157 416,201 460,201 460,165 505,165 505,212 548,212 548,156 590,156 590,203 630,203 630,173 670,173 670,211 714,211 714,152 754,152 754,207 801,207 801,168 840,168 840,213 882,213 882,154 922,154 922,202 967,202 967,170 1009,170 1009,213 1052,213 1052,174 1100,174 1100,226 Z' '#0C1A2A' 0 0 .96)
+    foreach($w in @(@(94,147),@(104,161),@(172,176),@(183,176),@(291,156),@(305,156),@(461,174),@(472,174),@(642,181),@(653,181),@(815,182),@(827,182),@(980,177),@(994,177))) {
+        [void](Scene-AddEllipse $art $w[0] $w[1] 3 4 '#68E8D6' .85)
+    }
+    [void](Scene-AddPath $art 'M0,222 L430,207 695,207 1100,222 1100,280 0,280 Z' '#101827' 0 0 .98)
+    [void](Scene-AddPath $art 'M505,211 L596,211 1100,280 0,280 Z' '#1A2030' 0 0 .94)
+    [void](Scene-AddPath $art 'M550,212 L554,212 450,280 444,280 Z' '#69D8D0' 0 0 .3)
+    [void](Scene-AddPath $art 'M574,212 L577,212 658,280 653,280 Z' '#F4A17D' 0 0 .32)
+    [void](Scene-AddPath $art 'M0,244 L420,218 435,218 68,280 0,280 Z' '#56D6D0' 0 0 .18)
+
+    $jason=New-Object System.Windows.Controls.Canvas
+    $jason.Width=110; $jason.Height=190
+    [System.Windows.Controls.Canvas]::SetLeft($jason,545); [System.Windows.Controls.Canvas]::SetTop($jason,48)
+    [void](Scene-AddEllipse $jason 32 10 34 40 '#0A111B')
+    [void](Scene-AddPath $jason 'M28,16 C31,3 57,0 67,14 L63,25 56,19 43,19 34,25 Z' '#07101A')
+    [void](Scene-AddPath $jason 'M20,53 C28,43 39,42 50,45 L67,55 78,94 72,139 65,186 48,186 45,133 36,133 31,186 13,186 19,127 7,92 Z' '#0A1420')
+    [void](Scene-AddPath $jason 'M21,58 L39,74 31,105 17,91 Z M57,58 L68,68 77,105 66,112 52,82 Z' '#14283A' 0 0 .9)
+    [void]$art.Children.Add($jason)
+
+    $lucia=New-Object System.Windows.Controls.Canvas
+    $lucia.Width=124; $lucia.Height=193
+    [System.Windows.Controls.Canvas]::SetLeft($lucia,665); [System.Windows.Controls.Canvas]::SetTop($lucia,37)
+    [void](Scene-AddEllipse $lucia 36 7 39 45 '#C58D80')
+    [void](Scene-AddPath $lucia 'M32,24 C27,5 40,0 56,1 C76,3 84,18 78,43 L74,99 89,147 83,188 67,188 63,117 54,95 49,188 32,188 36,118 23,95 20,53 Z' '#10101A')
+    [void](Scene-AddPath $lucia 'M37,17 C41,4 63,4 73,18 L73,29 C62,20 49,21 39,29 Z' '#241722')
+    [void](Scene-AddPath $lucia 'M50,25 C56,21 65,22 70,27 L68,34 C62,31 57,31 51,34 Z' '#E1B1A2' 0 0 .88)
+    [void](Scene-AddEllipse $lucia 57 29 3 2 '#FFF1DE' .95)
+    [void](Scene-AddEllipse $lucia 67 29 3 2 '#FFF1DE' .95)
+    [void](Scene-AddPath $lucia 'M33,63 C27,57 24,48 27,39 L31,28 C33,24 38,26 37,31 L34,44 44,57 53,66 Z' '#C58D80')
+    [void]$art.Children.Add($lucia)
+
+    $car=New-Object System.Windows.Controls.Canvas
+    $car.Width=330; $car.Height=91
+    [System.Windows.Controls.Canvas]::SetLeft($car,731); [System.Windows.Controls.Canvas]::SetTop($car,181)
+    [void](Scene-AddEllipse $car 41 52 62 37 '#060B12')
+    [void](Scene-AddEllipse $car 222 52 62 37 '#060B12')
+    [void](Scene-AddEllipse $car 57 62 31 18 '#294252')
+    [void](Scene-AddEllipse $car 238 62 31 18 '#294252')
+    $body=Scene-AddPath $car 'M10,55 C19,47 47,44 70,38 L102,14 C118,4 164,3 185,10 L231,37 294,45 C310,47 321,53 324,65 L315,72 15,72 Z' '#1D5362'
+    $body.Stroke=Brush '#68DCD0'; $body.StrokeThickness=1.3
+    [void](Scene-AddPath $car 'M91,39 L111,17 C126,9 161,9 177,14 L211,39 Z' '#172A3B')
+    [void](Scene-AddPath $car 'M116,18 C133,12 145,12 157,13 L157,37 97,37 Z' '#8BD7D0' 0 0 .62)
+    [void](Scene-AddPath $car 'M162,13 C176,15 188,23 203,37 L162,37 Z' '#74AAA9' 0 0 .55)
+    [void](Scene-AddPath $car 'M18,55 L50,49 56,55 Z' '#F3B485' 0 0 .92)
+    [void](Scene-AddPath $car 'M281,52 L314,57 313,62 284,60 Z' '#FF6C72' 0 0 .95)
+    $carShift=New-Object System.Windows.Media.TranslateTransform
+    $car.RenderTransform=$carShift
+    $carAnim=New-Object System.Windows.Media.Animation.DoubleAnimation
+    $carAnim.From=-4.0; $carAnim.To=4.0; $carAnim.Duration=[TimeSpan]::FromSeconds(4.5)
+    $carAnim.AutoReverse=$true; $carAnim.RepeatBehavior=[System.Windows.Media.Animation.RepeatBehavior]::Forever
+    $carShift.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty,$carAnim)
+    [void]$art.Children.Add($car)
+    [void]$art.Children.Remove($jason); [void]$art.Children.Remove($lucia)
+    [void]$art.Children.Add($jason); [void]$art.Children.Add($lucia)
+
+    $kiss=Scene-AddPath $art 'M0,8 C-12,-1 -22,9 -12,20 L0,32 12,20 C22,9 12,-1 0,8 Z' '#FF7895' 744 56 .9
+    $kiss.RenderTransformOrigin=[System.Windows.Point]::new(.5,.5)
+    $kissScale=[System.Windows.Media.ScaleTransform]::new(1,1)
+    $kissShift=New-Object System.Windows.Media.TranslateTransform
+    $kissGroup=New-Object System.Windows.Media.TransformGroup
+    [void]$kissGroup.Children.Add($kissScale); [void]$kissGroup.Children.Add($kissShift)
+    $kiss.RenderTransform=$kissGroup
+    $kissAnim=New-Object System.Windows.Media.Animation.DoubleAnimation
+    $kissAnim.From=.82; $kissAnim.To=1.08; $kissAnim.Duration=[TimeSpan]::FromSeconds(.9)
+    $kissAnim.AutoReverse=$true; $kissAnim.RepeatBehavior=[System.Windows.Media.Animation.RepeatBehavior]::Forever
+    $kissScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty,$kissAnim)
+    $kissScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty,$kissAnim)
+    $kissFloat=New-Object System.Windows.Media.Animation.DoubleAnimation
+    $kissFloat.From=4.0; $kissFloat.To=-7.0; $kissFloat.Duration=[TimeSpan]::FromSeconds(2.4)
+    $kissFloat.AutoReverse=$true; $kissFloat.RepeatBehavior=[System.Windows.Media.Animation.RepeatBehavior]::Forever
+    $kissShift.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty,$kissFloat)
+
+    $view=New-Object System.Windows.Controls.Viewbox
+    $view.Stretch=[System.Windows.Media.Stretch]::Fill
+    $view.Child=$art
+    [void]$layout.Children.Add($view)
+    $shade=New-Object System.Windows.Controls.Border
+    $shade.Background=[System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromArgb(238,7,14,24),[System.Windows.Media.Color]::FromArgb(12,7,14,24),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,0))
+    [void]$layout.Children.Add($shade)
+    $copy=New-Object System.Windows.Controls.StackPanel
+    $copy.Margin=[System.Windows.Thickness]::new(28,18,0,18)
+    $copy.Width=500; $copy.HorizontalAlignment='Left'; $copy.VerticalAlignment='Center'
+    [void]$copy.Children.Add((Txt 'NEBULA • PROFIL PC AUTOMATIQUE' 9 '#8AF0DE' 'Bold'))
+    [void]$copy.Children.Add((Txt 'JASON & LUCIA' 26 '#F4F7FB' 'SemiBold'))
+    [void]$copy.Children.Add((Txt 'La nuit est à vous.' 16 '#FFD18D' 'SemiBold'))
+    [void]$copy.Children.Add((Txt 'Vice City, silhouettes de Jason et Lucia, voiture animée et cœur de Lucia.' 11 '#D5E0EA'))
+    [void]$copy.Children.Add((Txt ($script:HardwareProfile.GpuName + '  •  ' + [string]$script:HardwareProfile.VramGb + ' GB VRAM') 10 '#AFC2D2'))
+    [void]$copy.Children.Add((Txt ('PROFIL AUTO / ' + [string]$script:HardwareProfile.Resolution + ' / FG ' + [string]$script:HardwareProfile.FrameGeneration) 10 '#8AF0DE' 'SemiBold'))
+    [void]$layout.Children.Add($copy)
+    return $layout
+}
+
+function Page-Home {
+    [void]$script:Stack.Children.Add((Header ('NEBULA / VODKA ' + $script:VodkaVersion) 'Vice City, à ton rythme.' 'Un launcher autonome qui démarre directement le jeu via le cœur VODKA.'))
+    $hero=Panel 0; $hero.Margin=[System.Windows.Thickness]::new(0,0,14,14); $hero.Padding=[System.Windows.Thickness]::new(0); $hero.Height=274; $hero.ClipToBounds=$true
+    $hero.Child=New-CinematicBackdrop
+    [void]$script:Stack.Children.Add($hero)
+    $grid=New-Object System.Windows.Controls.Grid
+    1..3 | ForEach-Object { $col=New-Object System.Windows.Controls.ColumnDefinition; $col.Width=[System.Windows.GridLength]::new(1,[System.Windows.GridUnitType]::Star); [void]$grid.ColumnDefinitions.Add($col) }
+    $upscaler=Get-ComboValue $script:Controls['upscaler']; if([string]::IsNullOrWhiteSpace($upscaler)){$upscaler='Default'}
+    $mode=Get-ComboValue $script:Controls['upscaler_mode']; if([string]::IsNullOrWhiteSpace($mode)){$mode='Default'}
+    $generator=Get-ComboValue $script:Controls['frame_generator']; if([string]::IsNullOrWhiteSpace($generator)){$generator='Default'}
+    $frames=Get-ComboValue $script:Controls['frame_generation']; if([string]::IsNullOrWhiteSpace($frames)){$frames='Off'}
+    $data=@(@('IMAGE',($upscaler.ToUpperInvariant() + ' • ' + $mode),'Profil chargé automatiquement'),@('MOUVEMENT',($generator.ToUpperInvariant() + ' Frame Gen • ' + $frames),'Cap de base : ' + (Get-ComboValue $script:Controls['frame_rate']) + ' FPS'),@('PIPELINES',$script:PipelinePrepStatus,'Cache dédié au GPU et au pilote'))
+    for($i=0;$i -lt 3;$i++) { $card=Panel 16; $inner=New-Object System.Windows.Controls.StackPanel; [void]$inner.Children.Add((Txt $data[$i][0] 9 '#58DCC8' 'Bold')); [void]$inner.Children.Add((Txt $data[$i][1] 14 '#EDF4FA' 'SemiBold')); [void]$inner.Children.Add((Txt $data[$i][2] 10 '#899BAD')); $card.Child=$inner; [System.Windows.Controls.Grid]::SetColumn($card,$i); [void]$grid.Children.Add($card) }
+    [void]$script:Stack.Children.Add($grid)
+    $disabled=Panel 18; $d=New-Object System.Windows.Controls.StackPanel
+    [void]$d.Children.Add((Txt 'PROFIL MATÉRIEL DÉTECTÉ' 13 '#FFBF98' 'Bold'))
+    [void]$d.Children.Add((Txt $script:HardwareProfile.FeatureNote 11 '#A8B7C7'))
+    $disabled.Child=$d; [void]$script:Stack.Children.Add($disabled)
+    $limit=Panel 18; $limitBody=New-Object System.Windows.Controls.StackPanel
+    [void]$limitBody.Children.Add((Txt ('PROFIL AUTO • ' + $script:HardwareProfile.Resolution + ' • FG ' + $script:HardwareProfile.FrameGeneration) 13 '#F0F5F9' 'SemiBold'))
+    [void]$limitBody.Children.Add((Txt 'Nebula choisit un profil de lancement adapté au GPU détecté. Le jeu garde ses autres options; les changements sont sauvegardés avec retour arrière.' 11 '#B6C5D2'))
+    $limit.Child=$limitBody; [void]$script:Stack.Children.Add($limit)
+    $actions=New-Object System.Windows.Controls.WrapPanel
+    [void]$actions.Children.Add((Button 'RÉGLAGES GRAPHIQUES' { Set-Page 'graphics' } $true))
+    [void]$actions.Children.Add((Button 'SAUVEGARDES' { Set-Page 'saves' }))
+    [void]$actions.Children.Add((Button 'LANCER LE JEU DIRECT' { Start-GameDirect } $true))
+    [void]$script:Stack.Children.Add($actions)
+}
+
+function Page-Graphics {
+    [void]$script:Stack.Children.Add((Header 'CONFIGURATION / PRÉSETS' 'Image & performances' 'Les options sont appliquées aux fichiers VODKA après validation, avec retour arrière.'))
+    $profileBar=New-Object System.Windows.Controls.WrapPanel
+    [void]$profileBar.Children.Add((Txt 'PROFILS' 10 '#A6B7C7' 'Bold'))
+    $profileCombo=New-Object System.Windows.Controls.ComboBox; $profileCombo.Width=250; $profileCombo.Height=34; $profileCombo.Margin=[System.Windows.Thickness]::new(14,0,8,10)
+    $profileCombo.Background=Brush '#0B1421'; $profileCombo.Foreground=Brush '#E8F0F7'; $profileCombo.BorderBrush=Brush '#34485C'
+    $none=New-Object System.Windows.Controls.ComboBoxItem; $none.Content='Choisir un profil'; $none.Tag=''; $none=Style-ComboItem $none; [void]$profileCombo.Items.Add($none)
+    if(Test-Path $script:ProfilePath) { try { foreach($p in @(Get-Content $script:ProfilePath -Raw | ConvertFrom-Json)) { $it=New-Object System.Windows.Controls.ComboBoxItem; $it.Content=$p.name; $it.Tag=$p; $it=Style-ComboItem $it; [void]$profileCombo.Items.Add($it) } } catch {} }
+    $profileCombo.SelectedIndex=0
+    $profileCombo.Add_SelectionChanged(({ if($null -ne $profileCombo.SelectedItem -and $profileCombo.SelectedItem.Tag -isnot [string]) { foreach($prop in $profileCombo.SelectedItem.Tag.values.PSObject.Properties) { if($script:Controls.ContainsKey($prop.Name)) { if($script:Controls[$prop.Name] -is [System.Windows.Controls.ComboBox]) { Select-Combo $script:Controls[$prop.Name] ([string]$prop.Value) } elseif($script:Controls[$prop.Name] -is [System.Windows.Controls.CheckBox]) { $script:Controls[$prop.Name].IsChecked=[bool]$prop.Value } } } } }).GetNewClosure())
+    $script:Controls['profile']=$profileCombo
+    [void]$profileBar.Children.Add($profileCombo); [void]$profileBar.Children.Add((Button 'ENREGISTRER CE PROFIL' { Save-Profile }))
+    [void]$script:Stack.Children.Add($profileBar)
+    $presetCard=Panel 15; $presetBody=New-Object System.Windows.Controls.StackPanel
+    [void]$presetBody.Children.Add((Txt 'PROFIL AUTOMATIQUE DU PC' 13 '#F0F5F9' 'SemiBold'))
+    [void]$presetBody.Children.Add((Txt $script:HardwareProfile.Summary 11 '#B9C9D6'))
+    [void]$presetBody.Children.Add((Txt ('PC détecté : ' + $script:HardwareProfile.GpuName + ' / ' + $script:HardwareProfile.CpuName + '. Profil automatique : résolution, upscaler, plafond FPS, threads de rendu et Frame Generation compatibles.') 10 '#91A5B8'))
+    [void]$presetBody.Children.Add((Button 'APPLIQUER LE PROFIL COMPATIBLE' { Set-DrivingPreset } $true))
+    $presetCard.Child=$presetBody; [void]$script:Stack.Children.Add($presetCard)
+    $grid=New-Object System.Windows.Controls.Grid; $c1=New-Object System.Windows.Controls.ColumnDefinition; $c2=New-Object System.Windows.Controls.ColumnDefinition; $c1.Width=[System.Windows.GridLength]::new(1,[System.Windows.GridUnitType]::Star); $c2.Width=$c1.Width; [void]$grid.ColumnDefinitions.Add($c1); [void]$grid.ColumnDefinitions.Add($c2)
+    $left=Panel 20; $l=New-Object System.Windows.Controls.StackPanel
+    [void]$l.Children.Add((Txt 'RENDU / SORTIE' 15 '#F0F5F9' 'SemiBold'))
+    [void]$l.Children.Add((ComboRow 'console' 'Profil console' 'Series S est le profil courant.' @(@('Series S','series-s'),@('Series X','series-x'))))
+    [void]$l.Children.Add((ComboRow 'resolution' 'Résolution' '1080p réduit la charge de rendu et de mémoire pendant les trajets rapides.' @(@('Auto / Default','default'),@('1080p  •  1920×1080','1920x1080'),@('1440p  •  2560×1440','2560x1440'),@('4K  •  3840×2160','3840x2160'))))
+    [void]$l.Children.Add((ComboRow 'upscaler' 'Upscaler' ('Choix automatique actuel : ' + [string]$script:HardwareProfile.PreferredUpscaler + '.') @(@('DLSS','dlss'),@('FSR','fsr'),@('XeSS','xess'),@('Default','default'))))
+    [void]$l.Children.Add((ComboRow 'upscaler_mode' 'Mode qualité' 'Native / DLAA est réservé au profil Series X.' @(@('Ultra Quality','ultra quality'),@('Quality','quality'),@('Balanced','balanced'),@('Performance','performance'),@('Ultra Performance','ultra performance'),@('Native / DLAA','native'),@('Default','default'))))
+    $left.Child=$l; [System.Windows.Controls.Grid]::SetColumn($left,0); [void]$grid.Children.Add($left)
+    $right=Panel 20; $r=New-Object System.Windows.Controls.StackPanel
+    [void]$r.Children.Add((Txt 'MOUVEMENT / DÉTAIL' 15 '#F0F5F9' 'SemiBold'))
+    [void]$r.Children.Add((ComboRow 'frame_generator' 'Générateur' 'DLSS utilise Streamline et MFG-Unlocker.' @(@('DLSS','dlss'),@('FSR','fsr'),@('XeSS','xess'))))
+    [void]$r.Children.Add((ComboRow 'frame_generation' 'Frame Generation' ('Profil trajets : ' + [string]$script:HardwareProfile.FrameGeneration + ' pour limiter les contours et la latence. 4× reste manuel sur RTX 50.') @(@('Désactivé','off'),@('2×','2x'),@('3×','3x'),@('4×','4x'))))
+    [void]$r.Children.Add((ComboRow 'reflex' 'NVIDIA Reflex' 'Réduit la file de rendu quand disponible.' @(@('Boost','boost'),@('On','on'),@('Off','off'),@('Default','default'))))
+    [void]$r.Children.Add((Txt 'Le preset DLSS est géré par le runtime VODKA; aucun modèle non documenté nʼest forcé.' 10 '#75DACA'))
+    [void]$r.Children.Add((ComboRow 'texture_detail' 'Textures' ('Auto : ' + [string]$script:HardwareProfile.TextureDetail + ' sur ' + [string]$script:HardwareProfile.VramGb + ' Go pour limiter les rechargements en conduite.') @(@('Auto / Default','default'),@('Full','full'),@('1 niveau en moins','1 level down'),@('2 niveaux en moins','2 levels down'))))
+    [void]$r.Children.Add((ComboRow 'frame_rate' 'Limite de FPS' 'Le profil automatique garde un plafond de base raisonnable; les images générées ne sont pas des images rendues par le GPU.' @(@('Default','default'),@('30 FPS','30'),@('40 FPS','40'),@('45 FPS','45'),@('60 FPS','60'),@('90 FPS','90'),@('120 FPS','120'))))
+    $right.Child=$r; [System.Windows.Controls.Grid]::SetColumn($right,1); [void]$grid.Children.Add($right)
+    [void]$script:Stack.Children.Add($grid)
+
+    $advanced=Panel 20; $a=New-Object System.Windows.Controls.StackPanel
+    [void]$a.Children.Add((Txt 'OPTIONS VODKA' 15 '#F0F5F9' 'SemiBold'))
+    [void]$a.Children.Add((ComboRow 'subrenderWorkers' 'Workers de rendu' ('Profil auto : ' + [string]$script:HardwareProfile.Workers + ' workers pour ' + [string]$script:HardwareProfile.CpuName + '.') @(@('5','5'),@('6','6'),@('7','7'),@('8','8'))))
+    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Peuvent réduire le temps de préparation mais créer des saccades quand un nouveau pipeline est demandé; désactivés dans le profil automatique.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Peut réduire la latence sans V-Sync.'),@('perfOverlay','HUD au lancement','Le raccourci VODKA en jeu reste F9.'),@('ultrawide','Ultrawide','Activer les correctifs dʼécran large VODKA.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker','Activer lʼextension DLSS FG fournie par VODKA.'))) {
+        $toggleKey=[string]$entry[0]
+        [void]$a.Children.Add((ToggleRow $toggleKey $entry[1] $entry[2] ([bool]$script:Config.launch.$toggleKey)))
+    }
+    [void]$a.Children.Add((Txt 'Le profil adapte résolution, upscaler, plafond FPS, threads et Frame Generation au matériel détecté; le reste des options reste modifiable.' 11 '#87DCCD'))
+    [void]$a.Children.Add((Txt $script:HardwareProfile.FeatureNote 11 '#FFBD96'))
+    [void]$a.Children.Add((Txt 'Si les FPS baissent encore en ville, baisse dʼun cran Draw Distance, Crowd Density et Traffic Density dans F10 → Graphics. Sur le Ryzen 5 5500, ces curseurs réduisent la charge CPU et sʼappliquent en direct.' 11 '#B8C8D6'))
+    $advanced.Child=$a; [void]$script:Stack.Children.Add($advanced)
+    $fx=Panel 20; $f=New-Object System.Windows.Controls.StackPanel
+    [void]$f.Children.Add((Txt 'EFFETS DʼIMAGE / OPTIONS EXPÉRIMENTALES' 14 '#F0F5F9' 'SemiBold'))
+    [void]$f.Children.Add((ComboRow 'hdr' 'Sortie HDR10' 'À utiliser uniquement avec un écran compatible HDR.' @(@('Default','default'),@('On','on'),@('Off','off'))))
+    [void]$f.Children.Add((ComboRow 'upscaler_sharpening' 'Netteté de lʼupscaler' 'Ajuste le sharpening après lʼupscaling.' @(@('Default','default'),@('Off','off'),@('0.2','0.2'),@('0.4','0.4'),@('0.6','0.6'),@('0.8','0.8'),@('1.0','1'))))
+    foreach($entry in @(@('motion_blur','Flou de mouvement'),@('depth_of_field','Profondeur de champ'),@('vignette','Vignette'),@('aim_vignette','Vignette visée / conduite'),@('dark_edges','Bords sombres'),@('heat_haze','Mirage de chaleur'))) {
+        [void]$f.Children.Add((ComboRow $entry[0] $entry[1] 'Default conserve le rendu du jeu.' @(@('Default','default'),@('On','on'),@('Off','off'))))
+    }
+    $fx.Child=$f; [void]$script:Stack.Children.Add($fx)
+    $keys=Panel 17; $k=New-Object System.Windows.Controls.StackPanel
+    [void]$k.Children.Add((Txt 'TOUCHES EN JEU' 13 '#F0F5F9' 'SemiBold'))
+    [void]$k.Children.Add((Txt 'F9  HUD FPS     •     F10  panneau de réglages VODKA     •     Alt+Entrée  fenêtré sans bordure' 11 '#C1CEDA'))
+    [void]$k.Children.Add((Txt 'Nebula prépare les réglages VODKA avant le prochain lancement; il ne sʼinjecte pas dans le jeu.' 10 '#8294A7'))
+    $keys.Child=$k; [void]$script:Stack.Children.Add($keys)
+    $buttons=New-Object System.Windows.Controls.WrapPanel
+    [void]$buttons.Children.Add((Button 'APPLIQUER AU PROCHAIN LANCEMENT' { if(Save-CurrentSettings) { Message 'Réglages enregistrés. La configuration précédente a été sauvegardée.' 'Réglages' 'Information' } } $true))
+    [void]$buttons.Children.Add((Button 'APPLIQUER & LANCER LE JEU' { Start-GameDirect } $true))
+    [void]$script:Stack.Children.Add($buttons)
+}
+
+function Save-Profile {
+    $name=[Microsoft.VisualBasic.Interaction]::InputBox('Nom du profil graphique :','Enregistrer un profil','Mon profil')
+    if([string]::IsNullOrWhiteSpace($name)){return}
+    $profiles=@(); if(Test-Path $script:ProfilePath){try{$profiles=@(Get-Content $script:ProfilePath -Raw | ConvertFrom-Json)}catch{}}
+    $profiles=@($profiles | Where-Object {$_.name -ne $name})
+    $values=[ordered]@{}
+    foreach($key in @('console','resolution','upscaler','upscaler_mode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','frame_rate','hdr','subrenderWorkers','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')) {
+        if($script:Controls.ContainsKey($key)){ $values[$key]=[string]$script:Controls[$key].SelectedItem.Tag }
+    }
+    foreach($key in @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','ultrawide','weatherFix','skipIntro','useMfgUnlocker')) { $values[$key]=[bool]$script:Controls[$key].IsChecked }
+    $saved=[pscustomobject]@{name=$name.Trim();values=$values}
+    $profiles+= $saved
+    Save-Json $script:ProfilePath $profiles
+    $profileCombo=$script:Controls['profile']
+    if($null -ne $profileCombo) {
+        $item=New-Object System.Windows.Controls.ComboBoxItem
+        $item.Content=$saved.name; $item.Tag=$saved; $item=Style-ComboItem $item
+        [void]$profileCombo.Items.Add($item); $profileCombo.SelectedItem=$item
+    }
+    Message "Profil « $name » enregistré dans Nebula." 'Profil enregistré' 'Information'
+}
+
+function Save-CurrentSettings {
+    if((Get-GameProcess).Count -gt 0){Message 'Le jeu tourne encore. Termine ta session avant dʼappliquer des paramètres.' 'Session en cours' 'Warning'; return $false}
+    try {
+        New-Item -ItemType Directory -Path $script:ConfigBackupPath -Force | Out-Null
+        $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
+        Copy-Item -LiteralPath $script:ConfigPath -Destination (Join-Path $script:ConfigBackupPath "launcher-config-$stamp.json")
+        if(Test-Path $script:SettingsPath){Copy-Item -LiteralPath $script:SettingsPath -Destination (Join-Path $script:ConfigBackupPath "settings-$stamp.ini")}
+        $script:Config.launch.console=([string]$script:Controls.console.SelectedItem.Tag)
+        $script:Config.launch.resolution=([string]$script:Controls.resolution.SelectedItem.Tag)
+        $script:Config.launch.subrenderWorkers=[int]$script:Controls.subrenderWorkers.SelectedItem.Tag
+        foreach($key in @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','ultrawide','weatherFix','skipIntro','useMfgUnlocker')){$script:Config.launch.$key=[bool]$script:Controls[$key].IsChecked}
+        Save-Json $script:ConfigPath $script:Config
+        $ini=@{}
+        foreach($key in @('upscaler','upscaler_mode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','frame_rate','hdr','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')){$ini[$key]=[string]$script:Controls[$key].SelectedItem.Tag}
+        if($ini.frame_generator -ne 'dlss' -and $ini.frame_generation -in @('3x','4x')){$ini.frame_generation='2x'; Select-Combo $script:Controls.frame_generation '2x'}
+        Write-PictureIni $ini; $script:Ini=Read-Ini $script:SettingsPath
+        return $true
+    } catch { Message ("Échec de lʼapplication : " + $_.Exception.Message) 'Erreur de configuration' 'Error'; return $false }
+}
+
+function Message([string]$Text,[string]$Title='Nebula Launcher',[string]$Icon='Information') {
+    $image=switch($Icon) {
+        'Warning' { [System.Windows.MessageBoxImage]::Warning }
+        'Error' { [System.Windows.MessageBoxImage]::Error }
+        default { [System.Windows.MessageBoxImage]::Information }
+    }
+    [void][System.Windows.MessageBox]::Show($script:Window,$Text,$Title,[System.Windows.MessageBoxButton]::OK,$image)
+}
+
+function Save-LocalSettings {
+    Save-Json $script:LocalConfigPath $script:LocalSettings
+}
+
+function Invoke-PipelinePrewarm {
+    $script:PipelinePrepStatus = 'Préparation VODKA des pipelines prête.'
+    if (-not (Test-Path -LiteralPath $script:CorePath) -or -not (Test-Path -LiteralPath $script:GameExe)) { $script:PipelinePrepStatus = 'VODKA ou jeu non configuré; préparation ignorée.'; return }
+    $cacheDir = [string]$script:Config.paths.cacheDir
+    if ([string]::IsNullOrWhiteSpace($cacheDir)) { $script:PipelinePrepStatus = 'Cache VODKA introuvable; compilation à la demande.'; return }
+    try { New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null } catch { $script:PipelinePrepStatus = 'Cache VODKA inaccessible; compilation à la demande.'; return }
+    $gameStamp = 'unknown'
+    try { $gameStamp = [string](Get-Item -LiteralPath $script:GameExe).LastWriteTimeUtc.Ticks } catch { }
+    $coreStamp = 'unknown'
+    try { $coreStamp = [string](Get-Item -LiteralPath $script:CorePath).LastWriteTimeUtc.Ticks } catch { }
+    $signature = $script:HardwareProfile.GpuName + '|' + $script:HardwareProfile.DriverVersion + '|' + $gameStamp + '|' + $coreStamp
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $key = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature)))).Replace('-','').Substring(0,16) } finally { $sha.Dispose() }
+    $marker = Join-Path $cacheDir ('.nebula-pipelines-' + $key + '.ready')
+    if (Test-Path -LiteralPath $marker) { $script:PipelinePrepStatus = 'Pipelines déjà préparés pour ce GPU, ce pilote et cette version du jeu.'; return }
+    if ((Get-GameProcess).Count -gt 0) { $script:PipelinePrepStatus = 'Préparation ignorée car le jeu tourne déjà; compilation à la demande.'; return }
+    $prepInfo = [pscustomobject]@{
+        CorePath=$script:CorePath; CoreRoot=$script:CoreRoot; GameDir=[string]$script:Config.paths.gameDir
+        DataDir=[string]$script:Config.paths.dataDir; CacheDir=$cacheDir; Jobs=[int]$script:HardwareProfile.CompileJobs
+        LogDir=$script:LogPath; Marker=$marker
+    }
+    New-Item -ItemType Directory -Path $script:LogPath -Force | Out-Null
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $outLog = Join-Path $script:LogPath ('pipeline-prewarm-' + $stamp + '.stdout.log')
+    $errLog = Join-Path $script:LogPath ('pipeline-prewarm-' + $stamp + '.stderr.log')
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'Nebula - Préparation des pipelines'
+    $form.Width = 560; $form.Height = 170; $form.StartPosition = 'CenterScreen'; $form.FormBorderStyle = 'FixedDialog'
+    $form.ControlBox = $false; $form.MaximizeBox = $false; $form.MinimizeBox = $false; $form.TopMost = $true
+    $label = New-Object System.Windows.Forms.Label
+    $label.Text = 'Première préparation du cache shaders / pipelines VODKA. Cela peut dépasser deux minutes; le cache sera réutilisé ensuite.'
+    $label.AutoSize = $false; $label.Left = 22; $label.Top = 20; $label.Width = 500; $label.Height = 54
+    $bar = New-Object System.Windows.Forms.ProgressBar
+    $bar.Style = 'Marquee'; $bar.MarqueeAnimationSpeed = 24; $bar.Left = 22; $bar.Top = 88; $bar.Width = 500; $bar.Height = 22
+    [void]$form.Controls.Add($label); [void]$form.Controls.Add($bar)
+    $worker = New-Object System.ComponentModel.BackgroundWorker
+    $doWork = {
+        param($sender,$eventArgs)
+        try {
+            $argsText = 'prepare-shaders --pipelines --jobs ' + [string]$prepInfo.Jobs + ' "' + $prepInfo.GameDir + '"'
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $prepInfo.CorePath; $psi.Arguments = $argsText; $psi.WorkingDirectory = $prepInfo.CoreRoot
+            $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+            $psi.EnvironmentVariables['LARP_DATA_DIR'] = $prepInfo.DataDir
+            $psi.EnvironmentVariables['LARP_CACHE_DIR'] = $prepInfo.CacheDir
+            $psi.EnvironmentVariables['LARP_GAME_DIR'] = $prepInfo.GameDir
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            $stdoutTask = $proc.StandardOutput.ReadToEndAsync(); $stderrTask = $proc.StandardError.ReadToEndAsync()
+            $proc.WaitForExit()
+            $eventArgs.Result = [pscustomobject]@{ExitCode=$proc.ExitCode;Stdout=$stdoutTask.Result;Stderr=$stderrTask.Result;Error=''}
+            $proc.Dispose()
+        } catch { $eventArgs.Result = [pscustomobject]@{ExitCode=-1;Stdout='';Stderr='';Error=$_.Exception.Message} }
+    }.GetNewClosure()
+    $completed = {
+        param($sender,$eventArgs)
+        $result = $eventArgs.Result
+        [IO.File]::WriteAllText($outLog,[string]$result.Stdout,[Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($errLog,([string]$result.Error + [Environment]::NewLine + [string]$result.Stderr),[Text.UTF8Encoding]::new($false))
+        if ($result.ExitCode -eq 0) {
+            [IO.File]::WriteAllText($prepInfo.Marker,((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + [Environment]::NewLine),[Text.UTF8Encoding]::new($false))
+            $script:PipelinePrepStatus = 'Pipelines précompilés; cache spécifique au GPU et au pilote.'
+        } else {
+            $script:PipelinePrepStatus = 'Précompilation indisponible; VODKA compilera les pipelines à la demande.'
+        }
+        $form.Close()
+    }.GetNewClosure()
+    $worker.add_DoWork($doWork); $worker.add_RunWorkerCompleted($completed)
+    $shown = { param($sender,$eventArgs) $worker.RunWorkerAsync() }.GetNewClosure()
+    $form.add_Shown($shown)
+    [System.Windows.Forms.Application]::Run($form)
+    $worker.Dispose(); $form.Dispose()
+}
+
+function Start-GameDirect {
+    if((Get-GameProcess).Count -gt 0){Message 'Le jeu tourne déjà. Ferme la session avant dʼen démarrer une autre.' 'Session en cours' 'Warning';return}
+    if(Get-Process -Name 'vodka-launcher' -ErrorAction SilentlyContinue){Message 'Ferme le launcher VODKA avant de démarrer depuis Nebula, pour éviter que les deux interfaces écrivent les mêmes réglages.' 'VODKA est ouvert' 'Warning';return}
+    if(-not (Test-Path -LiteralPath $script:CorePath)){Message "Cœur VODKA introuvable : $script:CorePath" 'Préparation impossible' 'Error';return}
+    if(-not (Test-Path -LiteralPath $script:GameExe)){Message "Exécutable du jeu introuvable : $script:GameExe" 'Préparation impossible' 'Error';return}
+    if(-not (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'D3D12'))){Message 'Runtime Direct3D 12 VODKA manquant. Le lancement est arrêté pour éviter un échec immédiat.' 'Runtime manquant' 'Error';return}
+    if(-not (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'shader-replace'))){Message 'Le dossier shader-replace VODKA manque. Réinstalle les fichiers du runtime avant de lancer.' 'Runtime incomplet' 'Error';return}
+    if(-not [string]::IsNullOrWhiteSpace([string]$script:LocalSettings.modsDirectory) -and -not (Test-Path -LiteralPath $script:LocalSettings.modsDirectory)){Message 'Le dossier de mods externe nʼexiste plus. Corrige-le dans la page Mods.' 'Pré-vérification' 'Warning';return}
+    if($script:Controls.ContainsKey('upscaler') -and (Get-ComboValue $script:Controls.upscaler) -eq 'dlss' -and -not (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss'))){Message 'Runtime DLSS absent du dossier VODKA. Vérifie les runtimes avant de lancer.' 'Runtime DLSS manquant' 'Error';return}
+    if($script:Controls.ContainsKey('frame_generator') -and (Get-ComboValue $script:Controls.frame_generator) -eq 'dlss' -and (Get-ComboValue $script:Controls.frame_generation) -ne 'off' -and -not (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'streamline'))){Message 'Streamline est absent. Installe ce runtime ou désactive Frame Generation avant de lancer.' 'Streamline manquant' 'Error';return}
+    $frameSelection = if($script:Controls.ContainsKey('frame_generation')){Get-ComboValue $script:Controls.frame_generation}else{'off'}
+    $mfgPath = Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll'
+    $mfgEnabled = $script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgPath)
+    $frameGenSupported = [bool]($script:HardwareProfile.IsRtx40 -or $script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.IsRtx30 -and $mfgEnabled))
+    if($frameSelection -ne 'off' -and -not $frameGenSupported) {
+        Select-Combo $script:Controls.frame_generation 'off'
+        Message 'Cette carte ne prend pas en charge le générateur choisi avec les composants détectés. Nebula le désactive pour éviter un échec au démarrage.' 'Mode graphique compatible' 'Warning'
+    } elseif($frameSelection -in @('3x','4x') -and -not $script:HardwareProfile.NativeMfg) {
+        Select-Combo $script:Controls.frame_generation '2x'
+        Message 'Le mode multi-images 3×/4× est réservé au profil RTX 50 natif. Nebula limite ce PC à 2×.' 'Frame Generation limitée' 'Warning'
+    }
+    if(-not (Save-CurrentSettings)){return}
+    if($script:Controls.ContainsKey('modsEnabled')) {
+        $script:LocalSettings.modsEnabled=[bool]$script:Controls.modsEnabled.IsChecked
+        $script:LocalSettings.modsDirectory=[string]$script:Controls.modsDirectory.Text
+        Save-LocalSettings
+    }
+
+    $ini=Read-Ini $script:SettingsPath
+    $launch=$script:Config.launch
+    $mfgPath=Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll'
+    $environment=[ordered]@{
+        LARP_DATA_DIR=[string]$script:Config.paths.dataDir
+        LARP_CACHE_DIR=[string]$script:Config.paths.cacheDir
+        LARP_GAME_DIR=[string]$script:Config.paths.gameDir
+        LARP_MNK_BINDINGS=[string]$script:Config.paths.bindings
+        LARP_DLSS_PATH=(Join-Path $script:CoreRoot 'dlss')
+        LARP_STREAMLINE_DIR=(Join-Path $script:CoreRoot 'streamline')
+        LARP_FSR_PATH=(Join-Path $script:CoreRoot 'fsr')
+        LARP_MFG_UNLOCKER=$(if($launch.useMfgUnlocker -and (Test-Path $mfgPath)){$mfgPath}else{$null})
+        LARP_RESOLUTION=$(if($launch.resolution -and $launch.resolution -ne 'default'){[string]$launch.resolution}else{$null})
+        LARP_FRAME_RATE=$(if($ini.ContainsKey('frame_rate') -and $ini.frame_rate -ne 'default'){[string]$ini.frame_rate}else{$null})
+        LARP_RT=$(if($launch.rt){[string]$launch.rt}else{'hardware'})
+        LARP_UPSCALER=[string]$ini.upscaler
+        LARP_UPSCALER_MODE=[string]$ini.upscaler_mode
+        LARP_UPSCALER_SHARPENING=[string]$ini.upscaler_sharpening
+        LARP_FRAME_GENERATOR=[string]$ini.frame_generator
+        LARP_FRAME_GENERATION=[string]$ini.frame_generation
+        LARP_REFLEX=[string]$ini.reflex
+        LARP_TEXTURE_DETAIL=[string]$ini.texture_detail
+        LARP_SUBRENDER_WORKERS=[string]$launch.subrenderWorkers
+        LARP_IN_WORLD_PIPELINE_WORKERS='2'
+        LARP_KEEP_GRAPHICS_PIPELINES=$(if($script:HardwareProfile.RamGb -ge 32){'base'}else{$null})
+        LARP_ASYNC_COMPUTE=$(if($launch.asyncCompute){'1'}else{'0'})
+        LARP_LAZY_PIPELINES=$(if($launch.lazyPipelines){'1'}else{$null})
+        LARP_VSYNC=$(if($launch.vsync){'1'}else{'0'})
+        LARP_ALLOW_TEARING=$(if($launch.allowTearing){'1'}else{'0'})
+        LARP_PERF_OVERLAY=$(if($launch.perfOverlay){'mini'}else{$null})
+        LARP_ULTRAWIDE=$(if($launch.ultrawide){'1'}else{$null})
+        LARP_WEATHER_FIX=$(if($launch.weatherFix){'1'}else{$null})
+        LARP_DS_TRIGGERS=$(if($launch.dsTriggers){'1'}else{'0'})
+        LARP_MODS_DIR=$(if(-not [string]::IsNullOrWhiteSpace([string]$script:LocalSettings.modsDirectory)){[string]$script:LocalSettings.modsDirectory}else{$null})
+        LARP_NO_MODS=$(if(-not $script:LocalSettings.modsEnabled){'1'}else{$null})
+        LARP_HDR=$(if($ini.hdr -eq 'on'){'1'}else{$null})
+        LARP_DEPTH_OF_FIELD=$(if($ini.depth_of_field -eq 'off'){'0'}else{$null})
+        LARP_VIGNETTE=$(if($ini.vignette -eq 'off'){'0'}else{$null})
+        LARP_AIM_VIGNETTE=$(if($ini.aim_vignette -eq 'off'){'0'}else{$null})
+        LARP_DARK_EDGES=$(if($ini.dark_edges -eq 'off'){'0'}else{$null})
+        LARP_HEAT_HAZE=$(if($ini.heat_haze -eq 'off'){'0'}else{$null})
+    }
+    $oldEnvironment=@{}
+    foreach($key in $environment.Keys) {
+        $oldEnvironment[$key]=[Environment]::GetEnvironmentVariable($key,'Process')
+    }
+    try {
+        foreach($key in $environment.Keys) {
+            if($null -eq $environment[$key]){[Environment]::SetEnvironmentVariable($key,$null,'Process')}
+            else{[Environment]::SetEnvironmentVariable($key,[string]$environment[$key],'Process')}
+        }
+        New-Item -ItemType Directory -Path $script:LogPath -Force | Out-Null
+        $stamp=Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+        $outLog=Join-Path $script:LogPath "vodka-$stamp.stdout.log"
+        $errLog=Join-Path $script:LogPath "vodka-$stamp.stderr.log"
+        $arguments='run "' + $script:GameExe + '" --execute --console ' + [string]$launch.console
+        if($launch.skipIntro){$arguments += ' -- -skipToIIS'}
+        $process=Start-Process -FilePath $script:CorePath -ArgumentList $arguments -WorkingDirectory $script:CoreRoot -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+        Message ("Nebula a démarré le jeu directement avec le cœur VODKA. PID " + $process.Id + [Environment]::NewLine + "Journaux : " + $script:LogPath) 'Lancement direct' 'Information'
+    } catch {
+        Message ("Échec du lancement direct : " + $_.Exception.Message) 'Lancement échoué' 'Error'
+    } finally {
+        foreach($key in $environment.Keys) {
+            if($null -eq $oldEnvironment[$key]){[Environment]::SetEnvironmentVariable($key,$null,'Process')}
+            else{[Environment]::SetEnvironmentVariable($key,[string]$oldEnvironment[$key],'Process')}
+        }
+    }
+}
+
+function Refresh-Saves {
+    if($null -eq $script:SaveList){return}
+    $script:SaveList.Items.Clear()
+    New-Item -ItemType Directory -Path $script:SaveBackupPath -Force | Out-Null
+    foreach($file in (Get-ChildItem -LiteralPath $script:SaveBackupPath -Filter 'GTA6-save-*.zip' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)){
+        $it=New-Object System.Windows.Controls.ListBoxItem
+        $it.Content=('{0:dd/MM/yyyy HH:mm}  •  {1:N1} Mo' -f $file.LastWriteTime,($file.Length/1MB)); $it.Tag=$file.FullName
+        [void]$script:SaveList.Items.Add($it)
+    }
+}
+
+function Create-SaveBackup([switch]$Quiet) {
+    if(-not (Test-Path -LiteralPath $script:SaveRoot)){Message "Dossier absent : $script:SaveRoot" 'Sauvegardes' 'Warning';return}
+    if((Get-GameProcess).Count -gt 0){Message 'Ferme le jeu avant de créer une archive pour garantir un point de sauvegarde cohérent.' 'Jeu encore ouvert' 'Warning';return}
+    if((Get-ChildItem -LiteralPath $script:SaveRoot -Recurse -File -ErrorAction SilentlyContinue | Measure-Object).Count -eq 0){Message 'Aucune sauvegarde trouvée dans le dossier VODKA.' 'Sauvegardes' 'Warning';return}
+    try {
+        New-Item -ItemType Directory -Path $script:SaveBackupPath -Force | Out-Null
+        $name='GTA6-save-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.zip'
+        $target=Join-Path $script:SaveBackupPath $name
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($script:SaveRoot,$target,[System.IO.Compression.CompressionLevel]::Optimal,$false)
+        Refresh-Saves
+        if(-not $Quiet){Message "Point de sauvegarde créé : $name"}
+        return $target
+    } catch { Message ("Échec de la sauvegarde : " + $_.Exception.Message) 'Sauvegarde échouée' 'Error' }
+}
+
+function Restore-SaveBackup {
+    if($null -eq $script:SaveList.SelectedItem){Message 'Choisis une archive à restaurer.' 'Restauration' 'Warning';return}
+    if((Get-GameProcess).Count -gt 0){Message 'Ferme le jeu avant de restaurer une sauvegarde.' 'Jeu encore ouvert' 'Warning';return}
+    $answer=[System.Windows.MessageBox]::Show($script:Window,'La progression actuelle sera remplacée. Nebula va dʼabord créer une copie de sécurité. Continuer ?','Confirmer la restauration','YesNo','Warning')
+    if($answer -ne 'Yes'){return}
+    $sourceArchive=[string]$script:SaveList.SelectedItem.Tag
+    $archive=Create-SaveBackup -Quiet
+    if(-not $archive){return}
+    try {
+        $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
+        $stage=$script:SaveRoot + '.restore-stage-' + $stamp
+        $prior=$script:SaveRoot + '.before-restore-' + $stamp
+        New-Item -ItemType Directory -Path $stage -Force | Out-Null
+        Expand-Archive -LiteralPath $sourceArchive -DestinationPath $stage -Force
+        if(Test-Path -LiteralPath $script:SaveRoot){[System.IO.Directory]::Move($script:SaveRoot,$prior)}
+        try {[System.IO.Directory]::Move($stage,$script:SaveRoot)}
+        catch {if(Test-Path -LiteralPath $prior){[System.IO.Directory]::Move($prior,$script:SaveRoot)};throw}
+        Message 'Sauvegarde restaurée. Lʼétat précédent reste dans une archive et un dossier de retour.'
+    } catch { Message ("Échec de restauration : " + $_.Exception.Message) 'Restauration échouée' 'Error' }
+}
+
+function Page-Saves {
+    [void]$script:Stack.Children.Add((Header 'PROGRESSION / RESTORE POINTS' 'Tes sauvegardes, à lʼabri.' 'Archives locales du dossier de progression VODKA.'))
+    $card=Panel 22; $body=New-Object System.Windows.Controls.StackPanel
+    [void]$body.Children.Add((Txt 'POINTS DE RESTAURATION' 15 '#EEF4FA' 'SemiBold'))
+    $script:SaveList=New-Object System.Windows.Controls.ListBox; $script:SaveList.Height=250; $script:SaveList.Margin=[System.Windows.Thickness]::new(0,12,0,12)
+    $script:SaveList.Background=Brush '#0A1320'; $script:SaveList.Foreground=Brush '#E1EAF2'; $script:SaveList.BorderBrush=Brush '#2B3C4F'
+    [void]$body.Children.Add($script:SaveList)
+    $actions=New-Object System.Windows.Controls.WrapPanel
+    [void]$actions.Children.Add((Button 'CRÉER UNE SAUVEGARDE' { Create-SaveBackup } $true))
+    [void]$actions.Children.Add((Button 'RESTAURER LE POINT CHOISI' { Restore-SaveBackup }))
+    [void]$actions.Children.Add((Button 'OUVRIR LES ARCHIVES' { Start-Process explorer.exe $script:SaveBackupPath }))
+    [void]$body.Children.Add($actions)
+    [void]$body.Children.Add((Txt 'Une restauration est bloquée pendant que le jeu tourne. Avant le remplacement, Nebula crée une archive de sécurité.' 11 '#A8B7C6'))
+    [void]$body.Children.Add((Txt ('Source : ' + $script:SaveRoot) 9 '#73869A'))
+    $card.Child=$body; [void]$script:Stack.Children.Add($card); Refresh-Saves
+}
+
+function Refresh-ModFiles {
+    if($null -eq $script:ModsList){return}
+    $script:ModsList.Items.Clear()
+    if(-not (Test-Path -LiteralPath $script:ModsRoot)){
+        $script:ModsList.Items.Add('Aucun dossier mods trouvé; il sera créé à la demande.') | Out-Null
+        return
+    }
+    $files=@(Get-ChildItem -LiteralPath $script:ModsRoot -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.dll','.asi') })
+    if($files.Count -eq 0){$script:ModsList.Items.Add('Aucun module .dll ou .asi détecté.') | Out-Null;return}
+    foreach($file in $files){$script:ModsList.Items.Add(($file.Extension.ToUpperInvariant() + '  •  ' + $file.Name)) | Out-Null}
+}
+
+function Page-Mods {
+    [void]$script:Stack.Children.Add((Header 'MODS / VODKA MOD LOADER' 'Tes mods, sous contrôle.' 'Nebula pilote le chargement natif de VODKA; aucun module tiers nʼest installé automatiquement.'))
+    $card=Panel 22; $body=New-Object System.Windows.Controls.StackPanel
+    [void]$body.Children.Add((Txt 'DOSSIER MODS VODKA' 15 '#EEF4FA' 'SemiBold'))
+    [void]$body.Children.Add((Txt ('VODKA charge les fichiers .dll et .asi depuis : ' + $script:ModsRoot) 10 '#A9B8C6'))
+    $script:ModsList=New-Object System.Windows.Controls.ListBox
+    $script:ModsList.Height=190; $script:ModsList.Margin=[System.Windows.Thickness]::new(0,10,0,12)
+    $script:ModsList.Background=Brush '#0A1320'; $script:ModsList.Foreground=Brush '#E1EAF2'; $script:ModsList.BorderBrush=Brush '#2B3C4F'
+    [void]$body.Children.Add($script:ModsList)
+    $toggle=ToggleRow 'modsEnabled' 'Autoriser le chargement des mods' 'Désactiver pour lancer le jeu sans le chargeur de mods.' ([bool]$script:LocalSettings.modsEnabled)
+    [void]$body.Children.Add($toggle)
+    [void]$body.Children.Add((Txt 'Dossier de mods externe optionnel' 12 '#E1E9F1' 'SemiBold'))
+    $pathRow=New-Object System.Windows.Controls.WrapPanel
+    $pathBox=New-Object System.Windows.Controls.TextBox
+    $pathBox.Text=[string]$script:LocalSettings.modsDirectory; $pathBox.Width=540; $pathBox.Height=34
+    $pathBox.Margin=[System.Windows.Thickness]::new(0,5,8,8); $pathBox.Padding=[System.Windows.Thickness]::new(8,5,8,5)
+    $pathBox.Background=Brush '#0A1421'; $pathBox.Foreground=Brush '#E8F0F7'; $pathBox.BorderBrush=Brush '#34485C'
+    $script:Controls['modsDirectory']=$pathBox
+    [void]$pathRow.Children.Add($pathBox)
+    [void]$pathRow.Children.Add((Button 'CHOISIR…' {
+        $dialog=New-Object System.Windows.Forms.FolderBrowserDialog
+        $dialog.Description='Choisis un dossier supplémentaire pour les mods VODKA.'
+        if($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK){$pathBox.Text=$dialog.SelectedPath}
+    }))
+    [void]$body.Children.Add($pathRow)
+    $buttons=New-Object System.Windows.Controls.WrapPanel
+    [void]$buttons.Children.Add((Button 'ACTUALISER LA LISTE' { Refresh-ModFiles }))
+    [void]$buttons.Children.Add((Button 'OUVRIR LE DOSSIER MODS' {
+        New-Item -ItemType Directory -Path $script:ModsRoot -Force | Out-Null
+        Start-Process explorer.exe $script:ModsRoot
+    }))
+    [void]$buttons.Children.Add((Button 'ENREGISTRER' {
+        $script:LocalSettings.modsEnabled=[bool]$script:Controls.modsEnabled.IsChecked
+        $script:LocalSettings.modsDirectory=[string]$script:Controls.modsDirectory.Text
+        if(-not [string]::IsNullOrWhiteSpace($script:LocalSettings.modsDirectory) -and -not (Test-Path -LiteralPath $script:LocalSettings.modsDirectory)) {
+            Message 'Le dossier externe indiqué est introuvable. Vérifie le chemin avant de sauvegarder.' 'Chemin invalide' 'Warning'; return
+        }
+        Save-LocalSettings; Message 'Options des mods enregistrées pour le prochain lancement.'
+    } $true))
+    [void]$body.Children.Add($buttons)
+    [void]$body.Children.Add((Txt 'Les .dll et .asi exécutent du code avec les droits de ton compte. Nʼajoute que des mods de confiance. La touche F10 reste le panneau VODKA en jeu; cette page gère les mods chargés au démarrage.' 11 '#D1A889'))
+    $card.Child=$body; [void]$script:Stack.Children.Add($card); Refresh-ModFiles
+}
+
+function Page-Tools {
+    [void]$script:Stack.Children.Add((Header 'TOOLS / RUNTIME' 'Outils & chemins' 'Nebula utilise les fichiers VODKA déjà présents sur ton PC.'))
+    $paths=Panel 20; $p=New-Object System.Windows.Controls.StackPanel
+    [void]$p.Children.Add((Txt 'FICHIERS ACTIFS' 15 '#F0F5F9' 'SemiBold'))
+    [void]$p.Children.Add((Txt ('VODKA ' + $script:VodkaVersion + ' • ' + $script:CorePath) 10 '#BBC8D6'))
+    [void]$p.Children.Add((Txt ('JEU : ' + [string]$script:Config.paths.gameDir) 10 '#BBC8D6'))
+    [void]$p.Children.Add((Txt ('PARAMÈTRES : ' + $script:SettingsPath) 10 '#BBC8D6'))
+    [void]$p.Children.Add((Txt ('SAUVEGARDES : ' + $script:SaveRoot) 10 '#BBC8D6'))
+    $paths.Child=$p; [void]$script:Stack.Children.Add($paths)
+    $health=Panel 20; $h=New-Object System.Windows.Controls.StackPanel
+    [void]$h.Children.Add((Txt 'PRÉ-VÉRIFICATION DE LANCEMENT' 14 '#F0F5F9' 'SemiBold'))
+    foreach($check in @(
+        @('Cœur VODKA', $script:CorePath),
+        @('Exécutable du jeu', $script:GameExe),
+        @('Direct3D 12 runtime', (Join-Path $script:CoreRoot 'D3D12')),
+        @('Shader replacements', (Join-Path $script:CoreRoot 'shader-replace')),
+        @('DLSS runtime', (Join-Path $script:CoreRoot 'dlss')),
+        @('Streamline', (Join-Path $script:CoreRoot 'streamline')),
+        @('MFG-Unlocker', (Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll')),
+        @('Dossier de progression', $script:SaveRoot)
+    )) {
+        $ok=Test-Path -LiteralPath $check[1]
+        $state=if($ok){'PRÉSENT'}else{'ABSENT'}
+        $color=if($ok){'#6FE0C8'}else{'#FF9D8F'}
+        [void]$h.Children.Add((Txt ($state + '  •  ' + $check[0]) 10 $color 'SemiBold'))
+    }
+    [void]$h.Children.Add((Txt 'Cette vérification contrôle les chemins, pas lʼintégrité du jeu. Elle ne peut pas garantir zéro crash ni un nombre fixe de FPS.' 10 '#A8B7C6'))
+    [void]$h.Children.Add((Button 'OUVRIR LES JOURNAUX' {
+        New-Item -ItemType Directory -Path $script:LogPath -Force | Out-Null
+        Start-Process explorer.exe $script:LogPath
+    }))
+    $health.Child=$h; [void]$script:Stack.Children.Add($health)
+    $runtime=Panel 20; $r=New-Object System.Windows.Controls.StackPanel
+    [void]$r.Children.Add((Txt 'TOUCHES EN JEU' 14 '#F0F5F9' 'SemiBold'))
+    [void]$r.Children.Add((Txt 'F9  HUD FPS  •  F10  menu graphique VODKA  •  Alt+Entrée  plein écran fenêtré' 11 '#C1CEDA'))
+    [void]$r.Children.Add((Txt 'Nebula démarre directement vodka.exe run avec les options choisies. Il ne lance pas lʼinterface VODKA.' 11 '#A8B7C6'))
+    [void]$r.Children.Add((Txt 'DLSS 5 nʼest pas simulé et aucun DLL externe nʼest injecté.' 11 '#FFBD96' 'SemiBold'))
+    [void]$r.Children.Add((Button 'LANCER LE JEU DIRECT' { Start-GameDirect } $true))
+    $runtime.Child=$r; [void]$script:Stack.Children.Add($runtime)
+}
+
+try {
+    Read-VodkaConfig
+    $script:VodkaVersion = Get-VodkaVersion
+    $script:HardwareProfile = Get-HardwareProfile
+    New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
+    $parsedVodkaVersion = [version]'0.0.0'
+    if ([version]::TryParse([string]$script:VodkaVersion,[ref]$parsedVodkaVersion) -and $parsedVodkaVersion -lt [version]'0.6.3') { Invoke-PipelinePrewarm }
+    else { $script:PipelinePrepStatus = 'Cache conservé; VODKA ' + $script:VodkaVersion + ' gère la préparation des pipelines au démarrage.' }
+    [xml]$xaml=@'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Nebula Launcher" Width="1400" Height="900" MinWidth="1120" MinHeight="760"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResizeWithGrip"
+        AllowsTransparency="True" Background="Transparent" FontFamily="Segoe UI">
+  <Border CornerRadius="22" BorderBrush="#2C4054" BorderThickness="1" Background="#080F1A" SnapsToDevicePixels="True">
+    <Grid ClipToBounds="True">
+      <Grid.Background>
+        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+          <GradientStop Color="#07101C" Offset="0"/>
+          <GradientStop Color="#0D1725" Offset="0.52"/>
+          <GradientStop Color="#131326" Offset="1"/>
+        </LinearGradientBrush>
+      </Grid.Background>
+      <Canvas IsHitTestVisible="False" Opacity="0.46" ClipToBounds="True">
+        <Ellipse Width="520" Height="260" Canvas.Left="610" Canvas.Top="-140">
+          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#326F83" Offset="0"/><GradientStop Color="#00326F83" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+        </Ellipse>
+        <Ellipse Width="430" Height="210" Canvas.Left="1040" Canvas.Top="530">
+          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#743A67" Offset="0"/><GradientStop Color="#00743A67" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+        </Ellipse>
+        <Path Fill="#0B1B2A" Opacity="0.82" Data="M0,640 L0,520 70,520 70,470 118,470 118,535 170,535 170,435 224,435 224,500 265,500 265,390 324,390 324,530 375,530 375,460 424,460 424,535 470,535 470,410 530,410 530,510 580,510 580,370 635,370 635,515 680,515 680,450 735,450 735,530 790,530 790,400 838,400 838,525 900,525 900,435 955,435 955,500 1000,500 1000,365 1058,365 1058,520 1110,520 1110,445 1160,445 1160,525 1220,525 1220,400 1272,400 1272,520 1332,520 1332,450 1400,450 1400,640 Z"/>
+        <Path Fill="#142338" Opacity="0.68" Data="M0,674 L0,590 55,590 55,540 105,540 105,610 163,610 163,500 211,500 211,590 280,590 280,470 330,470 330,625 385,625 385,555 446,555 446,625 504,625 504,490 561,490 561,605 620,605 620,458 675,458 675,615 728,615 728,520 785,520 785,628 850,628 850,475 904,475 904,605 960,605 960,540 1020,540 1020,630 1080,630 1080,500 1138,500 1138,615 1190,615 1190,535 1255,535 1255,628 1310,628 1310,530 1400,530 1400,674 Z"/>
+        <Path Stroke="#42D5C2" StrokeThickness="1" Opacity="0.22" Data="M0,642 L1400,642"/>
+      </Canvas>
+      <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="72"/><RowDefinition Height="*"/><RowDefinition Height="26"/></Grid.RowDefinitions>
+        <Border x:Name="HeaderDrag" Grid.Row="0" Background="#620B1421" BorderBrush="#17283A" BorderThickness="0,0,0,1">
+          <Grid Margin="24,0,18,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Border Width="38" Height="38" CornerRadius="12" Background="#154445" BorderBrush="#3A938B" BorderThickness="1">
+                <TextBlock Text="N" Foreground="#79EFDC" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="NEBULA" Foreground="#F3F7FB" FontSize="15" FontWeight="Bold"/>
+                <TextBlock Text="GTA VI  /  DIRECT CORE" Foreground="#7C91A6" FontSize="9" FontWeight="SemiBold"/>
+              </StackPanel>
+              <Border Margin="25,0,0,0" Padding="10,5" CornerRadius="10" Background="#161E2B">
+                <TextBlock Text="BUILD 01  •  LOCAL" Foreground="#84D9C9" FontSize="9" FontWeight="Bold"/>
+              </Border>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+              <Button x:Name="MinBtn" Content="—" Width="34" Height="30" Margin="0,0,8,0" Background="#142031" Foreground="#C5D0DC" BorderBrush="#27384A" BorderThickness="1" FontSize="14"/>
+              <Button x:Name="CloseBtn" Content="×" Width="34" Height="30" Background="#2A1D2A" Foreground="#FF9D8F" BorderBrush="#503141" BorderThickness="1" FontSize="18"/>
+            </StackPanel>
+          </Grid>
+        </Border>
+        <Grid Grid.Row="1">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="212"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Border Grid.Column="0" Background="#5408101A" BorderBrush="#1B2B3C" BorderThickness="0,0,1,0">
+            <Grid Margin="14,22,14,16">
+              <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <StackPanel x:Name="NavStack"/>
+              <StackPanel Grid.Row="1">
+                <Border CornerRadius="14" Background="#111E2B" BorderBrush="#263A4D" BorderThickness="1" Padding="13" Margin="0,0,0,10">
+                  <StackPanel>
+                    <TextBlock Text="RACCOURCIS VODKA" Foreground="#6EDBCB" FontSize="9" FontWeight="Bold"/>
+                    <TextBlock Text="F9  HUD FPS" Foreground="#C0CCD8" FontSize="11" Margin="0,8,0,0"/>
+                    <TextBlock Text="F10  MENU EN JEU" Foreground="#C0CCD8" FontSize="11" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </Border>
+                <TextBlock Text="NEBULA  •  PERSONAL EDITION" Foreground="#61758A" FontSize="8" HorizontalAlignment="Center"/>
+              </StackPanel>
+            </Grid>
+          </Border>
+          <ContentControl x:Name="PageHost" Grid.Column="1" ClipToBounds="True"/>
+        </Grid>
+        <Grid Grid.Row="2" Margin="18,0,18,0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock Text="SESSION SÛRE  •  PROFILS LOCAUX  •  SAUVEGARDES RÉVERSIBLES" Foreground="#62778D" FontSize="8" VerticalAlignment="Center"/>
+          <TextBlock x:Name="StatusText" Grid.Column="1" Text="CORE DIRECT PRÊT" Foreground="#61DCC9" FontSize="8" FontWeight="Bold" VerticalAlignment="Center"/>
+        </Grid>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>
+'@
+    $reader=New-Object System.Xml.XmlNodeReader $xaml
+    $script:Window=[System.Windows.Markup.XamlReader]::Load($reader)
+    $workArea=[System.Windows.SystemParameters]::WorkArea
+    $targetWidth=[Math]::Min(1400.0,$workArea.Width)
+    $targetHeight=[Math]::Min(900.0,$workArea.Height)
+    $script:Window.MinWidth=[Math]::Min(1120.0,$targetWidth)
+    $script:Window.MinHeight=[Math]::Min(760.0,$targetHeight)
+    $script:Window.Width=$targetWidth
+    $script:Window.Height=$targetHeight
+    $script:PageHost=$script:Window.FindName('PageHost')
+    $navStack=$script:Window.FindName('NavStack')
+    $script:Window.FindName('MinBtn').Add_Click({$script:Window.WindowState='Minimized'})
+    $script:Window.FindName('CloseBtn').Add_Click({$script:Window.Close()})
+    $script:Window.FindName('HeaderDrag').Add_MouseLeftButtonDown({param($sender,$eventArgs) if($eventArgs.LeftButton -eq [System.Windows.Input.MouseButtonState]::Pressed){$script:Window.DragMove()}})
+    foreach($entry in @(@('home','ACCUEIL'),@('graphics','GRAPHIQUES'),@('saves','SAUVEGARDES'),@('mods','MODS'),@('tools','OUTILS'))) {
+        $name=$entry[0]; $button=Button $entry[1] {}
+        $button.HorizontalContentAlignment='Left'; $button.Margin=[System.Windows.Thickness]::new(0,0,0,8); $button.Padding=[System.Windows.Thickness]::new(14,12,10,12)
+        $handler={Set-Page $name}.GetNewClosure(); $button.Add_Click($handler)
+        $script:NavButtons[$name]=$button; [void]$navStack.Children.Add($button)
+    }
+    Set-Page 'graphics'
+    Set-DrivingPreset -Quiet
+    Set-Page 'home'
+    [void]$script:Window.ShowDialog()
+} catch {
+    try {
+        New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
+        $failure=(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + [Environment]::NewLine + $_.ToString() + [Environment]::NewLine + $_.ScriptStackTrace + [Environment]::NewLine
+        [System.IO.File]::AppendAllText((Join-Path $script:AppDataPath 'startup-errors.log'),$failure,$script:Utf8NoBom)
+    } catch { }
+    [void][System.Windows.MessageBox]::Show(("Nebula ne peut pas démarrer :" + [Environment]::NewLine + $_.Exception.Message + [Environment]::NewLine + 'Détails : ' + (Join-Path $script:AppDataPath 'startup-errors.log')),'Nebula Launcher','OK','Error')
+    exit 1
+}
+
