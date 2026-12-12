@@ -35,7 +35,7 @@ Sur les GPU RTX 20 à 50, Nebula vérifie les runtimes Intel XeSS requis par XeM
 Sur Windows avec le compilateur .NET Framework fourni avec le système:
 
 ```powershell
-    .\Build-Release.ps1 -Version 0.1.8 -Repository lvblight/NebulaLauncher
+    .\Build-Release.ps1 -Version 0.1.9 -Repository lvblight/NebulaLauncher
 ```
 
 La compilation crée `dist\NebulaLauncher.exe` et `dist\NebulaUpdate.json`.
