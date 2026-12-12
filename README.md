@@ -20,9 +20,9 @@ Le profil choisit les options disponibles dans le moteur récupéré par Nebula 
 
 Sur les cartes de 8 Go, le profil vise au plus 1440p lorsque l’écran le permet, avec DLSS Qualité, le modèle K, une limite de rendu de 60 FPS et les textures un cran plus bas. Il réduit légèrement la distance de dessin (90 %) et la densité de foule/trafic (75 %) pour limiter les pics pendant les trajets. Les réglages restent modifiables dans Nebula et dans le panneau F10 du moteur.
 
-Sur RTX 30, DLSS Super Resolution reste disponible, mais la génération d’images NVIDIA n’est pas prise en charge nativement. Nebula la laisse donc désactivée par défaut pour ces cartes. L’option tierce MFG-Unlocker reste manuelle et n’est acceptée au lancement que si XeMFG et ses runtimes Intel ont été vérifiés. Les images générées ne remplacent pas les images rendues et peuvent ajouter latence, contours ou saccades; aucun multiplicateur ne garantit un FPS fixe.
+Sur RTX 30, DLSS Super Resolution reste disponible, mais la génération d’images NVIDIA n’est pas prise en charge nativement. Nebula laisse le MFG tiers désactivé sur ces cartes, sauf pour le profil ciblé RTX 3070 / Ryzen 7 5800X / 32 Go : il sélectionne DLSS et MFG 2× si l’Unlocker et les runtimes XeMFG sont vérifiés. Les images générées ne remplacent pas les images rendues et peuvent ajouter latence, contours ou saccades; aucun multiplicateur ne garantit un FPS fixe.
 
-Sur une RTX 3070 8 Go avec Ryzen 7 5800X et au moins 32 Go de RAM, Nebula détecte cette configuration au premier lancement et applique le profil conduite une seule fois. Avant l’écriture, il archive l’ancienne configuration et le fichier de réglages du jeu dans `%LOCALAPPDATA%\NebulaLauncher\config-backups`. Les prochains démarrages ne réécrivent pas les choix faits ensuite par le joueur.
+Sur une RTX 3070 8 Go avec Ryzen 7 5800X et au moins 32 Go de RAM, Nebula détecte cette configuration et applique le profil conduite une fois par version de profil : DLSS Qualité à 1440p au plus, modèle K, MFG 2× quand XeMFG est validé, plafond de rendu 60 FPS, textures un cran plus bas, distance 90 %, foule et trafic 75 %. Avant l’écriture, il archive l’ancienne configuration et le fichier de réglages du jeu dans `%LOCALAPPDATA%\NebulaLauncher\config-backups`. Les prochains démarrages ne réécrivent pas les choix faits ensuite par le joueur.
 
 ## Pipelines
 

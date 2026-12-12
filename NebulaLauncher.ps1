@@ -335,13 +335,13 @@ function Get-HardwareProfile {
     $isRtx30 = $gpuName -match '(?i)RTX\s*30\d{2}'
     $isRtx20 = $gpuName -match '(?i)RTX\s*20\d{2}'
     $isNvidiaRtx = $gpuName -match '(?i)RTX\s*\d{4}'
+    $target3070Profile = [bool]($gpuName -match '(?i)RTX\s*3070(?:\D|$)' -and $vramGb -eq 8 -and $ramGb -ge 32 -and $cpuName -match '(?i)Ryzen\s+7\s+5800X')
     $hasMfgUnlocker = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll')
     $nativeMfg = [bool]$isRtx50
     $mfgUnlockerAvailable = [bool]($hasMfgUnlocker -and ($isRtx20 -or $isRtx30 -or $isRtx40))
     $useMfgUnlocker = $mfgUnlockerAvailable
-    # RTX 30 has DLSS Super Resolution, but NVIDIA Frame Generation is not native to it.
-    # Keep the third-party MFG path opt-in on RTX 30 to avoid adding latency/artifacts by default.
-    if ($isRtx30) { $useMfgUnlocker = $false }
+    # Keep third-party MFG opt-in on RTX 30 generally; enable 2x only for the verified 3070 target profile.
+    if ($isRtx30) { $useMfgUnlocker = [bool]($target3070Profile -and $mfgUnlockerAvailable) }
     $hasStreamline = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'streamline')
     if ($nativeMfg -and $hasStreamline) { $frameGeneration = '2x' }
     elseif ($hasStreamline -and $isRtx40) { $frameGeneration = '2x' }
@@ -353,26 +353,27 @@ function Get-HardwareProfile {
     $upscalerMode = if ($resolution -eq '3840x2160') { 'performance' } else { 'quality' }
     if ($cpuCores -ge 12) { $workers = 8 } elseif ($cpuCores -ge 8) { $workers = 7 } elseif ($cpuCores -ge 6) { $workers = 5 } else { $workers = 5 }
     $textureDetail = if ($vramGb -gt 0 -and $vramGb -le 8) { '1 level down' } else { 'default' }
-    if ($isNvidiaRtx -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss'))) { $preferredUpscaler = 'dlss' }
+    $hasDlss = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss')
+    if ($isNvidiaRtx -and $hasDlss) { $preferredUpscaler = 'dlss' }
     elseif ($gpuName -match '(?i)AMD|Radeon' -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'fsr'))) { $preferredUpscaler = 'fsr' }
     elseif ($gpuName -match '(?i)Intel.*Arc' -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'xess'))) { $preferredUpscaler = 'xess' }
     else { $preferredUpscaler = 'default' }
     $vramLabel = if ($vramGb -gt 0) { "$vramGb GB" } else { 'VRAM inconnue' }
     $ramLabel = if ($ramGb -gt 0) { "$ramGb GB RAM" } else { 'RAM inconnue' }
     $summary = "$gpuName / $vramLabel • $cpuName • $ramLabel • Frame Generation $frameGeneration"
-    $featureNote = if ($nativeMfg -and $hasStreamline) { 'RTX 50 : 2× par défaut pour la stabilité; 4× et 6× restent sélectionnables.' } elseif ($isRtx30) { 'RTX 30 : DLSS Super Resolution fonctionne; la Frame Generation native NVIDIA est indisponible. MFG tiers reste désactivé par défaut.' } elseif ($useMfgUnlocker -and $hasStreamline) { 'MFG-Unlocker présent : 4×/6× sont disponibles, mais Nebula démarre en 2× pour éviter de masquer un faible FPS rendu.' } elseif ($isRtx40 -and $hasStreamline) { 'RTX 40 : Frame Generation DLSS 2×; le multiplicateur supérieur demande le MFG-Unlocker.' } elseif (($isRtx50 -or $isRtx40 -or $isRtx30) -and -not $hasStreamline) { 'Le runtime Streamline manque : Frame Generation reste désactivée; le jeu peut être lancé avec lʼupscaler disponible.' } else { 'Profil automatique basé sur le matériel détecté; une fonction incompatible est désactivée pour ce lancement.' }
+    $featureNote = if ($nativeMfg -and $hasStreamline) { 'RTX 50 : 2× par défaut pour la stabilité; 4× et 6× restent sélectionnables.' } elseif ($isRtx30 -and $useMfgUnlocker -and $hasStreamline) { 'Profil RTX 3070 ciblé : DLSS Qualité et MFG 2× via Unlocker. XeMFG doit être vérifié avant le lancement.' } elseif ($isRtx30) { 'RTX 30 : DLSS Super Resolution fonctionne; MFG tiers reste désactivé sauf profil compatible avec Unlocker et runtimes vérifiés.' } elseif ($useMfgUnlocker -and $hasStreamline) { 'MFG-Unlocker présent : 4×/6× sont disponibles, mais Nebula démarre en 2× pour éviter de masquer un faible FPS rendu.' } elseif ($isRtx40 -and $hasStreamline) { 'RTX 40 : Frame Generation DLSS 2×; le multiplicateur supérieur demande le MFG-Unlocker.' } elseif (($isRtx50 -or $isRtx40 -or $isRtx30) -and -not $hasStreamline) { 'Le runtime Streamline manque : Frame Generation reste désactivée; le jeu peut être lancé avec lʼupscaler disponible.' } else { 'Profil automatique basé sur le matériel détecté; une fonction incompatible est désactivée pour ce lancement.' }
     return [pscustomobject]@{
         GpuName=$gpuName; VramGb=$vramGb; DriverVersion=$driverVersion; CpuName=$cpuName; CpuCores=$cpuCores; LogicalProcessors=$logicalProcessors; CompileJobs=[int][Math]::Max(2,[Math]::Min(24,[Math]::Round($logicalProcessors * 0.75))); RamGb=$ramGb
         Resolution=$resolution; FrameGeneration=$frameGeneration; FrameRate='60'; UpscalerMode=$upscalerMode; TextureDetail=$textureDetail
-        Workers=$workers; RayTracing='hardware'; NativeMfg=$nativeMfg; IsNvidiaRtx=$isNvidiaRtx; IsRtx20=$isRtx20; IsRtx30=$isRtx30; IsRtx40=$isRtx40; MfgUnlockerAvailable=$mfgUnlockerAvailable; SupportsFrameGeneration=[bool]($hasStreamline -and ($nativeMfg -or $isRtx40 -or $mfgUnlockerAvailable)); PreferredUpscaler=$preferredUpscaler
+        Workers=$workers; RayTracing='hardware'; NativeMfg=$nativeMfg; IsNvidiaRtx=$isNvidiaRtx; IsRtx20=$isRtx20; IsRtx30=$isRtx30; IsRtx40=$isRtx40; IsTarget3070Profile=$target3070Profile; HasDlss=$hasDlss; HasStreamline=$hasStreamline; MfgUnlockerAvailable=$mfgUnlockerAvailable; SupportsFrameGeneration=[bool]($hasStreamline -and ($nativeMfg -or $isRtx40 -or $mfgUnlockerAvailable)); PreferredUpscaler=$preferredUpscaler
         MaxFrameGeneration=$(if($hasStreamline -and ($nativeMfg -or $useMfgUnlocker)){'6x'}elseif($hasStreamline -and $isRtx40){'2x'}else{'off'}); UseMfgUnlocker=$useMfgUnlocker; Summary=$summary; FeatureNote=$featureNote
     }
 }
 
 function Get-FirstRunHardwareProfileKey {
     $hw = $script:HardwareProfile
-    if ($hw.GpuName -match '(?i)RTX\s*3070(?:\D|$)' -and $hw.VramGb -eq 8 -and $hw.RamGb -ge 32 -and $hw.CpuName -match '(?i)Ryzen\s+7\s+5800X') {
-        return 'rtx3070-5800x-32gb-v1'
+    if ($hw.IsTarget3070Profile -and $hw.HasDlss -and $hw.MfgUnlockerAvailable -and $hw.HasStreamline -and [string]$script:XeMfgStatus -like 'XeMFG prêt*') {
+        return 'rtx3070-5800x-32gb-v2'
     }
     return ''
 }
@@ -556,6 +557,7 @@ function Set-DrivingPreset([switch]$Quiet) {
     else { $script:Config.launch.dlssPreset = 'K' }
     if($script:Controls.ContainsKey('dlssPreset')) { Select-Combo $script:Controls['dlssPreset'] 'K' }
     if($script:Controls.ContainsKey('frame_generation')) { Select-Combo $script:Controls['frame_generation'] ([string]$hw.FrameGeneration) }
+    if($hw.IsRtx30 -and $hw.UseMfgUnlocker -and $script:Controls.ContainsKey('frame_generator')) { Select-Combo $script:Controls['frame_generator'] 'dlss' }
     if($script:Controls.ContainsKey('resolution')) { Select-Combo $script:Controls['resolution'] ([string]$hw.Resolution) }
     if($script:Controls.ContainsKey('upscaler')) { Select-Combo $script:Controls['upscaler'] ([string]$hw.PreferredUpscaler) }
     if($script:Controls.ContainsKey('upscaler_mode')) { Select-Combo $script:Controls['upscaler_mode'] ([string]$hw.UpscalerMode) }
@@ -723,7 +725,7 @@ function New-CinematicBackdrop {
     [void]$copy.Children.Add((Txt 'La nuit est à vous.' 16 '#FFD18D' 'SemiBold'))
     [void]$copy.Children.Add((Txt 'Vice City, silhouettes de Jason et Lucia, voiture animée et cœur de Lucia.' 11 '#D5E0EA'))
     [void]$copy.Children.Add((Txt ($script:HardwareProfile.GpuName + '  •  ' + [string]$script:HardwareProfile.VramGb + ' GB VRAM  •  ' + [string]$script:HardwareProfile.RamGb + ' GB RAM') 10 '#AFC2D2'))
-    $autoProfileLabel = if ([string]$script:Config.launch.nebulaAutoProfileKey -eq 'rtx3070-5800x-32gb-v1') { 'PROFIL RTX 3070 / 32 GO APPLIQUÉ • SAUVEGARDE CRÉÉE' } else { 'PROFIL AUTO / ' + [string]$script:HardwareProfile.Resolution + ' / FG ' + [string]$script:HardwareProfile.FrameGeneration }
+    $autoProfileLabel = if ([string]$script:Config.launch.nebulaAutoProfileKey -eq 'rtx3070-5800x-32gb-v2') { 'RTX 3070 • DLSS QUALITÉ • MFG 2× • PROFIL APPLIQUÉ' } else { 'PROFIL AUTO / ' + [string]$script:HardwareProfile.Resolution + ' / FG ' + [string]$script:HardwareProfile.FrameGeneration }
     [void]$copy.Children.Add((Txt $autoProfileLabel 10 '#8AF0DE' 'SemiBold'))
     [void]$layout.Children.Add($copy)
     return $layout
@@ -794,7 +796,8 @@ function Page-Graphics {
     $right=Panel 20; $r=New-Object System.Windows.Controls.StackPanel
     [void]$r.Children.Add((Txt 'MOUVEMENT / DÉTAIL' 15 '#F0F5F9' 'SemiBold'))
     [void]$r.Children.Add((ComboRow 'frame_generator' 'Générateur' 'DLSS utilise Streamline et MFG-Unlocker.' @(@('DLSS','dlss'),@('FSR','fsr'),@('XeSS','xess'))))
-    [void]$r.Children.Add((ComboRow 'frame_generation' 'Frame Generation' ('Auto : ' + [string]$script:HardwareProfile.FrameGeneration + '. RTX 30 : désactivée par défaut; le MFG tiers se règle manuellement après vérification des runtimes. Les multiplicateurs élevés peuvent ajouter latence et images fantômes.') @(@('Désactivé','off'),@('2×','2x'),@('3×','3x'),@('4×','4x'),@('5×','5x'),@('6×','6x'))))
+    $frameHint = if($script:HardwareProfile.IsTarget3070Profile) { 'Profil RTX 3070 : DLSS + MFG 2× si le runtime XeMFG est validé. Les multiplicateurs élevés peuvent ajouter latence et images fantômes.' } elseif($script:HardwareProfile.IsRtx30) { 'RTX 30 : MFG tiers désactivé par défaut; active-le seulement si Unlocker et runtimes sont validés.' } else { 'Profil auto : ' + [string]$script:HardwareProfile.FrameGeneration + '. Les multiplicateurs élevés peuvent ajouter latence et images fantômes.' }
+    [void]$r.Children.Add((ComboRow 'frame_generation' 'Frame Generation' $frameHint @(@('Désactivé','off'),@('2×','2x'),@('3×','3x'),@('4×','4x'),@('5×','5x'),@('6×','6x'))))
     [void]$r.Children.Add((ComboRow 'reflex' 'NVIDIA Reflex' 'Réduit la file de rendu quand disponible.' @(@('Boost','boost'),@('On','on'),@('Off','off'),@('Default','default'))))
     [void]$r.Children.Add((Txt 'Le profil DLSS utilise le modèle K pour mieux stabiliser les détails en mouvement.' 10 '#75DACA'))
     [void]$r.Children.Add((ComboRow 'texture_detail' 'Textures' ('Auto : ' + [string]$script:HardwareProfile.TextureDetail + ' sur ' + [string]$script:HardwareProfile.VramGb + ' Go pour limiter les rechargements en conduite.') @(@('Auto / Default','default'),@('Full','full'),@('1 niveau en moins','1 level down'),@('2 niveaux en moins','2 levels down'))))
@@ -809,7 +812,8 @@ function Page-Graphics {
     [void]$a.Children.Add((Txt 'OPTIONS VODKA' 15 '#F0F5F9' 'SemiBold'))
     [void]$a.Children.Add((ComboRow 'subrenderWorkers' 'Workers de rendu' ('Profil auto : ' + [string]$script:HardwareProfile.Workers + ' workers pour ' + [string]$script:HardwareProfile.CpuName + '.') @(@('5','5'),@('6','6'),@('7','7'),@('8','8'))))
     [void]$a.Children.Add((ComboRow 'rt' 'Ray tracing du moteur' 'Choix du moteur : matériel ou désactivé. Laisse ta valeur actuelle pour conserver ton rendu.' @(@('Matériel','hardware'),@('Désactivé','off'))))
-    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Peuvent réduire le temps de préparation mais créer des saccades quand un nouveau pipeline est demandé; désactivés dans le profil automatique.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Peut réduire la latence sans V-Sync.'),@('perfOverlay','HUD au lancement','Le raccourci VODKA en jeu reste F9.'),@('autoMinimize','Réduire Nebula après lancement','Masquer lʼinterface pendant le jeu pour limiter son activité graphique.'),@('ultrawide','Ultrawide','Activer les correctifs dʼécran large VODKA.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker','Option tierce; désactivée par défaut sur RTX 30. XeMFG et ses runtimes doivent être présents.'))) {
+    $mfgHint = if($script:HardwareProfile.IsTarget3070Profile) { 'Activé en MFG 2× pour le profil RTX 3070 si XeMFG est vérifié; les autres RTX 30 le gardent désactivé par défaut.' } else { 'Option tierce; RTX 30 la garde désactivée par défaut. XeMFG et ses runtimes doivent être présents.' }
+    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Peuvent réduire le temps de préparation mais créer des saccades quand un nouveau pipeline est demandé; désactivés dans le profil automatique.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Peut réduire la latence sans V-Sync.'),@('perfOverlay','HUD au lancement','Le raccourci VODKA en jeu reste F9.'),@('autoMinimize','Réduire Nebula après lancement','Masquer lʼinterface pendant le jeu pour limiter son activité graphique.'),@('ultrawide','Ultrawide','Activer les correctifs dʼécran large VODKA.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker',$mfgHint))) {
         $toggleKey=[string]$entry[0]
         [void]$a.Children.Add((ToggleRow $toggleKey $entry[1] $entry[2] ([bool]$script:Config.launch.$toggleKey)))
     }

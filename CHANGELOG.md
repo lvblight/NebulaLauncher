@@ -1,5 +1,11 @@
 ﻿# Notes de version
 
+## 1.0.5
+
+- RTX 3070 8 Go / Ryzen 7 5800X / 32 Go : profil actualisé avec DLSS Qualité et MFG 2× si XeMFG est vérifié.
+- La mise à jour du profil est appliquée une seule fois après création d’une sauvegarde des réglages précédents.
+- Maintient la sortie au plus à 1440p, les textures un cran plus bas et les réglages de trafic/distance pour préserver la VRAM en ville.
+
 ## 1.0.4
 
 - Remplace la dépendance à Get-FileHash par SHA-256 .NET pour démarrer même si le module PowerShell Utility est absent.
