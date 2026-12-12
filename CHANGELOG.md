@@ -1,5 +1,9 @@
 ﻿# Notes de version
 
+## 1.0.3
+
+- Correctif : retire un caractère interprété comme guillemet par Windows PowerShell, qui empêchait l’interface de s’ouvrir.
+
 ## 1.0.2
 
 - Ajout du profil automatique RTX 3070 8 Go / Ryzen 7 5800X / 32 Go RAM, appliqué une fois avec sauvegarde des réglages précédents.
