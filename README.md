@@ -22,6 +22,10 @@ Sur les cartes de 8 Go, le profil garde DLSS Qualité, DLSS Model Preset K, Fram
 
 Les multiplicateurs MFG 3× à 6× apparaissent si le MFG-Unlocker est détecté. Nebula sauvegarde le multiplicateur choisi dans sa configuration. Ils augmentent les images générées, pas le rythme du rendu réel; un faible FPS rendu peut donc toujours provoquer latence, flou ou saccades. Le profil de conduite revient à 2×.
 
+## Pipelines
+
+Avec VODKA 0.6.3 ou ultérieur, le moteur prépare les pipelines au démarrage et affiche sa progression. Nebula conserve le cache existant, laisse le moteur gérer ses workers adaptatifs selon le CPU et la RAM, et ne force pas la rétention de pipelines supplémentaires qui peut allonger le démarrage. Attends la fin de la bannière avant de charger une partie pour réduire les saccades. Une compilation complète à froid ne peut pas être garantie en 1–2 minutes : le temps dépend du cache, du jeu, du pilote et du PC. Ne supprime pas le cache pour accélérer une mise à jour.
+
 ## Compilation locale
 
 Sur Windows avec le compilateur .NET Framework fourni avec le système:
