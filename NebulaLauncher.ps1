@@ -809,7 +809,8 @@ function Start-GameDirect {
         LARP_TEXTURE_DETAIL=[string]$ini.texture_detail
         LARP_SUBRENDER_WORKERS=[string]$launch.subrenderWorkers
         LARP_IN_WORLD_PIPELINE_WORKERS='2'
-        LARP_KEEP_GRAPHICS_PIPELINES=$(if($script:HardwareProfile.RamGb -ge 32){'base'}else{$null})
+        # VODKA's adaptive selective default avoids optional extra retention that can lengthen startup and raise RAM use.
+        LARP_KEEP_GRAPHICS_PIPELINES=$null
         LARP_ASYNC_COMPUTE=$(if($launch.asyncCompute){'1'}else{'0'})
         LARP_LAZY_PIPELINES=$(if($launch.lazyPipelines){'1'}else{$null})
         LARP_VSYNC=$(if($launch.vsync){'1'}else{'0'})
