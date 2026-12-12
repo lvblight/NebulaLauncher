@@ -10,7 +10,7 @@ Téléchargez `NebulaLauncher.exe` depuis la dernière publication GitHub et pla
 
 Nebula vérifie le manifeste HTTPS de la dernière publication à chaque démarrage, compare la version, vérifie le SHA-256 du nouvel exécutable, puis installe la mise à jour après fermeture. Les paramètres et caches locaux sont conservés. Une fois cette version initiale installée, les nouvelles publications s'appliquent automatiquement au lancement suivant.
 
-Pour publier une version, poussez un tag `vX.Y.Z`; GitHub Actions compile l'exécutable, calcule le SHA-256 et publie le manifeste et le binaire.
+Pour publier une version, créez une publication GitHub avec un tag `vX.Y.Z`; GitHub Actions compile l'exécutable, calcule le SHA-256 et ajoute le manifeste et le binaire à la publication.
 
 ## Limites
 
