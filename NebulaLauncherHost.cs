@@ -18,50 +18,71 @@ internal static class NebulaLauncherHost
     [STAThread]
     private static int Main()
     {
-        if (TryInstallUpdate()) return 0;
         string folder = AppDomain.CurrentDomain.BaseDirectory;
         string localRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NebulaLauncher", "runtime");
+        string appRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NebulaLauncher");
         string script = Path.Combine(localRoot, "NebulaLauncher-" + Process.GetCurrentProcess().Id + ".ps1");
-        byte[] scriptBytes;
-        using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("NebulaLauncherScript"))
-        {
-            if (resource == null)
-            {
-                MessageBox.Show("Le script intégré de Nebula est absent.", "Nebula Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return 2;
-            }
-            using (MemoryStream buffer = new MemoryStream())
-            {
-                resource.CopyTo(buffer);
-                scriptBytes = buffer.ToArray();
-            }
-        }
-
-        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        string powershell = Path.Combine(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-        if (!File.Exists(powershell)) powershell = "powershell.exe";
-
-        ProcessStartInfo start = new ProcessStartInfo();
-        start.FileName = powershell;
-        start.Arguments = "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File \"" + script + "\"";
-        start.WorkingDirectory = folder;
-        start.UseShellExecute = false;
-        start.CreateNoWindow = true;
-        start.WindowStyle = ProcessWindowStyle.Hidden;
-
         try
         {
             Directory.CreateDirectory(localRoot);
-            File.WriteAllBytes(script, scriptBytes);
-            start.Arguments = "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File \"" + script + "\"";
-            using (Process process = Process.Start(start))
+            AppendLog(appRoot, "Démarrage EXE " + Assembly.GetExecutingAssembly().GetName().Version.ToString());
+            if (TryInstallUpdate())
             {
+                AppendLog(appRoot, "Mise à jour téléchargée; application après fermeture du processus.");
+                return 0;
+            }
+
+            byte[] scriptBytes;
+            using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("NebulaLauncherScript"))
+            {
+                if (resource == null) throw new InvalidDataException("Le script intégré de Nebula est absent.");
+                using (MemoryStream buffer = new MemoryStream())
+                {
+                    resource.CopyTo(buffer);
+                    scriptBytes = buffer.ToArray();
+                }
+            }
+
+            string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            string powershell = Path.Combine(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+            if (!File.Exists(powershell)) powershell = "powershell.exe";
+
+            ProcessStartInfo start = new ProcessStartInfo();
+            start.FileName = powershell;
+            start.Arguments = "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File \"" + script + "\"";
+            start.WorkingDirectory = folder;
+            start.UseShellExecute = false;
+            start.CreateNoWindow = true;
+            start.WindowStyle = ProcessWindowStyle.Hidden;
+            start.RedirectStandardOutput = true;
+            start.RedirectStandardError = true;
+
+            File.WriteAllBytes(script, scriptBytes);
+            using (Process process = new Process())
+            {
+                StringBuilder stdout = new StringBuilder();
+                StringBuilder stderr = new StringBuilder();
+                process.StartInfo = start;
+                process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) lock (stdout) stdout.AppendLine(e.Data); };
+                process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) lock (stderr) stderr.AppendLine(e.Data); };
+                process.Start();
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
                 process.WaitForExit();
-                return process.ExitCode;
+                process.WaitForExit();
+                int exitCode = process.ExitCode;
+                string outputText, errorText;
+                lock (stdout) outputText = stdout.ToString();
+                lock (stderr) errorText = stderr.ToString();
+                AppendLog(appRoot, "PowerShell terminé; code=" + exitCode + Environment.NewLine + "STDOUT:" + Environment.NewLine + outputText + "STDERR:" + Environment.NewLine + errorText);
+                if (exitCode != 0)
+                    MessageBox.Show("Nebula s’est arrêté avant d’afficher son interface (code " + exitCode + ").\nJournal : " + Path.Combine(appRoot, "startup-errors.log"), "Nebula Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return exitCode;
             }
         }
         catch (Exception ex)
         {
+            AppendLog(appRoot, "Erreur de l’hôte : " + ex.ToString());
             MessageBox.Show("Impossible de démarrer PowerShell : " + ex.Message, "Nebula Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
@@ -69,6 +90,16 @@ internal static class NebulaLauncherHost
         {
             try { if (File.Exists(script)) File.Delete(script); } catch { }
         }
+    }
+
+    private static void AppendLog(string appRoot, string message)
+    {
+        try
+        {
+            Directory.CreateDirectory(appRoot);
+            File.AppendAllText(Path.Combine(appRoot, "startup-errors.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine + message + Environment.NewLine + Environment.NewLine, new UTF8Encoding(false));
+        }
+        catch { }
     }
 
     private static bool TryInstallUpdate()
@@ -123,7 +154,7 @@ internal static class NebulaLauncherHost
             Process.Start(apply);
             return true;
         }
-        catch { return false; }
+        catch (Exception ex) { AppendLog(localRoot, "Vérification de mise à jour ignorée : " + ex.Message); return false; }
     }
 
     private static string ReadHttpsText(string url)
@@ -151,5 +182,4 @@ internal static class NebulaLauncherHost
 
     private static string Quote(string value) { return "\"" + value.Replace("\"", "\\\"") + "\""; }
 }
-
 
