@@ -1,10 +1,12 @@
 # Nebula Launcher
 
-Lanceur Windows autonome avec détection matérielle et profil graphique adaptatif. L'interface VODKA séparée n'est pas requise : Nebula démarre directement le moteur. Il n'embarque aucun exécutable du jeu, aucune sauvegarde personnelle ni DLL de mod; l'illustration du launcher est intégrée séparément.
+Lanceur Windows avec détection matérielle, réglages et profils Nebula locaux, mise à jour automatique et HUD FPS/VRAM intégré au moteur (F9). L'interface VODKA séparée n'est pas requise : Nebula récupère et démarre directement le moteur officiel. Il n'embarque aucun exécutable du jeu, aucune sauvegarde personnelle ni DLL de mod; l'illustration du launcher est intégrée séparément.
 
 ## Installation
 
 Téléchargez `NebulaLauncher.exe` depuis la dernière publication GitHub et placez-le dans un dossier utilisateur. Au premier lancement, Nebula réutilise la configuration VODKA existante si elle est présente. Sinon, il demande le dossier de jeu une seule fois, puis télécharge l'archive officielle du moteur VODKA et les runtimes nécessaires depuis leurs éditeurs. Nebula vérifie le SHA-256 du moteur et utilise le script de vérification officiel pour les runtimes. Le moteur est conservé dans `%LOCALAPPDATA%\NebulaLauncher\engine`; l'interface `vodka-launcher.exe` n'est pas installée. Une connexion Internet est nécessaire pour cette préparation initiale. Les fichiers du jeu restent fournis par l'utilisateur.
+
+Le profil RTX 30/40/50 s'applique automatiquement une fois sur une installation neuve ou des réglages encore par défaut. Les paramètres déjà personnalisés sont conservés, puis archivés avant chaque écriture. L'ancien profil ciblé RTX 3070 / Ryzen 7 5800X garde sa règle spécifique lorsqu'il détecte une configuration correspondante. Les options de la page Graphiques et les profils Nebula sont sauvegardés localement.
 
 ## Mises à jour
 
@@ -22,6 +24,8 @@ Sur les cartes de 8 Go, le profil vise au plus 1440p lorsque l’écran le perme
 
 Sur RTX 30, DLSS Super Resolution reste disponible, mais la génération d’images NVIDIA n’est pas prise en charge nativement. Nebula laisse le MFG tiers désactivé sur ces cartes, sauf pour le profil ciblé RTX 3070 / Ryzen 7 5800X / 32 Go : il sélectionne DLSS et MFG 2× si l’Unlocker et les runtimes XeMFG sont vérifiés. Les images générées ne remplacent pas les images rendues et peuvent ajouter latence, contours ou saccades; aucun multiplicateur ne garantit un FPS fixe.
 
+Le cœur VODKA actuellement pris en charge accepte DLSS ou FSR pour l'upscaling. XeSS n'est pas un choix d'upscaler dans ce cœur; les runtimes Intel téléchargés par Nebula sont des composants auxiliaires de XeMFG/Unlocker. Le HUD F9 est intégré au cœur et affiche les mesures du jeu sans installer d'overlay séparé.
+
 Sur une RTX 3070 8 Go avec Ryzen 7 5800X et au moins 32 Go de RAM, Nebula détecte cette configuration et applique le profil conduite une fois par version de profil : DLSS Qualité à 1440p au plus, modèle K, MFG 2× quand XeMFG est validé, plafond de rendu 60 FPS, textures un cran plus bas, distance 90 %, foule et trafic 75 %. Avant l’écriture, il archive l’ancienne configuration et le fichier de réglages du jeu dans `%LOCALAPPDATA%\NebulaLauncher\config-backups`. Les prochains démarrages ne réécrivent pas les choix faits ensuite par le joueur.
 
 ## Pipelines
@@ -37,7 +41,7 @@ Sur les GPU RTX 20 à 50, Nebula vérifie les runtimes Intel XeSS requis par XeM
 Sur Windows avec le compilateur .NET Framework fourni avec le système:
 
 ```powershell
-    .\Build-Release.ps1 -Version 1.0.1 -Repository lvblight/NebulaLauncher
+    .\Build-Release.ps1 -Version 1.0.6 -Repository lvblight/NebulaLauncher
 ```
 
 La compilation crée `dist\NebulaLauncher.exe` et `dist\NebulaUpdate.json`.

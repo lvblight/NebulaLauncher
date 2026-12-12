@@ -1,5 +1,13 @@
 ﻿# Notes de version
 
+## 1.0.6
+
+- Profils automatiques RTX 30/40/50 pour installations neuves; sauvegarde les réglages avant application et conserve les profils déjà personnalisés.
+- Supprime XeSS des choix d’upscaling et de génération quand le cœur ne l’expose pas; les DLL XeSS restent identifiées comme dépendance XeMFG/Unlocker.
+- Aligne les options avec les valeurs VODKA documentées : FPS natifs 30/40/60, ray tracing réel, échelle DLSS/FSR, netteté et mémoire Auto.
+- Garde le HUD FPS/VRAM intégré sur F9 et nomme clairement le panneau Nebula.
+- Limite les multiplicateurs de génération aux capacités détectées; profil RTX 50 natif jusqu’à 6×, Unlocker tiers jusqu’à 4×.
+
 ## 1.0.5
 
 - RTX 3070 8 Go / Ryzen 7 5800X / 32 Go : profil actualisé avec DLSS Qualité et MFG 2× si XeMFG est vérifié.
