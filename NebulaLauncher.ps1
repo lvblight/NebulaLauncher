@@ -95,6 +95,13 @@ function Select-GameDirectory {
     } finally { $dialog.Dispose() }
 }
 
+function Get-FileSha256([string]$Path) {
+    $stream = [System.IO.File]::OpenRead($Path)
+    $algorithm = [System.Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-','') }
+    finally { $stream.Dispose(); $algorithm.Dispose() }
+}
+
 function Install-NebulaRuntime {
     $script:RuntimeInstallError = $null
     $script:RuntimeInstallPath = $null
@@ -126,7 +133,7 @@ function Install-NebulaRuntime {
             if ([string]$asset.browser_download_url -notmatch '^https://github\.com/skuza-oss/vodka/releases/download/') { throw 'URL du moteur inattendue; téléchargement interrompu.' }
             $zipPath = Join-Path $stage 'vodka-win64.zip'
             Invoke-WebRequest -Uri ([string]$asset.browser_download_url) -OutFile $zipPath -UseBasicParsing
-            $actual = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
+            $actual = Get-FileSha256 $zipPath
             if ($actual -ine $expectedHash) { throw 'La vérification SHA-256 du moteur VODKA a échoué.' }
             $extract = Join-Path $stage 'engine'
             Expand-Archive -LiteralPath $zipPath -DestinationPath $extract -Force
@@ -187,7 +194,7 @@ function Ensure-XeMfgRuntime {
     foreach ($file in $files) {
         foreach ($folder in @($sourceRoot,$targetRoot)) {
             $path = Join-Path $folder $file.Name
-            if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $file.Hash) { $ready = $false }
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileSha256 $path) -ine $file.Hash) { $ready = $false }
         }
     }
     if ($ready) { $script:XeMfgStatus = 'XeMFG prêt — runtimes Intel vérifiés.'; return }
@@ -215,14 +222,14 @@ function Ensure-XeMfgRuntime {
             $sourceVerified = $true
             foreach ($file in $files) {
                 $sourceFile = Join-Path $sourceRootForWork $file.Name
-                if (-not (Test-Path -LiteralPath $sourceFile -PathType Leaf) -or (Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256).Hash -ine $file.Hash) { $sourceVerified = $false }
+                if (-not (Test-Path -LiteralPath $sourceFile -PathType Leaf) -or (Get-FileSha256 $sourceFile) -ine $file.Hash) { $sourceVerified = $false }
                 else { $stagedFiles[$file.Name] = $sourceFile }
             }
             if (-not $sourceVerified) {
                 $stagedFiles = @{}
                 $archive = Join-Path $stage 'XeSS_SDK_3.0.2.zip'
                 Invoke-WebRequest -Uri 'https://github.com/intel/xess/releases/download/v3.0.2/XeSS_SDK_3.0.2.zip' -OutFile $archive -UseBasicParsing
-                if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $expectedArchiveHash) { throw 'Lʼarchive XeSS officielle ne correspond pas à son empreinte attendue.' }
+                if ((Get-FileSha256 $archive) -ine $expectedArchiveHash) { throw 'Lʼarchive XeSS officielle ne correspond pas à son empreinte attendue.' }
                 Add-Type -AssemblyName System.IO.Compression.FileSystem
                 $zip = [IO.Compression.ZipFile]::OpenRead($archive)
                 foreach ($file in $files) {
@@ -231,7 +238,7 @@ function Ensure-XeMfgRuntime {
                     $staged = Join-Path $stage $file.Name
                     $inputStream = $entry.Open(); $outputStream = [IO.File]::Create($staged)
                     try { $inputStream.CopyTo($outputStream) } finally { $outputStream.Dispose(); $inputStream.Dispose() }
-                    if ((Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash -ine $file.Hash) { throw "Lʼempreinte du fichier Intel $($file.Name) ne correspond pas." }
+                    if ((Get-FileSha256 $staged) -ine $file.Hash) { throw "Lʼempreinte du fichier Intel $($file.Name) ne correspond pas." }
                     $stagedFiles[$file.Name] = $staged
                 }
             }

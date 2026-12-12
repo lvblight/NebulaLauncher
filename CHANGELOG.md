@@ -1,5 +1,9 @@
 ﻿# Notes de version
 
+## 1.0.4
+
+- Remplace la dépendance à Get-FileHash par SHA-256 .NET pour démarrer même si le module PowerShell Utility est absent.
+
 ## 1.0.3
 
 - Correctif : retire un caractère interprété comme guillemet par Windows PowerShell, qui empêchait l’interface de s’ouvrir.
