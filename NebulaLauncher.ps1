@@ -91,10 +91,11 @@ function Get-HardwareProfile {
     $isRtx50 = $gpuName -match '(?i)RTX\s*50\d{2}'
     $isRtx40 = $gpuName -match '(?i)RTX\s*40\d{2}'
     $isRtx30 = $gpuName -match '(?i)RTX\s*30\d{2}'
+    $isRtx20 = $gpuName -match '(?i)RTX\s*20\d{2}'
     $isNvidiaRtx = $gpuName -match '(?i)RTX\s*\d{4}'
     $hasMfgUnlocker = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll')
     $nativeMfg = [bool]$isRtx50
-    $useMfgUnlocker = [bool]($hasMfgUnlocker -and $isRtx30)
+    $useMfgUnlocker = [bool]($hasMfgUnlocker -and ($isRtx20 -or $isRtx30 -or $isRtx40))
     $hasStreamline = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'streamline')
     if ($nativeMfg -and $hasStreamline) { $frameGeneration = '2x' }
     elseif ($hasStreamline -and $isRtx40) { $frameGeneration = '2x' }
@@ -113,12 +114,12 @@ function Get-HardwareProfile {
     $vramLabel = if ($vramGb -gt 0) { "$vramGb GB" } else { 'VRAM inconnue' }
     $ramLabel = if ($ramGb -gt 0) { "$ramGb GB RAM" } else { 'RAM inconnue' }
     $summary = "$gpuName / $vramLabel • $cpuName • $ramLabel • Frame Generation $frameGeneration"
-    $featureNote = if ($nativeMfg -and $hasStreamline) { 'RTX 50 détectée : profil 2× pour limiter les contours et la latence; 4× reste sélectionnable manuellement.' } elseif ($isRtx40 -and $hasStreamline) { 'RTX 40 détectée : profil DLSS Frame Generation 2×.' } elseif ($useMfgUnlocker -and $hasStreamline) { 'RTX 30 détectée : Frame Generation limitée à 2× avec le MFG-Unlocker VODKA présent.' } elseif (($isRtx50 -or $isRtx40 -or $isRtx30) -and -not $hasStreamline) { 'Le runtime Streamline manque : Frame Generation reste désactivée; le jeu peut être lancé avec lʼupscaler disponible.' } else { 'Profil automatique basé sur le matériel détecté; une fonction incompatible est désactivée pour ce lancement.' }
+    $featureNote = if ($nativeMfg -and $hasStreamline) { 'RTX 50 : 2× par défaut pour la stabilité; 4× et 6× restent sélectionnables.' } elseif ($useMfgUnlocker -and $hasStreamline) { 'MFG-Unlocker présent : 4×/6× sont disponibles, mais Nebula démarre en 2× pour éviter de masquer un faible FPS rendu.' } elseif ($isRtx40 -and $hasStreamline) { 'RTX 40 : Frame Generation DLSS 2×; le multiplicateur supérieur demande le MFG-Unlocker.' } elseif (($isRtx50 -or $isRtx40 -or $isRtx30) -and -not $hasStreamline) { 'Le runtime Streamline manque : Frame Generation reste désactivée; le jeu peut être lancé avec lʼupscaler disponible.' } else { 'Profil automatique basé sur le matériel détecté; une fonction incompatible est désactivée pour ce lancement.' }
     return [pscustomobject]@{
         GpuName=$gpuName; VramGb=$vramGb; DriverVersion=$driverVersion; CpuName=$cpuName; CpuCores=$cpuCores; LogicalProcessors=$logicalProcessors; CompileJobs=[int][Math]::Max(2,[Math]::Min(24,[Math]::Round($logicalProcessors * 0.75))); RamGb=$ramGb
         Resolution=$resolution; FrameGeneration=$frameGeneration; FrameRate='60'; UpscalerMode=$upscalerMode; TextureDetail=$textureDetail
-        Workers=$workers; RayTracing='hardware'; NativeMfg=$nativeMfg; IsNvidiaRtx=$isNvidiaRtx; IsRtx30=$isRtx30; IsRtx40=$isRtx40; SupportsFrameGeneration=[bool]($hasStreamline -and ($nativeMfg -or $isRtx40 -or $useMfgUnlocker)); PreferredUpscaler=$preferredUpscaler
-        MaxFrameGeneration=$(if($nativeMfg -and $hasStreamline){'4x'}elseif($hasStreamline -and ($isRtx40 -or $useMfgUnlocker)){'2x'}else{'off'}); UseMfgUnlocker=$useMfgUnlocker; Summary=$summary; FeatureNote=$featureNote
+        Workers=$workers; RayTracing='hardware'; NativeMfg=$nativeMfg; IsNvidiaRtx=$isNvidiaRtx; IsRtx20=$isRtx20; IsRtx30=$isRtx30; IsRtx40=$isRtx40; SupportsFrameGeneration=[bool]($hasStreamline -and ($nativeMfg -or $isRtx40 -or $useMfgUnlocker)); PreferredUpscaler=$preferredUpscaler
+        MaxFrameGeneration=$(if($hasStreamline -and ($nativeMfg -or $useMfgUnlocker)){'6x'}elseif($hasStreamline -and $isRtx40){'2x'}else{'off'}); UseMfgUnlocker=$useMfgUnlocker; Summary=$summary; FeatureNote=$featureNote
     }
 }
 
@@ -279,6 +280,8 @@ function Get-ComboValue($Combo) {
 
 function Set-DrivingPreset([switch]$Quiet) {
     $hw = $script:HardwareProfile
+    if ($null -eq $script:Config.launch.PSObject.Properties['dlssPreset']) { $script:Config.launch | Add-Member -NotePropertyName dlssPreset -NotePropertyValue 'k' -Force }
+    else { $script:Config.launch.dlssPreset = 'k' }
     if($script:Controls.ContainsKey('frame_generation')) { Select-Combo $script:Controls['frame_generation'] ([string]$hw.FrameGeneration) }
     if($script:Controls.ContainsKey('resolution')) { Select-Combo $script:Controls['resolution'] ([string]$hw.Resolution) }
     if($script:Controls.ContainsKey('upscaler')) { Select-Combo $script:Controls['upscaler'] ([string]$hw.PreferredUpscaler) }
@@ -286,6 +289,9 @@ function Set-DrivingPreset([switch]$Quiet) {
     if($script:Controls.ContainsKey('frame_rate')) { Select-Combo $script:Controls['frame_rate'] ([string]$hw.FrameRate) }
     if($script:Controls.ContainsKey('subrenderWorkers')) { Select-Combo $script:Controls['subrenderWorkers'] ([string]$hw.Workers) }
     if($script:Controls.ContainsKey('texture_detail')) { Select-Combo $script:Controls['texture_detail'] ([string]$hw.TextureDetail) }
+    if($script:Controls.ContainsKey('draw_scale')) { Select-Combo $script:Controls['draw_scale'] '0.9' }
+    if($script:Controls.ContainsKey('crowd_density')) { Select-Combo $script:Controls['crowd_density'] '0.75' }
+    if($script:Controls.ContainsKey('traffic_density')) { Select-Combo $script:Controls['traffic_density'] '0.75' }
     if($script:Controls.ContainsKey('upscaler_sharpening')) { Select-Combo $script:Controls['upscaler_sharpening'] '0.4' }
     foreach($key in @('motion_blur','aim_vignette')) { if($script:Controls.ContainsKey($key)) { Select-Combo $script:Controls[$key] 'off' } }
     if($script:Controls.ContainsKey('lazyPipelines')) { $script:Controls['lazyPipelines'].IsChecked = $false }
@@ -507,10 +513,13 @@ function Page-Graphics {
     $right=Panel 20; $r=New-Object System.Windows.Controls.StackPanel
     [void]$r.Children.Add((Txt 'MOUVEMENT / DÉTAIL' 15 '#F0F5F9' 'SemiBold'))
     [void]$r.Children.Add((ComboRow 'frame_generator' 'Générateur' 'DLSS utilise Streamline et MFG-Unlocker.' @(@('DLSS','dlss'),@('FSR','fsr'),@('XeSS','xess'))))
-    [void]$r.Children.Add((ComboRow 'frame_generation' 'Frame Generation' ('Profil trajets : ' + [string]$script:HardwareProfile.FrameGeneration + ' pour limiter les contours et la latence. 4× reste manuel sur RTX 50.') @(@('Désactivé','off'),@('2×','2x'),@('3×','3x'),@('4×','4x'))))
+    [void]$r.Children.Add((ComboRow 'frame_generation' 'Frame Generation' '2× est le profil conduite. 4× et 6× augmentent les images calculées, pas les images rendues; les multiplicateurs élevés peuvent ajouter latence et images fantômes.' @(@('Désactivé','off'),@('2×','2x'),@('3×','3x'),@('4×','4x'),@('5×','5x'),@('6×','6x'))))
     [void]$r.Children.Add((ComboRow 'reflex' 'NVIDIA Reflex' 'Réduit la file de rendu quand disponible.' @(@('Boost','boost'),@('On','on'),@('Off','off'),@('Default','default'))))
-    [void]$r.Children.Add((Txt 'Le preset DLSS est géré par le runtime VODKA; aucun modèle non documenté nʼest forcé.' 10 '#75DACA'))
+    [void]$r.Children.Add((Txt 'Le profil DLSS utilise le modèle K pour mieux stabiliser les détails en mouvement.' 10 '#75DACA'))
     [void]$r.Children.Add((ComboRow 'texture_detail' 'Textures' ('Auto : ' + [string]$script:HardwareProfile.TextureDetail + ' sur ' + [string]$script:HardwareProfile.VramGb + ' Go pour limiter les rechargements en conduite.') @(@('Auto / Default','default'),@('Full','full'),@('1 niveau en moins','1 level down'),@('2 niveaux en moins','2 levels down'))))
+    [void]$r.Children.Add((ComboRow 'draw_scale' 'Distance de dessin' '90% réduit légèrement les appels de rendu en déplacement; réglable en direct avec F10.' @(@('100%','1.0'),@('90%','0.9'),@('80%','0.8'),@('70%','0.7'),@('60%','0.6'))))
+    [void]$r.Children.Add((ComboRow 'crowd_density' 'Densité de foule' 'Réduit modérément les PNJ et leur charge CPU en ville.' @(@('100%','1.0'),@('85%','0.85'),@('75%','0.75'),@('65%','0.65'),@('50%','0.5'))))
+    [void]$r.Children.Add((ComboRow 'traffic_density' 'Densité du trafic' 'Réduit modérément les véhicules simulés pendant les trajets.' @(@('100%','1.0'),@('85%','0.85'),@('75%','0.75'),@('65%','0.65'),@('50%','0.5'))))
     [void]$r.Children.Add((ComboRow 'frame_rate' 'Limite de FPS' 'Le profil automatique garde un plafond de base raisonnable; les images générées ne sont pas des images rendues par le GPU.' @(@('Default','default'),@('30 FPS','30'),@('40 FPS','40'),@('45 FPS','45'),@('60 FPS','60'),@('90 FPS','90'),@('120 FPS','120'))))
     $right.Child=$r; [System.Windows.Controls.Grid]::SetColumn($right,1); [void]$grid.Children.Add($right)
     [void]$script:Stack.Children.Add($grid)
@@ -524,7 +533,7 @@ function Page-Graphics {
     }
     [void]$a.Children.Add((Txt 'Le profil adapte résolution, upscaler, plafond FPS, threads et Frame Generation au matériel détecté; le reste des options reste modifiable.' 11 '#87DCCD'))
     [void]$a.Children.Add((Txt $script:HardwareProfile.FeatureNote 11 '#FFBD96'))
-    [void]$a.Children.Add((Txt 'Si les FPS baissent encore en ville, baisse dʼun cran Draw Distance, Crowd Density et Traffic Density dans F10 → Graphics. Sur le Ryzen 5 5500, ces curseurs réduisent la charge CPU et sʼappliquent en direct.' 11 '#B8C8D6'))
+    [void]$a.Children.Add((Txt 'Profil conduite : Draw Distance 90%, foule et trafic 75%; les curseurs restent modifiables en direct dans F10 → Graphics.' 11 '#B8C8D6'))
     $advanced.Child=$a; [void]$script:Stack.Children.Add($advanced)
     $fx=Panel 20; $f=New-Object System.Windows.Controls.StackPanel
     [void]$f.Children.Add((Txt 'EFFETS DʼIMAGE / OPTIONS EXPÉRIMENTALES' 14 '#F0F5F9' 'SemiBold'))
@@ -551,7 +560,7 @@ function Save-Profile {
     $profiles=@(); if(Test-Path $script:ProfilePath){try{$profiles=@(Get-Content $script:ProfilePath -Raw | ConvertFrom-Json)}catch{}}
     $profiles=@($profiles | Where-Object {$_.name -ne $name})
     $values=[ordered]@{}
-    foreach($key in @('console','resolution','upscaler','upscaler_mode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','frame_rate','hdr','subrenderWorkers','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')) {
+    foreach($key in @('console','resolution','upscaler','upscaler_mode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','draw_scale','crowd_density','traffic_density','frame_rate','hdr','subrenderWorkers','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')) {
         if($script:Controls.ContainsKey($key)){ $values[$key]=[string]$script:Controls[$key].SelectedItem.Tag }
     }
     foreach($key in @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','ultrawide','weatherFix','skipIntro','useMfgUnlocker')) { $values[$key]=[bool]$script:Controls[$key].IsChecked }
@@ -580,8 +589,16 @@ function Save-CurrentSettings {
         foreach($key in @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','ultrawide','weatherFix','skipIntro','useMfgUnlocker')){$script:Config.launch.$key=[bool]$script:Controls[$key].IsChecked}
         Save-Json $script:ConfigPath $script:Config
         $ini=@{}
-        foreach($key in @('upscaler','upscaler_mode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','frame_rate','hdr','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')){$ini[$key]=[string]$script:Controls[$key].SelectedItem.Tag}
-        if($ini.frame_generator -ne 'dlss' -and $ini.frame_generation -in @('3x','4x')){$ini.frame_generation='2x'; Select-Combo $script:Controls.frame_generation '2x'}
+        foreach($key in @('upscaler','upscaler_mode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','draw_scale','crowd_density','traffic_density','frame_rate','hdr','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')){$ini[$key]=[string]$script:Controls[$key].SelectedItem.Tag}
+        if($ini.frame_generator -ne 'dlss' -and $ini.frame_generation -in @('3x','4x','5x','6x')){$ini.frame_generation='2x'; Select-Combo $script:Controls.frame_generation '2x'}
+        $mfgConfigPath=Join-Path $script:CoreRoot 'RTXMFG-Universal.json'
+        if($script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgConfigPath) -and $ini.frame_generator -eq 'dlss' -and $ini.frame_generation -match '^[2-6]x$') {
+            Copy-Item -LiteralPath $mfgConfigPath -Destination (Join-Path $script:ConfigBackupPath "mfg-settings-$stamp.json")
+            $mfgConfig=Get-Content -LiteralPath $mfgConfigPath -Raw | ConvertFrom-Json
+            $mfgConfig.multiplier=[int]$ini.frame_generation.Substring(0,1)
+            $mfgConfig.mode='fixed'
+            Save-Json $mfgConfigPath $mfgConfig
+        }
         Write-PictureIni $ini; $script:Ini=Read-Ini $script:SettingsPath
         return $true
     } catch { Message ("Échec de lʼapplication : " + $_.Exception.Message) 'Erreur de configuration' 'Error'; return $false }
@@ -686,13 +703,13 @@ function Start-GameDirect {
     $frameSelection = if($script:Controls.ContainsKey('frame_generation')){Get-ComboValue $script:Controls.frame_generation}else{'off'}
     $mfgPath = Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll'
     $mfgEnabled = $script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgPath)
-    $frameGenSupported = [bool]($script:HardwareProfile.IsRtx40 -or $script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.IsRtx30 -and $mfgEnabled))
+    $frameGenSupported = [bool]($script:HardwareProfile.IsRtx40 -or $script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.UseMfgUnlocker -and $mfgEnabled))
     if($frameSelection -ne 'off' -and -not $frameGenSupported) {
         Select-Combo $script:Controls.frame_generation 'off'
         Message 'Cette carte ne prend pas en charge le générateur choisi avec les composants détectés. Nebula le désactive pour éviter un échec au démarrage.' 'Mode graphique compatible' 'Warning'
-    } elseif($frameSelection -in @('3x','4x') -and -not $script:HardwareProfile.NativeMfg) {
+    } elseif($frameSelection -in @('3x','4x','5x','6x') -and -not ($script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.UseMfgUnlocker -and $mfgEnabled))) {
         Select-Combo $script:Controls.frame_generation '2x'
-        Message 'Le mode multi-images 3×/4× est réservé au profil RTX 50 natif. Nebula limite ce PC à 2×.' 'Frame Generation limitée' 'Warning'
+        Message 'Le mode multi-images choisi nécessite le MFG-Unlocker compatible ou une RTX 50 native. Nebula limite ce PC à 2×.' 'Frame Generation limitée' 'Warning'
     }
     if(-not (Save-CurrentSettings)){return}
     if($script:Controls.ContainsKey('modsEnabled')) {
@@ -722,6 +739,7 @@ function Start-GameDirect {
         LARP_FRAME_GENERATOR=[string]$ini.frame_generator
         LARP_FRAME_GENERATION=[string]$ini.frame_generation
         LARP_REFLEX=[string]$ini.reflex
+        LARP_DLSS_PRESET=$(if($launch.dlssPreset -and $launch.dlssPreset -ne 'default'){[string]$launch.dlssPreset}else{$null})
         LARP_TEXTURE_DETAIL=[string]$ini.texture_detail
         LARP_SUBRENDER_WORKERS=[string]$launch.subrenderWorkers
         LARP_IN_WORLD_PIPELINE_WORKERS='2'
