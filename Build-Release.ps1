@@ -14,7 +14,11 @@ $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $csc)) { throw "C# compiler introuvable : $csc" }
 $exe = Join-Path $dist 'NebulaLauncher.exe'
 $ps1 = Join-Path $root 'NebulaLauncher.ps1'
-& $csc /nologo /target:winexe /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll "/resource:$ps1,NebulaLauncherScript" "/out:$exe" $hostPath
+$scriptResource = Join-Path $dist 'NebulaLauncherScript.build.ps1'
+$scriptText = [System.IO.File]::ReadAllText($ps1)
+# Windows PowerShell 5.1 decodes -File as ANSI unless the script starts with a UTF-8 BOM.
+[System.IO.File]::WriteAllText($scriptResource, $scriptText, [System.Text.UTF8Encoding]::new($true))
+& $csc /nologo /target:winexe /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll "/resource:$scriptResource,NebulaLauncherScript" "/out:$exe" $hostPath
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) { throw 'Échec de compilation du lanceur.' }
 $manifest = [ordered]@{
     version = "$Version.0"
@@ -24,6 +28,6 @@ $manifest = [ordered]@{
 $manifestPath = Join-Path $dist 'NebulaUpdate.json'
 $manifest | ConvertTo-Json | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 Remove-Item -LiteralPath $hostPath -Force
+Remove-Item -LiteralPath $scriptResource -Force
 Write-Host "Release prête : $exe et $manifestPath"
-
 

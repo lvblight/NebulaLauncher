@@ -26,13 +26,16 @@ Les multiplicateurs MFG 3× à 6× apparaissent si le MFG-Unlocker est détecté
 
 Avec VODKA 0.6.3 ou ultérieur, le moteur prépare les pipelines au démarrage et affiche sa progression. Nebula conserve le cache existant, laisse le moteur gérer ses workers adaptatifs selon le CPU et la RAM, et ne force pas la rétention de pipelines supplémentaires qui peut allonger le démarrage. Attends la fin de la bannière avant de charger une partie pour réduire les saccades. Une compilation complète à froid ne peut pas être garantie en 1–2 minutes : le temps dépend du cache, du jeu, du pilote et du PC. Ne supprime pas le cache pour accélérer une mise à jour.
 
+## XeMFG
+
+Sur les GPU RTX 20 à 50, Nebula vérifie les runtimes Intel XeSS requis par XeMFG. S’ils manquent, il les télécharge depuis la publication officielle Intel, vérifie les SHA-256 de l’archive et des fichiers, puis place `libxess_fg.dll` et `libxell.dll` dans le dossier XeMFG attendu par MFG Unlocker. Les DLL ne sont pas redistribuées depuis GitHub Nebula. Le téléchargement initial peut prendre quelques minutes selon la connexion.
+
 ## Compilation locale
 
 Sur Windows avec le compilateur .NET Framework fourni avec le système:
 
 ```powershell
-    .\Build-Release.ps1 -Version 0.1.4 -Repository owner/NebulaLauncher
+    .\Build-Release.ps1 -Version 0.1.8 -Repository lvblight/NebulaLauncher
 ```
 
 La compilation crée `dist\NebulaLauncher.exe` et `dist\NebulaUpdate.json`.
-

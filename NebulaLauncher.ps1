@@ -133,8 +133,8 @@ function Install-NebulaRuntime {
             $runtimeScript = Join-Path $extract 'scripts\get-runtimes.ps1'
             if (-not (Test-Path -LiteralPath $runner -PathType Leaf) -or -not (Test-Path -LiteralPath $runtimeScript -PathType Leaf)) { throw 'Le paquet officiel est incomplet; aucune installation partielle ne sera conservée.' }
             $components = @('D3D12','DLSS','Streamline','SDL3')
-            $gpu = Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)RTX\s*(20|30|40)\d{2}' } | Select-Object -First 1
-            if ($gpu) { $components += 'MFG' }
+            $gpu = Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)RTX\s*(20|30|40|50)\d{2}' } | Select-Object -First 1
+            if ($gpu) { $components += @('MFG','XeSS') }
             & $runtimeScript -Destination $extract -Components $components
             $tag = [string]$release.tag_name
             $safeVersion = $tag -replace '[^A-Za-z0-9._-]',''
@@ -168,6 +168,103 @@ function Install-NebulaRuntime {
     if ($script:RuntimeInstallError) { throw "Préparation automatique impossible : $($script:RuntimeInstallError)" }
     if (-not (Test-Path -LiteralPath $script:RuntimeInstallPath -PathType Leaf)) { throw 'Le moteur téléchargé est introuvable après préparation.' }
     return [string]$script:RuntimeInstallPath
+}
+
+function Ensure-XeMfgRuntime {
+    param([string]$GpuName)
+    $script:XeMfgStatus = 'XeMFG non requis pour le GPU détecté.'
+    if ($GpuName -notmatch '(?i)RTX\s*(20|30|40|50)\d{2}') { return }
+
+    $sourceRoot = Join-Path $script:CoreRoot 'xess'
+    $targetRoot = Join-Path $script:CoreRoot 'mfg\RTXMFG-XeSS'
+    $files = @(
+        [pscustomobject]@{ Name='libxess_fg.dll'; Entry='bin/libxess_fg.dll'; Hash='EC5E0C65E075570C6EDE72618BB666D0BE0C2E10B2EA9762C0FE8CB8E375AB27' },
+        [pscustomobject]@{ Name='libxell.dll'; Entry='bin/libxell.dll'; Hash='D2030DCD694FDA8F2EC7E044B13E6DB8F0B56D4BA9113A5EFAD334E3F3DED8C7' },
+        [pscustomobject]@{ Name='LICENSE.txt'; Entry='LICENSE.txt'; Hash='784BE42C39A4A4D03CF85D88E15E59D75828FCA773CE45B8DBFFFBD7EAF208DF' }
+    )
+    $ready = $true
+    foreach ($file in $files) {
+        foreach ($folder in @($sourceRoot,$targetRoot)) {
+            $path = Join-Path $folder $file.Name
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $file.Hash) { $ready = $false }
+        }
+    }
+    if ($ready) { $script:XeMfgStatus = 'XeMFG prêt — runtimes Intel vérifiés.'; return }
+
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'Nebula — préparation XeMFG'
+    $form.Width = 560; $form.Height = 165; $form.StartPosition = 'CenterScreen'; $form.FormBorderStyle = 'FixedDialog'; $form.ControlBox = $false; $form.TopMost = $true
+    $label = New-Object System.Windows.Forms.Label
+    $label.Left = 22; $label.Top = 20; $label.Width = 500; $label.Height = 48
+    $label.Text = 'Récupération des runtimes XeSS officiels manquants pour XeMFG. Vérification SHA-256 avant installation.'
+    $bar = New-Object System.Windows.Forms.ProgressBar
+    $bar.Left = 22; $bar.Top = 82; $bar.Width = 500; $bar.Height = 20; $bar.Style = 'Marquee'; $bar.MarqueeAnimationSpeed = 24
+    [void]$form.Controls.Add($label); [void]$form.Controls.Add($bar)
+    $worker = New-Object System.ComponentModel.BackgroundWorker
+    $sourceRootForWork = $sourceRoot; $targetRootForWork = $targetRoot
+    $work = {
+        param($sender,$eventArgs)
+        $stage = Join-Path ([IO.Path]::GetTempPath()) ('Nebula-XeMFG-' + [guid]::NewGuid().ToString('N'))
+        $archive = $null; $zip = $null; $previousTls = [Net.ServicePointManager]::SecurityProtocol
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = $previousTls -bor [Net.SecurityProtocolType]::Tls12
+            [IO.Directory]::CreateDirectory($stage) | Out-Null
+            $expectedArchiveHash = '88B8A373F30E33F3558A77A93E634F11B8132FC3047EA1A8EDEEAD32B8471990'
+            $stagedFiles = @{}
+            $sourceVerified = $true
+            foreach ($file in $files) {
+                $sourceFile = Join-Path $sourceRootForWork $file.Name
+                if (-not (Test-Path -LiteralPath $sourceFile -PathType Leaf) -or (Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256).Hash -ine $file.Hash) { $sourceVerified = $false }
+                else { $stagedFiles[$file.Name] = $sourceFile }
+            }
+            if (-not $sourceVerified) {
+                $stagedFiles = @{}
+                $archive = Join-Path $stage 'XeSS_SDK_3.0.2.zip'
+                Invoke-WebRequest -Uri 'https://github.com/intel/xess/releases/download/v3.0.2/XeSS_SDK_3.0.2.zip' -OutFile $archive -UseBasicParsing
+                if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine $expectedArchiveHash) { throw 'Lʼarchive XeSS officielle ne correspond pas à son empreinte attendue.' }
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+                foreach ($file in $files) {
+                    $entry = $zip.GetEntry($file.Entry)
+                    if (-not $entry) { throw "Fichier manquant dans lʼarchive Intel : $($file.Entry)" }
+                    $staged = Join-Path $stage $file.Name
+                    $inputStream = $entry.Open(); $outputStream = [IO.File]::Create($staged)
+                    try { $inputStream.CopyTo($outputStream) } finally { $outputStream.Dispose(); $inputStream.Dispose() }
+                    if ((Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash -ine $file.Hash) { throw "Lʼempreinte du fichier Intel $($file.Name) ne correspond pas." }
+                    $stagedFiles[$file.Name] = $staged
+                }
+            }
+            foreach ($folder in @($sourceRootForWork,$targetRootForWork)) {
+                [IO.Directory]::CreateDirectory($folder) | Out-Null
+                foreach ($file in $files) {
+                    $target = Join-Path $folder $file.Name
+                    $part = $target + '.' + [guid]::NewGuid().ToString('N') + '.part'
+                    try {
+                        [IO.File]::Copy($stagedFiles[$file.Name],$part)
+                        if ([IO.File]::Exists($target)) { [IO.File]::Replace($part,$target,$null) } else { [IO.File]::Move($part,$target) }
+                    } finally { [IO.File]::Delete($part) }
+                }
+            }
+            $eventArgs.Result = [pscustomobject]@{ Success=$true; Message='XeMFG prêt — DLL Intel et licence vérifiées.' }
+        } catch {
+            $eventArgs.Result = [pscustomobject]@{ Success=$false; Message=('XeMFG indisponible : ' + $_.Exception.Message) }
+        } finally {
+            if ($zip) { $zip.Dispose() }
+            [Net.ServicePointManager]::SecurityProtocol = $previousTls
+            if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }.GetNewClosure()
+    $completed = {
+        param($sender,$eventArgs)
+        if ($eventArgs.Error) { $script:XeMfgStatus = 'XeMFG indisponible : ' + $eventArgs.Error.Exception.Message }
+        elseif ($eventArgs.Result) { $script:XeMfgStatus = [string]$eventArgs.Result.Message }
+        $form.Close()
+    }.GetNewClosure()
+    $worker.add_DoWork($work); $worker.add_RunWorkerCompleted($completed)
+    $shown = { param($sender,$eventArgs) $worker.RunWorkerAsync() }.GetNewClosure()
+    $form.add_Shown($shown)
+    [System.Windows.Forms.Application]::Run($form)
+    $worker.Dispose(); $form.Dispose()
 }
 
 function Get-VodkaVersion {
@@ -1066,6 +1163,7 @@ function Page-Tools {
         @('DLSS runtime', (Join-Path $script:CoreRoot 'dlss')),
         @('Streamline', (Join-Path $script:CoreRoot 'streamline')),
         @('MFG-Unlocker', (Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll')),
+        @('XeMFG (libxess_fg + libxell)', (Join-Path $script:CoreRoot 'mfg\RTXMFG-XeSS\libxess_fg.dll')),
         @('Dossier de progression', $script:SaveRoot)
     )) {
         $ok=Test-Path -LiteralPath $check[1]
@@ -1074,6 +1172,7 @@ function Page-Tools {
         [void]$h.Children.Add((Txt ($state + '  •  ' + $check[0]) 10 $color 'SemiBold'))
     }
     [void]$h.Children.Add((Txt 'Cette vérification contrôle les chemins, pas lʼintégrité du jeu. Elle ne peut pas garantir zéro crash ni un nombre fixe de FPS.' 10 '#A8B7C6'))
+    [void]$h.Children.Add((Txt ([string]$script:XeMfgStatus) 10 $(if([string]$script:XeMfgStatus -like 'XeMFG prêt*'){'#6FE0C8'}else{'#A8B7C6'})))
     [void]$h.Children.Add((Button 'OUVRIR LES JOURNAUX' {
         New-Item -ItemType Directory -Path $script:LogPath -Force | Out-Null
         Start-Process explorer.exe $script:LogPath
@@ -1092,6 +1191,7 @@ try {
     Read-VodkaConfig
     $script:VodkaVersion = Get-VodkaVersion
     $script:HardwareProfile = Get-HardwareProfile
+    Ensure-XeMfgRuntime -GpuName ([string]$script:HardwareProfile.GpuName)
     New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
     $parsedVodkaVersion = [version]'0.0.0'
     if ([version]::TryParse([string]$script:VodkaVersion,[ref]$parsedVodkaVersion) -and $parsedVodkaVersion -lt [version]'0.6.3') { Invoke-PipelinePrewarm }
