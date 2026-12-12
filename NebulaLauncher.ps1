@@ -1,10 +1,25 @@
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName PresentationFramework
-Add-Type -AssemblyName PresentationCore
-Add-Type -AssemblyName WindowsBase
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-Add-Type -AssemblyName Microsoft.VisualBasic
+$script:AppDataPath = Join-Path $env:LOCALAPPDATA 'NebulaLauncher'
+$script:Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+try {
+    Add-Type -AssemblyName PresentationFramework
+    Add-Type -AssemblyName PresentationCore
+    Add-Type -AssemblyName WindowsBase
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    Add-Type -AssemblyName Microsoft.VisualBasic
+} catch {
+    $startupFailure = $_.ToString()
+    try {
+        New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
+        [System.IO.File]::AppendAllText((Join-Path $script:AppDataPath 'startup-errors.log'), ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + [Environment]::NewLine + 'Échec du chargement des assemblies de démarrage :' + [Environment]::NewLine + $startupFailure + [Environment]::NewLine), $script:Utf8NoBom)
+    } catch { }
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        [void][System.Windows.Forms.MessageBox]::Show(('Nebula ne peut pas charger ses composants graphiques :' + [Environment]::NewLine + $startupFailure + [Environment]::NewLine + 'Journal : ' + (Join-Path $script:AppDataPath 'startup-errors.log')), 'Nebula Launcher', 'OK', 'Error')
+    } catch { }
+    exit 1
+}
 
 $script:AppDataPath = Join-Path $env:LOCALAPPDATA 'NebulaLauncher'
 $script:ConfigPath = Join-Path $script:AppDataPath 'runtime-config.json'
