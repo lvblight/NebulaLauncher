@@ -1,0 +1,155 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Net;
+using System.Text;
+using System.Windows.Forms;
+using System.Web.Script.Serialization;
+
+[assembly: AssemblyVersion("__VERSION__.0")]
+[assembly: AssemblyFileVersion("__VERSION__.0")]
+
+internal static class NebulaLauncherHost
+{
+    private const string DefaultManifestUrl = "__MANIFEST_URL__";
+
+    [STAThread]
+    private static int Main()
+    {
+        if (TryInstallUpdate()) return 0;
+        string folder = AppDomain.CurrentDomain.BaseDirectory;
+        string localRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NebulaLauncher", "runtime");
+        string script = Path.Combine(localRoot, "NebulaLauncher-" + Process.GetCurrentProcess().Id + ".ps1");
+        byte[] scriptBytes;
+        using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("NebulaLauncherScript"))
+        {
+            if (resource == null)
+            {
+                MessageBox.Show("Le script intégré de Nebula est absent.", "Nebula Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 2;
+            }
+            using (MemoryStream buffer = new MemoryStream())
+            {
+                resource.CopyTo(buffer);
+                scriptBytes = buffer.ToArray();
+            }
+        }
+
+        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        string powershell = Path.Combine(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+        if (!File.Exists(powershell)) powershell = "powershell.exe";
+
+        ProcessStartInfo start = new ProcessStartInfo();
+        start.FileName = powershell;
+        start.Arguments = "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File \"" + script + "\"";
+        start.WorkingDirectory = folder;
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
+        start.WindowStyle = ProcessWindowStyle.Hidden;
+
+        try
+        {
+            Directory.CreateDirectory(localRoot);
+            File.WriteAllBytes(script, scriptBytes);
+            start.Arguments = "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File \"" + script + "\"";
+            using (Process process = Process.Start(start))
+            {
+                process.WaitForExit();
+                return process.ExitCode;
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Impossible de démarrer PowerShell : " + ex.Message, "Nebula Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+        finally
+        {
+            try { if (File.Exists(script)) File.Delete(script); } catch { }
+        }
+    }
+
+    private static bool TryInstallUpdate()
+    {
+        string localRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NebulaLauncher");
+        string feedFile = Path.Combine(localRoot, "update-feed.json");
+        try
+        {
+            Directory.CreateDirectory(localRoot);
+            if (!File.Exists(feedFile))
+            {
+                File.WriteAllText(feedFile, "{\"manifestUrl\":\"" + DefaultManifestUrl + "\"}" + Environment.NewLine, new UTF8Encoding(false));
+                if (String.IsNullOrWhiteSpace(DefaultManifestUrl)) return false;
+            }
+            JavaScriptSerializer serializer = new JavaScriptSerializer();
+            var feed = serializer.DeserializeObject(File.ReadAllText(feedFile, Encoding.UTF8)) as System.Collections.Generic.Dictionary<string, object>;
+            if (feed == null || !feed.ContainsKey("manifestUrl")) return false;
+            string manifestUrl = Convert.ToString(feed["manifestUrl"]);
+            if (String.IsNullOrWhiteSpace(manifestUrl)) manifestUrl = DefaultManifestUrl;
+            if (String.IsNullOrWhiteSpace(manifestUrl) || !manifestUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+            string manifestText = ReadHttpsText(manifestUrl);
+            if (String.IsNullOrWhiteSpace(manifestText)) return false;
+            var manifest = serializer.DeserializeObject(manifestText) as System.Collections.Generic.Dictionary<string, object>;
+            if (manifest == null || !manifest.ContainsKey("version") || !manifest.ContainsKey("exeUrl") || !manifest.ContainsKey("sha256")) return false;
+            Version latest, current = Assembly.GetExecutingAssembly().GetName().Version;
+            if (!Version.TryParse(Convert.ToString(manifest["version"]), out latest) || latest <= current) return false;
+            string exeUrl = Convert.ToString(manifest["exeUrl"]);
+            string expectedHash = Convert.ToString(manifest["sha256"]).Trim().ToUpperInvariant();
+            if (!exeUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || expectedHash.Length != 64) return false;
+            string targetExe = Process.GetCurrentProcess().MainModule.FileName;
+            string stagedExe = targetExe + ".download";
+            if (!DownloadHttpsFile(exeUrl, stagedExe)) return false;
+            string actualHash;
+            using (SHA256 sha = SHA256.Create())
+            using (FileStream stream = File.OpenRead(stagedExe))
+                actualHash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+            if (!String.Equals(expectedHash, actualHash, StringComparison.OrdinalIgnoreCase)) { try { File.Delete(stagedExe); } catch { } return false; }
+            string helper = Path.Combine(localRoot, "apply-update.ps1");
+            string helperText = "param([int]$ParentPid,[string]$TargetExe,[string]$StagedExe)\r\n" +
+                "$deadline=(Get-Date).AddSeconds(120)\r\n" +
+                "while((Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline){Start-Sleep -Milliseconds 250}\r\n" +
+                "$backup=$TargetExe+'.previous';$next=$TargetExe+'.new'\r\n" +
+                "try{Copy-Item -LiteralPath $StagedExe -Destination $next -Force;if(Test-Path -LiteralPath $TargetExe){Move-Item -LiteralPath $TargetExe -Destination $backup -Force};Move-Item -LiteralPath $next -Destination $TargetExe -Force;Remove-Item -LiteralPath $StagedExe -Force -ErrorAction SilentlyContinue;Start-Process -FilePath $TargetExe -WorkingDirectory (Split-Path -Parent $TargetExe)}catch{if((Test-Path -LiteralPath $backup) -and -not (Test-Path -LiteralPath $TargetExe)){Move-Item -LiteralPath $backup -Destination $TargetExe -Force}}\r\n";
+            File.WriteAllText(helper, helperText, new UTF8Encoding(false));
+            string powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+            if (!File.Exists(powershell)) powershell = "powershell.exe";
+            ProcessStartInfo apply = new ProcessStartInfo();
+            apply.FileName = powershell;
+            apply.Arguments = "-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File " + Quote(helper) + " -ParentPid " + Process.GetCurrentProcess().Id + " -TargetExe " + Quote(targetExe) + " -StagedExe " + Quote(stagedExe);
+            apply.WorkingDirectory = localRoot; apply.UseShellExecute = false; apply.CreateNoWindow = true; apply.WindowStyle = ProcessWindowStyle.Hidden;
+            Process.Start(apply);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private static string ReadHttpsText(string url)
+    {
+        HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+        request.Method = "GET"; request.Timeout = 5000; request.ReadWriteTimeout = 5000; request.UserAgent = "NebulaLauncher/" + Assembly.GetExecutingAssembly().GetName().Version.ToString();
+        using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+        using (Stream stream = response.GetResponseStream())
+        using (StreamReader reader = new StreamReader(stream, Encoding.UTF8)) return reader.ReadToEnd();
+    }
+
+    private static bool DownloadHttpsFile(string url, string path)
+    {
+        HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+        request.Method = "GET"; request.Timeout = 20000; request.ReadWriteTimeout = 20000; request.UserAgent = "NebulaLauncher/" + Assembly.GetExecutingAssembly().GetName().Version.ToString();
+        using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+        using (Stream input = response.GetResponseStream())
+        using (FileStream output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            byte[] buffer = new byte[65536]; int read; long total = 0;
+            while ((read = input.Read(buffer, 0, buffer.Length)) > 0) { total += read; if (total > 150L * 1024L * 1024L) throw new InvalidDataException("Update package is too large."); output.Write(buffer, 0, read); }
+        }
+        return File.Exists(path) && new FileInfo(path).Length > 0;
+    }
+
+    private static string Quote(string value) { return "\"" + value.Replace("\"", "\\\"") + "\""; }
+}
+
+
