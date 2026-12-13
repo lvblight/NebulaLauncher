@@ -1331,7 +1331,7 @@ function Update-ZenixStatus {
     if((Test-Path -LiteralPath $asi -PathType Leaf) -and (Test-Path -LiteralPath $hook -PathType Leaf) -and (Test-Path -LiteralPath $data -PathType Container)) {
         try {
             if((Get-FileSha256 $asi) -ieq $asiExpected -and (Get-FileSha256 $hook) -ieq $hookExpected) {
-                $script:ZenixStatusText.Text='Installé • Zenix 1.3.0 • Zenix.asi et ViceHook vérifiés.'
+                $script:ZenixStatusText.Text='Installé • Zenix 1.3.1 • Zenix.asi et ViceHook vérifiés.'
                 return
             }
             $script:ZenixStatusText.Text='Une version différente de Zenix ou ViceHook est présente; Nebula en fera une sauvegarde.'
@@ -1411,6 +1411,28 @@ function Install-ZenixStandalone {
         foreach($file in Get-ChildItem -LiteralPath $sourceData -File -Recurse) {
             $relative=$file.FullName.Substring($sourceData.Length).TrimStart('\')
             $target=Join-Path $destData $relative
+            if($relative -match '^locales\\[^\\]+\.ini$' -and (Test-Path -LiteralPath $target -PathType Leaf)) {
+                # Merge new locale keys, preserving the user's existing translations and comments.
+                $known=@{}
+                foreach($line in [IO.File]::ReadAllLines($target)) {
+                    $equals=$line.IndexOf('=')
+                    if($equals -gt 0){$known[$line.Substring(0,$equals).Trim()]=$true}
+                }
+                $missing=@()
+                foreach($line in [IO.File]::ReadAllLines($file.FullName)) {
+                    $equals=$line.IndexOf('=')
+                    if($equals -le 0){continue}
+                    $key=$line.Substring(0,$equals).Trim()
+                    if(-not $known.ContainsKey($key)){$missing+=$line;$known[$key]=$true}
+                }
+                if($missing.Count -gt 0) {
+                    $localeBackup=Join-Path $backupRoot ('data\' + $relative)
+                    New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($localeBackup)) -Force | Out-Null
+                    Copy-Item -LiteralPath $target -Destination $localeBackup -Force
+                    [IO.File]::AppendAllText($target,[Environment]::NewLine + [string]::Join([Environment]::NewLine,$missing),[Text.UTF8Encoding]::new($false))
+                }
+                continue
+            }
             if(-not (Test-Path -LiteralPath $target -PathType Leaf)) {
                 $parent=[IO.Path]::GetDirectoryName($target)
                 New-Item -ItemType Directory -Path $parent -Force | Out-Null
@@ -1429,7 +1451,7 @@ function Install-ZenixStandalone {
             Message 'La vérification après copie a échoué. Les sauvegardes sont conservées.' 'Installation Zenix' 'Error'; return
         }
         Update-ZenixStatus
-        Message 'Zenix autonome est installé dans le dossier mods de VODKA. En jeu : F4 au clavier ou R1 + flèche gauche sur la manette. Les raccourcis se règlent dans Settings / Hotkeys. Aucun fichier de réglages du jeu, de VODKA ou de Menyoo n''a été modifié.' 'Zenix installé' 'Information'
+        Message 'Zenix autonome est installé dans le dossier mods de VODKA. En jeu : F4 au clavier ou R1 + flèche gauche sur la manette; F10 ouvre le panneau de performances. Les raccourcis se règlent dans Settings / Hotkeys. Aucun fichier de réglages du jeu, de VODKA ou de Menyoo n''a été modifié.' 'Zenix installé' 'Information'
     } finally {
         if(Test-Path -LiteralPath $staging){Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue}
     }

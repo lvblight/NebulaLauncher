@@ -8,6 +8,7 @@
 - Ajoute une action facultative pour appliquer l'apparence moderne Zenix et un raccourci de bascule des balles explosives.
 - Accélère la validation incrémentale des modèles PNJ et véhicules avec un index par modèle; ajoute le Dominator Buggy du jeu au choix de véhicules insolites.
 - Le panneau Zenix réserve F10 au menu si le filtre clavier du runtime le permet; sinon, Zenix affiche un avertissement et le menu du runtime peut aussi s'ouvrir.
+- Lors de la mise à jour Zenix, ajoute les nouvelles clés de traduction aux fichiers de langue existants et en sauvegarde une copie, sans remplacer les traductions ni les réglages personnels.
 
 ## 1.3.3
 
