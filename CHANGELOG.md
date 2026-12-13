@@ -1,5 +1,13 @@
 ﻿# Notes de version
 
+## 1.1.3
+
+- Ajoute les profils Économie, Équilibré, Qualité et Performances, adaptés à la VRAM détectée; ils ne modifient les fichiers VODKA quʼaprès une action explicite.
+- Ajoute la restauration des valeurs graphiques neutres sans écriture immédiate.
+- Ajoute Qualité des reflets pour VODKA 0.7+ et lʼenregistre dans `[Picture]` pour application au prochain lancement.
+- Clarifie la différence entre mémoire système et VRAM; nʼaffiche pas de faux plafond VRAM et garde le streaming mémoire VODKA en automatique.
+- Laisse la génération dʼimages désactivée dans les profils rapides pour éviter de confondre FPS natifs et images générées; le réglage manuel reste disponible.
+
 ## 1.1.2
 
 - Détecte le manifeste de pipelines VODKA déjà compilé et réutilise le cache au lieu de relancer la préparation à chaque session.

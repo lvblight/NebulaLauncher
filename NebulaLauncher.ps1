@@ -420,7 +420,7 @@ function Get-HardwareProfile {
     $preferredFrameGenerator = if ($isRadeon -and $hasFsr) { 'fsr' } elseif ($isNvidiaRtx -and $hasStreamline) { 'dlss' } elseif ($isRadeon -and $hasXeSsfG) { 'xess' } elseif ($hasFsr) { 'fsr' } else { 'dlss' }
     $radeonFrameGeneration = [bool]($isRadeonRdna2Plus -and $vodkaSupportsRadeon -and ($hasFsr -or $hasXeSsfG))
     return [pscustomobject]@{
-        GpuName=$gpuName; VramGb=$vramGb; DriverVersion=$driverVersion; CpuName=$cpuName; CpuCores=$cpuCores; LogicalProcessors=$logicalProcessors; CompileJobs=[int][Math]::Max(2,[Math]::Min(24,[Math]::Round($logicalProcessors * 0.75))); RamGb=$ramGb
+        GpuName=$gpuName; VramGb=$vramGb; DriverVersion=$driverVersion; CpuName=$cpuName; CpuCores=$cpuCores; LogicalProcessors=$logicalProcessors; DisplayWidth=$displayWidth; DisplayHeight=$displayHeight; CompileJobs=[int][Math]::Max(2,[Math]::Min(24,[Math]::Round($logicalProcessors * 0.75))); RamGb=$ramGb
         Resolution=$resolution; FrameGeneration=$frameGeneration; FrameRate='60'; UpscalerMode=$upscalerMode; TextureDetail=$textureDetail
         Workers=$workers; RayTracing='hardware'; NativeMfg=$nativeMfg; IsNvidiaRtx=$isNvidiaRtx; IsRadeon=$isRadeon; IsRadeonRdna2Plus=$isRadeonRdna2Plus; SupportsRadeonCore=$vodkaSupportsRadeon; IsRtx20=$isRtx20; IsRtx30=$isRtx30; IsRtx40=$isRtx40; IsRtx50=$isRtx50; IsTarget3070Profile=$target3070Profile; HasDlss=$hasDlss; HasStreamline=$hasStreamline; HasFsr=$hasFsr; HasXeSsfG=$hasXeSsfG; MfgUnlockerAvailable=$mfgUnlockerAvailable; SupportsFrameGeneration=[bool](($hasStreamline -and ($nativeMfg -or $isRtx40 -or $mfgUnlockerAvailable)) -or $radeonFrameGeneration -or $hasFsr); PreferredUpscaler=$preferredUpscaler; PreferredFrameGenerator=$preferredFrameGenerator; DlssPreset=$(if($isRtx20 -or $isRtx30){'K'}else{'default'})
         MaxFrameGeneration=$(if($hasStreamline -and $nativeMfg){'6x'}elseif($hasStreamline -and $mfgUnlockerAvailable){'4x'}elseif($hasStreamline -and $isRtx40){'2x'}elseif($radeonFrameGeneration -or $hasFsr){'2x'}else{'off'}); UseMfgUnlocker=$useMfgUnlocker; Summary=$summary; FeatureNote=$featureNote
@@ -618,6 +618,80 @@ function Set-DrivingPreset([switch]$Quiet) {
     if($script:Controls.ContainsKey('useMfgUnlocker')) { $script:Controls['useMfgUnlocker'].IsChecked = [bool]$hw.UseMfgUnlocker }
     if(-not $Quiet) { Message ('Profil net/stable adapté à ' + $hw.GpuName + ' : ' + [string]$hw.Resolution + ', ' + [string]$hw.PreferredUpscaler + ' ' + [string]$hw.UpscalerMode + ', Frame Generation ' + [string]$hw.FrameGeneration + '. Enregistre-le seulement si tu veux activer ce profil; Nebula crée une copie des réglages actuels lors de la sauvegarde.') 'Profil matériel Nebula' 'Information' }
 }
+
+function Get-GraphicsPresetValues([string]$Preset) {
+    $hw = $script:HardwareProfile
+    $vram = [int]$hw.VramGb
+    $screenIs1440p = ([int]$hw.DisplayWidth -ge 2560 -and [int]$hw.DisplayHeight -ge 1440)
+    $screenIs4k = ([int]$hw.DisplayWidth -ge 3840 -and [int]$hw.DisplayHeight -ge 2160)
+    if ($vram -ge 16 -and $screenIs4k) { $resolution = '3840x2160' }
+    elseif ($vram -ge 8 -and $screenIs1440p) { $resolution = '2560x1440' }
+    else { $resolution = '1920x1080' }
+    $upscaler = [string]$hw.PreferredUpscaler
+    if ($upscaler -notin @('dlss','fsr')) { $upscaler = 'default' }
+    $textureDetail = if ($vram -eq 0 -or $vram -le 8) { '1 level down' } else { 'default' }
+    $rayTracing = if ($vram -eq 0 -or $vram -le 8) { 'reduced' } else { 'default' }
+    $memorySaver = if ([int]$hw.RamGb -gt 0 -and [int]$hw.RamGb -le 32) { 'auto' } else { 'default' }
+    $dlssPreset = [string]$hw.DlssPreset
+    if ([string]::IsNullOrWhiteSpace($dlssPreset)) { $dlssPreset = 'default' }
+    $values = [ordered]@{
+        resolution=$resolution; upscaler=$upscaler; upscaler_mode='quality'; dlssPreset=$dlssPreset
+        frame_rate='60'; frame_generation='off'; reflex=$(if($hw.IsNvidiaRtx){'on'}else{'default'})
+        texture_detail=$textureDetail; memory_saver=$memorySaver; ray_tracing=$rayTracing
+        reflection_quality=$(if($vram -eq 0 -or $vram -le 8){'medium'}else{'high'})
+        draw_scale='0.9'; crowd_density='0.85'; traffic_density='0.85'; upscaler_sharpening='0.4'
+    }
+    switch ($Preset) {
+        'Économie' {
+            $values.resolution='1920x1080'; $values.upscaler_mode='performance'; $values.frame_rate='40'
+            $values.texture_detail=if($vram -eq 0 -or $vram -le 8){'2 levels down'}else{'1 level down'}
+            $values.ray_tracing='off'; $values.reflection_quality='low'; $values.draw_scale='0.8'; $values.crowd_density='0.65'; $values.traffic_density='0.65'
+        }
+        'Équilibré' {
+            if ($resolution -eq '3840x2160') { $values.upscaler_mode='balanced' }
+        }
+        'Qualité' {
+            if ($resolution -eq '3840x2160') { $values.upscaler_mode='quality' }
+            if ($vram -gt 8) { $values.texture_detail='full' }
+            $values.reflection_quality=if($vram -gt 8){'ultra'}else{'high'}
+            $values.draw_scale='1.0'; $values.crowd_density='1.0'; $values.traffic_density='1.0'
+        }
+        'Performances' {
+            if ($vram -gt 8 -and $screenIs1440p) { $values.resolution='2560x1440' } else { $values.resolution='1920x1080' }
+            $values.upscaler_mode=if($values.resolution -eq '1920x1080'){'performance'}else{'balanced'}
+            $values.ray_tracing='off'; $values.reflection_quality='low'; $values.draw_scale='0.8'; $values.crowd_density='0.65'; $values.traffic_density='0.65'
+        }
+    }
+    return $values
+}
+
+function Apply-GraphicsPreset([string]$Preset) {
+    $values = Get-GraphicsPresetValues -Preset $Preset
+    foreach ($key in $values.Keys) {
+        if ($script:Controls.ContainsKey($key) -and $script:Controls[$key] -is [System.Windows.Controls.ComboBox]) {
+            Select-Combo $script:Controls[$key] ([string]$values[$key])
+        }
+    }
+    if ($script:Controls.ContainsKey('presetStatus')) {
+        $script:Controls.presetStatus.Text = "Profil $Preset sélectionné pour $($script:HardwareProfile.GpuName). Lʼimage reste au rendu natif du jeu; la génération dʼimages est laissée désactivée pour éviter dʼajouter de la latence ou un chemin MFG non validé."
+    }
+}
+
+function Reset-GraphicsControls {
+    $defaults = [ordered]@{
+        upscaler='default'; upscaler_mode='default'; upscaler_sharpening='default'; frame_generation='off'; reflex='default'
+        ray_tracing='default'; reflection_quality='default'; texture_detail='default'; memory_saver='default'; draw_scale='1.0'; crowd_density='1.0'
+        traffic_density='1.0'; frame_rate='default'; hdr='default'; motion_blur='default'; depth_of_field='default'
+        vignette='default'; aim_vignette='default'; dark_edges='default'; heat_haze='default'
+    }
+    foreach ($key in $defaults.Keys) {
+        if ($script:Controls.ContainsKey($key) -and $script:Controls[$key] -is [System.Windows.Controls.ComboBox]) {
+            Select-Combo $script:Controls[$key] ([string]$defaults[$key])
+        }
+    }
+    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Valeurs neutres sélectionnées dans Nebula; aucun fichier ne sera écrit avant « Appliquer au prochain lancement ».' }
+}
+
 function ToggleRow([string]$Key,[string]$Title,[string]$Hint,[bool]$Value) {
     $check = New-Object System.Windows.Controls.CheckBox; $check.IsChecked=$Value; $check.Margin=[System.Windows.Thickness]::new(0,8,0,8)
     $check.Foreground=Brush '#E1E9F1'; $check.FontSize=12; $check.Margin=[System.Windows.Thickness]::new(0,10,0,10)
@@ -818,16 +892,29 @@ function Page-Graphics {
     $script:Controls['profile']=$profileCombo
     [void]$profileBar.Children.Add($profileCombo); [void]$profileBar.Children.Add((Button 'ENREGISTRER CE PROFIL' { Save-Profile }))
     [void]$script:Stack.Children.Add($profileBar)
+    $quickPresets=Panel 14; $quickBody=New-Object System.Windows.Controls.StackPanel
+    [void]$quickBody.Children.Add((Txt 'PROFILS GRAPHIQUES RAPIDES' 13 '#F0F5F9' 'SemiBold'))
+    [void]$quickBody.Children.Add((Txt 'Chaque profil sʼadapte à la VRAM détectée et change seulement les contrôles de Nebula. Enregistre explicitement pour écrire les réglages VODKA.' 10 '#A8B7C6'))
+    $quickButtons=New-Object System.Windows.Controls.WrapPanel
+    [void]$quickButtons.Children.Add((Button 'ÉCONOMIE' { Apply-GraphicsPreset 'Économie' }))
+    [void]$quickButtons.Children.Add((Button 'ÉQUILIBRÉ' { Apply-GraphicsPreset 'Équilibré' } $true))
+    [void]$quickButtons.Children.Add((Button 'QUALITÉ' { Apply-GraphicsPreset 'Qualité' }))
+    [void]$quickButtons.Children.Add((Button 'PERFORMANCES' { Apply-GraphicsPreset 'Performances' }))
+    [void]$quickBody.Children.Add($quickButtons)
+    $script:Controls['presetStatus']=Txt 'Les profils ne modifient pas tes fichiers tant que tu ne choisis pas « Appliquer au prochain lancement ».' 10 '#91A5B8'
+    [void]$quickBody.Children.Add($script:Controls['presetStatus'])
+    $quickPresets.Child=$quickBody; [void]$script:Stack.Children.Add($quickPresets)
     $presetCard=Panel 15; $presetBody=New-Object System.Windows.Controls.StackPanel
     [void]$presetBody.Children.Add((Txt 'PROFIL COMPATIBLE DU PC' 13 '#F0F5F9' 'SemiBold'))
     [void]$presetBody.Children.Add((Txt $script:HardwareProfile.Summary 11 '#B9C9D6'))
-    [void]$presetBody.Children.Add((Txt ('PC détecté : ' + $script:HardwareProfile.GpuName + ' / ' + $script:HardwareProfile.CpuName + '. Le profil vise une image plus nette, moins de charge VRAM et une préparation des shaders plus régulière. Son application reste manuelle.') 10 '#91A5B8'))
+    [void]$presetBody.Children.Add((Txt ('PC détecté : ' + $script:HardwareProfile.GpuName + ' / ' + $script:HardwareProfile.CpuName + '. Ce profil conserve DLSS/FSR quand les runtimes sont présents et réduit certains détails selon la VRAM. Son application reste manuelle.') 10 '#91A5B8'))
     [void]$presetBody.Children.Add((Button 'APPLIQUER LE PROFIL NET / STABLE' { Set-DrivingPreset } $true))
     $presetCard.Child=$presetBody; [void]$script:Stack.Children.Add($presetCard)
     $memoryCard=Panel 14; $memoryBody=New-Object System.Windows.Controls.StackPanel
-    [void]$memoryBody.Children.Add((Txt 'MÉMOIRE VIDÉO / AUTO' 12 '#60DFCE' 'Bold'))
-    [void]$memoryBody.Children.Add((Txt ([string]$script:HardwareProfile.VramGb + ' Go détectés • budget de streaming laissé en automatique') 11 '#F0F5F9' 'SemiBold'))
-    [void]$memoryBody.Children.Add((Txt 'Pas de plafond fixe forcé : une limite trop basse peut faire recharger ou disparaître les textures. Les réglages graphiques actuels restent inchangés tant que tu ne les appliques pas.' 10 '#95A6B8'))
+    [void]$memoryBody.Children.Add((Txt 'GARDE-FOU VRAM' 12 '#60DFCE' 'Bold'))
+    $vramDescription = if ($script:HardwareProfile.VramGb -gt 0) { [string]$script:HardwareProfile.VramGb + ' Go dédiés détectés • profils limités à une résolution adaptée et à un niveau de textures prudent jusquʼà 8 Go.' } else { 'VRAM non détectée • les profils choisissent une résolution conservatrice et des textures réduites.' }
+    [void]$memoryBody.Children.Add((Txt $vramDescription 11 '#F0F5F9' 'SemiBold'))
+    [void]$memoryBody.Children.Add((Txt 'VODKA ne fournit pas de plafond VRAM manuel : ce garde-fou adapte résolution, textures et ray tracing; il ne garantit pas une consommation maximale. « Mémoire système » concerne la RAM du PC, pas la VRAM. F9 affiche les mesures du jeu.' 10 '#95A6B8'))
     $memoryCard.Child=$memoryBody; [void]$script:Stack.Children.Add($memoryCard)
     $grid=New-Object System.Windows.Controls.Grid; $c1=New-Object System.Windows.Controls.ColumnDefinition; $c2=New-Object System.Windows.Controls.ColumnDefinition; $c1.Width=[System.Windows.GridLength]::new(1,[System.Windows.GridUnitType]::Star); $c2.Width=$c1.Width; [void]$grid.ColumnDefinitions.Add($c1); [void]$grid.ColumnDefinitions.Add($c2)
     $left=Panel 20; $l=New-Object System.Windows.Controls.StackPanel
@@ -864,12 +951,12 @@ function Page-Graphics {
     if (-not $script:HardwareProfile.IsNvidiaRtx) { $script:Controls['reflex'].IsEnabled = $false }
     $dlssNote = if ($script:HardwareProfile.IsRtx20 -or $script:HardwareProfile.IsRtx30) { 'RTX 20/30 : le modèle K garde un bon équilibre qualité / temps GPU; les modèles M/L sont plus lourds sur ces cartes.' } else { 'Auto suit le choix du moteur et du pilote; modifie le modèle uniquement si tu compares le rendu sur ta carte.' }
     [void]$r.Children.Add((Txt $dlssNote 10 '#75DACA'))
-    [void]$r.Children.Add((ComboRow 'texture_detail' 'Textures' ('Auto : ' + [string]$script:HardwareProfile.TextureDetail + ' sur ' + [string]$script:HardwareProfile.VramGb + ' Go pour limiter les rechargements en conduite.') @(@('Auto / Default','default'),@('Full','full'),@('1 niveau en moins','1 level down'),@('2 niveaux en moins','2 levels down'))))
+    [void]$r.Children.Add((ComboRow 'texture_detail' 'Textures' ('Auto : ' + [string]$script:HardwareProfile.TextureDetail + ' sur ' + [string]$script:HardwareProfile.VramGb + ' Go. Chaque niveau en moins réduit fortement la mémoire des textures proches.') @(@('Auto / Default','default'),@('Full','full'),@('1 niveau en moins','1 level down'),@('2 niveaux en moins','2 levels down'))))
     [void]$r.Children.Add((ComboRow 'draw_scale' 'Distance de dessin' '90% réduit légèrement les appels de rendu en déplacement; réglable en direct avec F10.' @(@('100%','1.0'),@('90%','0.9'),@('80%','0.8'),@('70%','0.7'),@('60%','0.6'))))
     [void]$r.Children.Add((ComboRow 'crowd_density' 'Densité de foule' 'Réduit modérément les PNJ et leur charge CPU en ville.' @(@('100%','1.0'),@('85%','0.85'),@('75%','0.75'),@('65%','0.65'),@('50%','0.5'))))
     [void]$r.Children.Add((ComboRow 'traffic_density' 'Densité du trafic' 'Réduit modérément les véhicules simulés pendant les trajets.' @(@('100%','1.0'),@('85%','0.85'),@('75%','0.75'),@('65%','0.65'),@('50%','0.5'))))
     [void]$r.Children.Add((ComboRow 'frame_rate' 'Limite de FPS natifs' 'Le moteur documente 30, 40 ou 60 FPS natifs. La génération peut augmenter le compteur affiché, sans accélérer les calculs du jeu ni réduire la latence de base.' @(@('Auto / moteur','default'),@('30 FPS','30'),@('40 FPS','40'),@('60 FPS','60'))))
-    $memoryRow = ComboRow 'memory_saver' 'Mémoire système' 'Auto libère plus tôt la mémoire inutilisée avec 32 Go de RAM ou moins, selon le cœur VODKA.' @(@('Auto','auto'),@('Activé','on'),@('Désactivé','off'),@('Défaut moteur','default'))
+    $memoryRow = ComboRow 'memory_saver' 'Mémoire système (RAM)' 'Libère plus tôt les copies hôtes inutilisées avec 32 Go de RAM ou moins. Ce réglage ne limite pas la VRAM.' @(@('Auto','auto'),@('Activé','on'),@('Désactivé','off'),@('Défaut moteur','default'))
     if ($script:HardwareProfile.RamGb -le 32 -and [string]$script:Ini.memory_saver -in @('','default')) { Select-Combo $script:Controls['memory_saver'] 'auto' }
     [void]$r.Children.Add($memoryRow)
     $right.Child=$r; [System.Windows.Controls.Grid]::SetColumn($right,1); [void]$grid.Children.Add($right)
@@ -880,6 +967,10 @@ function Page-Graphics {
     [void]$a.Children.Add((ComboRow 'subrenderWorkers' 'Workers de rendu' ('Profil auto : ' + [string]$script:HardwareProfile.Workers + ' workers pour ' + [string]$script:HardwareProfile.CpuName + '.') @(@('5','5'),@('6','6'),@('7','7'),@('8','8'))))
     [void]$a.Children.Add((ComboRow 'shaderPrepMode' 'Préparation shaders / pipelines' 'Équilibré prépare les compute shaders et les pipelines déjà utilisés; Complet prépare davantage avant de jouer; Rapide traduit sans précompiler les pipelines.' @(@('Équilibré — conseillé','balanced'),@('Complet — plus long','full'),@('Rapide — compilation en jeu','fast'))))
     [void]$a.Children.Add((ComboRow 'ray_tracing' 'Ray tracing' 'Valeurs natives du cœur : défaut, réduit, complet ou désactivé. Le mode complet coûte plus de FPS.' @(@('Défaut du jeu','default'),@('Réduit','reduced'),@('Complet','full'),@('Désactivé','off'))))
+    $vodkaSettingsVersion=[version]'0.0.0'
+    if ([version]::TryParse([string]$script:VodkaVersion,[ref]$vodkaSettingsVersion) -and $vodkaSettingsVersion -ge [version]'0.7.0') {
+        [void]$a.Children.Add((ComboRow 'reflection_quality' 'Qualité des reflets' 'Réglage VODKA 0.7+ (faible, moyen, élevé, ultra). Il sʼapplique au prochain lancement; garde Moyen sur une carte de 8 Go pour réduire la charge.' @(@('Défaut moteur','default'),@('Faible','low'),@('Moyen','medium'),@('Élevé','high'),@('Ultra','ultra'))))
+    }
     $mfgHint = if($script:HardwareProfile.IsTarget3070Profile) { 'Activé en MFG 2× pour le profil RTX 3070 si XeMFG est vérifié; les autres RTX 30 le gardent désactivé par défaut.' } else { 'Option tierce; RTX 30 la garde désactivée par défaut. XeMFG et ses runtimes doivent être présents.' }
     foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Peuvent réduire le temps de préparation mais créer des saccades quand un nouveau pipeline est demandé; désactivés dans le profil net/stable.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Peut réduire la latence sans V-Sync.'),@('perfOverlay','HUD au lancement','Le raccourci VODKA en jeu reste F9.'),@('autoMinimize','Réduire Nebula après lancement','Masquer lʼinterface pendant le jeu pour limiter son activité graphique.'),@('ultrawide','Ultrawide','Activer les correctifs dʼécran large VODKA.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker',$mfgHint))) {
         $toggleKey=[string]$entry[0]
@@ -906,6 +997,7 @@ function Page-Graphics {
     $keys.Child=$k; [void]$script:Stack.Children.Add($keys)
     $buttons=New-Object System.Windows.Controls.WrapPanel
     [void]$buttons.Children.Add((Button 'APPLIQUER AU PROCHAIN LANCEMENT' { if(Save-CurrentSettings) { Message 'Réglages enregistrés. La configuration précédente a été sauvegardée.' 'Réglages' 'Information' } } $true))
+    [void]$buttons.Children.Add((Button 'RESTAURER LES DÉFAUTS GRAPHIQUES' { Reset-GraphicsControls }))
     [void]$buttons.Children.Add((Button 'APPLIQUER & LANCER LE JEU' { Start-GameDirect } $true))
     [void]$script:Stack.Children.Add($buttons)
 }
@@ -916,7 +1008,7 @@ function Save-Profile {
     $profiles=@(); if(Test-Path $script:ProfilePath){try{$profiles=@(Get-Content $script:ProfilePath -Raw | ConvertFrom-Json)}catch{}}
     $profiles=@($profiles | Where-Object {$_.name -ne $name})
     $values=[ordered]@{}
-    foreach($key in @('console','resolution','upscaler','upscaler_mode','dlssPreset','shaderPrepMode','ray_tracing','perfOverlayMode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','memory_saver','draw_scale','crowd_density','traffic_density','frame_rate','hdr','subrenderWorkers','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')) {
+    foreach($key in @('console','resolution','upscaler','upscaler_mode','dlssPreset','shaderPrepMode','ray_tracing','reflection_quality','perfOverlayMode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','memory_saver','draw_scale','crowd_density','traffic_density','frame_rate','hdr','subrenderWorkers','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')) {
         if($script:Controls.ContainsKey($key)){ $values[$key]=[string]$script:Controls[$key].SelectedItem.Tag }
     }
     foreach($key in @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','autoMinimize','ultrawide','weatherFix','skipIntro','useMfgUnlocker')) { $values[$key]=[bool]$script:Controls[$key].IsChecked }
@@ -949,7 +1041,7 @@ function Save-CurrentSettings {
         $script:Config.launch.perfOverlay=[bool]($script:Controls.perfOverlay.IsChecked -and $script:Config.launch.perfOverlayMode -ne 'off')
         Save-Json $script:ConfigPath $script:Config
         $ini=@{}
-        foreach($key in @('upscaler','upscaler_mode','upscaler_sharpening','frame_generator','frame_generation','reflex','ray_tracing','texture_detail','memory_saver','draw_scale','crowd_density','traffic_density','frame_rate','hdr','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')){$ini[$key]=[string]$script:Controls[$key].SelectedItem.Tag}
+        foreach($key in @('upscaler','upscaler_mode','upscaler_sharpening','frame_generator','frame_generation','reflex','ray_tracing','reflection_quality','texture_detail','memory_saver','draw_scale','crowd_density','traffic_density','frame_rate','hdr','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')){if($script:Controls.ContainsKey($key)){$ini[$key]=[string]$script:Controls[$key].SelectedItem.Tag}}
         if($ini.frame_generator -ne 'dlss' -and $ini.frame_generation -in @('3x','4x','5x','6x')){$ini.frame_generation='2x'; Select-Combo $script:Controls.frame_generation '2x'}
         $mfgConfigPath=Join-Path $script:CoreRoot 'RTXMFG-Universal.json'
         if($script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgConfigPath) -and $ini.frame_generator -eq 'dlss' -and $ini.frame_generation -match '^[2-6]x$') {

@@ -8,6 +8,14 @@ Téléchargez `NebulaLauncher.exe` depuis la dernière publication GitHub et pla
 
 Le profil « net / stable » est proposé pour la carte détectée, mais ne s'applique qu'après une action manuelle. Nebula ne réécrit jamais un `settings.ini` déjà présent au démarrage. Quand tu enregistres des options, Nebula archive d'abord la configuration et les réglages actuels. Les choix graphiques et profils restent locaux.
 
+## Profils graphiques
+
+La page **Configuration** propose **Économie**, **Équilibré**, **Qualité** et **Performances**. Ils adaptent résolution, DLSS/FSR disponible, détails de textures, reflets, ray tracing, densités et plafond natif de 30/40/60 FPS à la VRAM détectée. Ils changent d'abord les contrôles à l'écran; le bouton **Appliquer au prochain lancement** sauvegarde réellement les valeurs après avoir créé une copie de sécurité. **Restaurer les défauts graphiques** remet les valeurs neutres dans l'interface sans écrire les fichiers.
+
+Les profils laissent Frame Generation désactivée pour une base stable. Le réglage manuel reste possible quand le runtime et le GPU le prennent en charge; les images générées ne valent pas autant d'images calculées par le jeu. VODKA 0.7+ permet aussi de régler la qualité des reflets (Low, Medium, High ou Ultra), qui s'applique au prochain lancement.
+
+Nebula n'impose pas de plafond VRAM : VODKA n'en expose pas. Les profils limitent plutôt la résolution, la qualité des textures, les reflets et le ray tracing. **Mémoire système** agit sur la RAM, pas sur la VRAM; les mesures réelles se consultent dans le HUD F9 du jeu. VODKA prend en charge les réglages qu'il expose; Nebula n'ajoute pas de faux curseurs pour l'anti-aliasing, le filtrage anisotrope ou la résolution dynamique.
+
 ## Mises à jour
 
 Nebula vérifie le manifeste HTTPS de la dernière publication à chaque démarrage, compare la version, vérifie le SHA-256 du nouvel exécutable, puis installe la mise à jour après fermeture. Les paramètres et caches locaux sont conservés. Une fois cette version initiale installée, les nouvelles publications s'appliquent automatiquement au lancement suivant.
