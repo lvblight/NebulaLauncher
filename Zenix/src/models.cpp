@@ -9,6 +9,7 @@
 #include "kerosene.h"
 
 #include <algorithm>
+#include <chrono>
 #include <unordered_map>
 
 #include "models_default.inc"
@@ -130,6 +131,8 @@ const Model* find(Kind k, uint64_t key) {
 
 void validateSome(int budget) {
     if (!game::me().valid()) return;  // not in the world yet
+    const auto started = std::chrono::steady_clock::now();
+    constexpr auto kFrameBudget = std::chrono::microseconds(750);
     for (int k = 0; k < 2 && budget > 0; ++k) {
         Kind kind = Kind(k);
         if (!g_calibrated[k]) {
@@ -139,7 +142,8 @@ void validateSome(int budget) {
             util::log("model check calibrated for %s", kind == VEHICLES ? "vehicles" : "peds");
         }
         auto& lst = g_list[k];
-        while (budget > 0 && g_next[k] < lst.size()) {
+        while (budget > 0 && g_next[k] < lst.size() &&
+               std::chrono::steady_clock::now() - started < kFrameBudget) {
             Model& m = lst[g_next[k]++];
             --budget;
             if (m.state != 0) continue;

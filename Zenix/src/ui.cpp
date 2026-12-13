@@ -690,10 +690,10 @@ bool isPadKey(int vk) { return vk >= VK_GAMEPAD_A && vk <= VK_GAMEPAD_RIGHT_THUM
 namespace {
 struct KeyName { int vk; const char* name; };
 // Keys that can be hotkeys: none the menu navigates with (arrows, Enter, Backspace, - (0.11.0), numpad 0-8), none ViceHook
-// uses (` console, Insert reload: reservedKey says so, and Insert is free once the reload has another key), no letters
+// uses (` console; Insert is reserved for the Zenix panel under VODKA), no letters
 // or digits the game is played with.
 const KeyName kKeyNames[] = {
-    {VK_INSERT, "Insert"},  // 0.11.0: free once ViceHook's plugin reload has another key (Settings > Hotkeys)
+    {VK_INSERT, "Insert"},  // VODKA: Zenix performance panel
     {VK_F1, "F1"}, {VK_F2, "F2"}, {VK_F3, "F3"}, {VK_F4, "F4"}, {VK_F5, "F5"}, {VK_F6, "F6"}, {VK_F7, "F7"},
     {VK_F8, "F8"}, {VK_F9, "F9"}, {VK_F10, "F10"}, {VK_F11, "F11"}, {VK_F12, "F12"}, {VK_HOME, "Home"},
     {VK_END, "End"}, {VK_PRIOR, "Page Up"}, {VK_NEXT, "Page Down"}, {VK_DELETE, "Delete"}, {VK_MULTIPLY, "Num *"},
@@ -857,6 +857,10 @@ int keyFromName(const std::string& name) {
     return 0;
 }
 bool reservedKey(int vk, std::string* who) {
+    if (layer() == Layer::Vodka && vk == VK_INSERT) {
+        if (who) *who = "Zenix's performance panel";
+        return true;
+    }
     if (layer() == Layer::Vodka && vk >= VK_F5 && vk <= VK_F10) {
         static const char* const actions[] = {
             "Vodka's Force On-Foot toggle", "Vodka's cursor lock", "Vodka's first-person view",

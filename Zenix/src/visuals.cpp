@@ -430,7 +430,7 @@ int g_frames = 0;
 double g_fpsSince = 0;
 float g_fps = 0;
 
-// Nebula's own F10 performance panel. Samples only while open; the overlay does no work in the background.
+// Nebula's own Insert performance panel under VODKA. Samples only while open; the overlay does no work in the background.
 bool g_performancePanel = false;
 double g_perfLastFrame = 0, g_perfNextRefresh = 0;
 double g_perfFrameTimes[120] = {};
@@ -575,7 +575,7 @@ void refreshPerformancePanel(double now) {
     g_perfLines[4] = "GPU  " + gpuName;
     g_perfLines[5] = g_perfVramBudget ? util::fmt("%s  %.1f / %.1f GB", i18n::tr("Game VRAM").c_str(),
         double(g_perfVramBytes) / 1073741824.0, double(g_perfVramBudget) / 1073741824.0) : i18n::tr("Game VRAM unavailable");
-    g_perfLines[6] = i18n::tr("F10 toggles this Zenix panel");
+    g_perfLines[6] = i18n::tr("Insert toggles this Zenix panel");
 }
 
 void drawPerformancePanel() {
@@ -1493,7 +1493,7 @@ int buildMenu() {
     ui::get(infoM)
         .toggle("Show Info Panel", &S.info, "A small panel with the lines below.", sv)
         .toggle("Show Performance Panel", &g_performancePanel,
-                "F10 toggles this independent panel: game FPS and frame time, process CPU/RAM, and per-process GPU memory when Windows DXGI exposes it.")
+                "Insert toggles this independent panel: game FPS and frame time, process CPU/RAM, and per-process GPU memory when Windows DXGI exposes it.")
         .noSave()
         .list("Position", &S.infoPlace, names(kInfoPlaceNames, 4), "Where it sits. In the radar's corner it stacks with the radar.", sv)
         .toggle("Coordinates", &S.infoCoords, "X, Y, Z.", sv)

@@ -23,9 +23,9 @@ This page has three parts: [using addons](#using-addons) (installing one, switch
    - Nerr: `Nerr-Windows-x64\runtime\mods` (not Nerr's `runtime\mods\Menyoo` folder)
    - Vodka: the `mods` folder beside `vodka.exe`
    - MiniXS: `%LOCALAPPDATA%\larp\mods`
-2. Start the game, or press **Insert** in game (ViceHook's reload key, unless you moved it in Kerosene's Settings > Hotkeys >
-   Reload Plugins): ViceHook reloads every plugin, the new one included. (ViceHook only
-   loads plugins at those two moments, so a file copied in while the game runs waits until then.)
+2. Start the game, or use ViceHook's Reload Plugins shortcut: it reloads every plugin, the new one included. Under Nebula's
+   VODKA profile, Insert opens Zenix's performance panel and ViceHook's keyboard reload is disabled (the pad combo remains).
+   ViceHook loads plugins at game start or on that shortcut, so a file copied in while the game runs waits until then.
 3. Open the menu and go to **Addons**. Each addon is listed by name: select it to open its pages. A corner message
    (*Addon loaded: ...*) also says when one starts.
 

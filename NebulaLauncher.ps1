@@ -40,8 +40,19 @@ $script:NavButtons = @{}
 function Read-VodkaConfig {
     New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
     $sourceConfig = if (Test-Path -LiteralPath $script:ConfigPath) { $script:ConfigPath } elseif (Test-Path -LiteralPath $script:LegacyConfigPath) { $script:LegacyConfigPath } else { $null }
-    if ($sourceConfig) { $script:Config = Get-Content -LiteralPath $sourceConfig -Raw | ConvertFrom-Json }
-    else { $script:Config = $null }
+    $script:ConfigIsNewInstall = -not [bool]$sourceConfig
+    if ($sourceConfig) {
+        try { $script:Config = Get-Content -LiteralPath $sourceConfig -Raw | ConvertFrom-Json }
+        catch {
+            $script:Config = $null
+            $script:ConfigLoadWarning = $_.Exception.Message
+            if ($sourceConfig -eq $script:ConfigPath) {
+                $corruptDir = Join-Path $script:AppDataPath 'config-backups'
+                New-Item -ItemType Directory -Path $corruptDir -Force | Out-Null
+                Copy-Item -LiteralPath $sourceConfig -Destination (Join-Path $corruptDir ('runtime-config-corrupt-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json'))
+            }
+        }
+    } else { $script:Config = $null }
 
     if ($null -eq $script:Config) {
         $gameDir = Select-GameDirectory
@@ -700,8 +711,19 @@ function Get-GraphicsPresetValues([string]$Preset) {
             $values.texture_detail='full'; $values.ray_tracing='full'; $values.reflection_quality='ultra'
             $values.upscaler_mode='quality'; $values.frame_rate='60'; $values.reflex=if($hw.IsNvidiaRtx){'on'}else{'default'}
             $values.draw_scale='1.0'; $values.crowd_density='1.0'; $values.traffic_density='1.0'; $values.upscaler_sharpening='0.4'
-            $values.frame_generator=[string]$hw.PreferredFrameGenerator; $values.frame_generation=[string]$hw.FrameGeneration
+            # Frame generation remains opt-in: it can add latency and visual artifacts, and is not native FPS.
+            $values.frame_generation='off'
             $values.motion_blur='off'; $values.depth_of_field='off'; $values.aim_vignette='off'
+            # A 4K output plus full textures and RT can overrun common 8 GB cards in dense scenes.
+            # Keep the high-quality profile sharp while reserving headroom; unknown VRAM is treated conservatively.
+            if ($vram -eq 0 -or $vram -le 6) {
+                $values.resolution='1920x1080'; $values.texture_detail='2 levels down'; $values.ray_tracing='off'
+                $values.reflection_quality='low'; $values.upscaler_mode='balanced'; $values.draw_scale='0.9'
+                $values.crowd_density='0.85'; $values.traffic_density='0.85'
+            } elseif ($vram -le 8) {
+                $values.resolution=if($screenIs1440p){'2560x1440'}else{'1920x1080'}
+                $values.texture_detail='1 level down'; $values.ray_tracing='reduced'; $values.reflection_quality='high'
+            }
         }
         'Performances' {
             if ($vram -gt 8 -and $screenIs1440p) { $values.resolution='2560x1440' } else { $values.resolution='1920x1080' }
@@ -710,6 +732,30 @@ function Get-GraphicsPresetValues([string]$Preset) {
         }
     }
     return $values
+}
+
+# Only seed graphics values when Nebula creates a brand-new config and no game settings file exists.
+# Existing VODKA/game configurations remain user-owned and are never rewritten during startup.
+function Initialize-NewInstallGraphics {
+    if (-not $script:ConfigIsNewInstall) { return }
+    if (Test-Path -LiteralPath $script:SettingsPath) { return }
+    $values = Get-GraphicsPresetValues -Preset 'Qualité'
+    $script:Config.launch.resolution = [string]$values.resolution
+    $script:Config.launch.subrenderWorkers = [int]$script:HardwareProfile.Workers
+    $script:Config.launch.dlssPreset = [string]$script:HardwareProfile.DlssPreset
+    $script:Config.launch.shaderPrepMode = 'balanced'
+    $script:Config.launch.lazyPipelines = $false
+    $picture = @{}
+    foreach ($key in @('upscaler','upscaler_mode','upscaler_sharpening','frame_generation','reflex','texture_detail',
+                        'memory_saver','ray_tracing','reflection_quality','draw_scale','crowd_density','traffic_density')) {
+        if ($values.Contains($key)) { $picture[$key] = [string]$values[$key] }
+    }
+    $picture.motion_blur = 'off'
+    $picture.depth_of_field = 'off'
+    $picture.aim_vignette = 'off'
+    Write-PictureIni $picture
+    $script:Ini = Read-Ini $script:SettingsPath
+    Save-Json $script:ConfigPath $script:Config
 }
 
 function Apply-GraphicsPreset([string]$Preset) {
@@ -721,7 +767,16 @@ function Apply-GraphicsPreset([string]$Preset) {
     }
     if ($script:Controls.ContainsKey('presetStatus')) {
         if ($Preset -eq 'Qualité maximale') {
-            $script:Controls.presetStatus.Text = "Qualité maximale sélectionnée pour $($script:HardwareProfile.GpuName). Ray tracing, textures et reflets au maximum : VRAM et FPS peuvent fortement varier; Frame Generation dépend des runtimes détectés et ne donne pas 120 FPS natifs."
+            $vram = [int]$script:HardwareProfile.VramGb
+            if ($vram -eq 0 -or $vram -le 6) {
+                $vramText = if($vram -eq 0){'VRAM inconnue'}else{"$vram Go"}
+                $script:Controls.presetStatus.Text = "Garde-fou actif : $vramText. Qualité nette en 1080p, textures réduites, ray tracing coupé et Frame Generation désactivée."
+            } elseif ($vram -le 8) {
+                $limit = if($script:HardwareProfile.DisplayWidth -ge 2560 -and $script:HardwareProfile.DisplayHeight -ge 1440){'1440p'}else{'1080p'}
+                $script:Controls.presetStatus.Text = "Garde-fou actif pour $vram Go : sortie limitée à $limit, textures -1 niveau, ray tracing réduit et Frame Generation désactivée pour éviter les pointes VRAM et les artefacts."
+            } else {
+                $script:Controls.presetStatus.Text = "Profil haute qualité adapté à $($script:HardwareProfile.GpuName) ($vram Go). Frame Generation reste désactivée; active-la seulement si tu acceptes sa latence et ses artefacts possibles."
+            }
         } else {
             $script:Controls.presetStatus.Text = "Profil $Preset sélectionné pour $($script:HardwareProfile.GpuName). La génération dʼimages reste désactivée afin dʼéviter latence et flou généré."
         }
@@ -884,9 +939,9 @@ function Page-Graphics {
     $presetCard.Child=$presetBody; [void]$script:Stack.Children.Add($presetCard)
     $memoryCard=Panel 14; $memoryBody=New-Object System.Windows.Controls.StackPanel
     [void]$memoryBody.Children.Add((Txt 'GARDE-FOU VRAM' 12 '#60DFCE' 'Bold'))
-    $vramDescription = if ($script:HardwareProfile.VramGb -gt 0) { [string]$script:HardwareProfile.VramGb + ' Go dédiés détectés • profils limités à une résolution adaptée et à un niveau de textures prudent jusquʼà 8 Go.' } else { 'VRAM non détectée • les profils choisissent une résolution conservatrice et des textures réduites.' }
+    $vramDescription = if ($script:HardwareProfile.VramGb -gt 0) { [string]$script:HardwareProfile.VramGb + ' Go dédiés détectés • Qualité maximale se limite à 1440p, textures -1 et RT réduit jusquʼà 8 Go; à 6 Go ou moins, 1080p et RT coupé.' } else { 'VRAM non détectée • garde-fou conservateur : 1080p, textures réduites, RT coupé et Frame Generation désactivée.' }
     [void]$memoryBody.Children.Add((Txt $vramDescription 11 '#F0F5F9' 'SemiBold'))
-    [void]$memoryBody.Children.Add((Txt 'VODKA ne fournit pas de plafond VRAM manuel : ce garde-fou adapte résolution, textures et ray tracing; il ne garantit pas une consommation maximale. « Mémoire système » concerne la RAM du PC, pas la VRAM. F9 affiche les mesures du jeu.' 10 '#95A6B8'))
+    [void]$memoryBody.Children.Add((Txt 'Ce garde-fou agit sur les profils Nebula; VODKA ne fournit pas de plafond VRAM dur. Il ne bride pas tes réglages manuels et ne garantit pas une limite exacte. « Mémoire système » concerne la RAM, pas la VRAM. Le panneau Zenix sur Insert affiche la mesure du jeu quand Windows la fournit.' 10 '#95A6B8'))
     $memoryCard.Child=$memoryBody; [void]$script:Stack.Children.Add($memoryCard)
     $grid=New-Object System.Windows.Controls.Grid; $c1=New-Object System.Windows.Controls.ColumnDefinition; $c2=New-Object System.Windows.Controls.ColumnDefinition; $c1.Width=[System.Windows.GridLength]::new(1,[System.Windows.GridUnitType]::Star); $c2.Width=$c1.Width; [void]$grid.ColumnDefinitions.Add($c1); [void]$grid.ColumnDefinitions.Add($c2)
     $left=Panel 20; $l=New-Object System.Windows.Controls.StackPanel
@@ -998,6 +1053,25 @@ function Save-Profile {
 
 function Save-CurrentSettings {
     if((Get-GameProcess).Count -gt 0){Message 'Le jeu tourne encore. Termine ta session avant dʼappliquer des paramètres.' 'Session en cours' 'Warning'; return $false}
+    $vram = [int]$script:HardwareProfile.VramGb
+    $selectedResolution = [string]$script:Controls.resolution.SelectedItem.Tag
+    $selectedTextures = [string]$script:Controls.texture_detail.SelectedItem.Tag
+    $selectedRt = [string]$script:Controls.ray_tracing.SelectedItem.Tag
+    $selectedReflections = 'default'
+    if ($script:Controls.ContainsKey('reflection_quality') -and $null -ne $script:Controls.reflection_quality.SelectedItem) {
+        $selectedReflections = [string]$script:Controls.reflection_quality.SelectedItem.Tag
+    }
+    $overBudgetRisk = ($vram -eq 0 -or $vram -le 8) -and (
+        $selectedResolution -eq '3840x2160' -or
+        ($selectedTextures -eq 'full' -and $selectedRt -eq 'full') -or
+        ($selectedTextures -eq 'full' -and $selectedReflections -eq 'ultra') -or
+        ($selectedRt -eq 'full' -and $selectedReflections -eq 'ultra'))
+    if ($overBudgetRisk) {
+        $capacity = if($vram -eq 0){'VRAM inconnue'}else{"$vram Go de VRAM"}
+        $warning = "Cette combinaison dépasse le profil de sécurité pour $capacity. En ville, elle peut provoquer des pointes mémoire, des saccades ou des textures tardives. Continuer quand même ?"
+        $answer = [System.Windows.MessageBox]::Show($script:Window,$warning,'Garde-fou VRAM',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Warning)
+        if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return $false }
+    }
     try {
         New-Item -ItemType Directory -Path $script:ConfigBackupPath -Force | Out-Null
         $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -1331,7 +1405,7 @@ function Update-ZenixStatus {
     if((Test-Path -LiteralPath $asi -PathType Leaf) -and (Test-Path -LiteralPath $hook -PathType Leaf) -and (Test-Path -LiteralPath $data -PathType Container)) {
         try {
             if((Get-FileSha256 $asi) -ieq $asiExpected -and (Get-FileSha256 $hook) -ieq $hookExpected) {
-                $script:ZenixStatusText.Text='Installé • Zenix 1.3.1 • Zenix.asi et ViceHook vérifiés.'
+                $script:ZenixStatusText.Text='Installé • Zenix 1.3.2 • Zenix.asi et ViceHook vérifiés.'
                 return
             }
             $script:ZenixStatusText.Text='Une version différente de Zenix ou ViceHook est présente; Nebula en fera une sauvegarde.'
@@ -1451,7 +1525,7 @@ function Install-ZenixStandalone {
             Message 'La vérification après copie a échoué. Les sauvegardes sont conservées.' 'Installation Zenix' 'Error'; return
         }
         Update-ZenixStatus
-        Message 'Zenix autonome est installé dans le dossier mods de VODKA. En jeu : F4 au clavier ou R1 + flèche gauche sur la manette; F10 ouvre le panneau de performances. Les raccourcis se règlent dans Settings / Hotkeys. Aucun fichier de réglages du jeu, de VODKA ou de Menyoo n''a été modifié.' 'Zenix installé' 'Information'
+        Message 'Zenix autonome est installé dans le dossier mods de VODKA. En jeu : F4 au clavier ou R1 + flèche gauche sur la manette; Insert ouvre le panneau de performances Zenix et F10 reste le panneau de réglages VODKA. Au premier lancement Zenix, ViceHook.ini sera sauvegardé et son rechargement clavier Insert désactivé; le combo manette reste actif. Aucun réglage graphique ni fichier Menyoo n''a été modifié.' 'Zenix installé' 'Information'
     } finally {
         if(Test-Path -LiteralPath $staging){Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue}
     }
@@ -1565,6 +1639,7 @@ try {
     Read-VodkaConfig
     $script:VodkaVersion = Get-VodkaVersion
     $script:HardwareProfile = Get-HardwareProfile
+    Initialize-NewInstallGraphics
     Ensure-XeMfgRuntime -GpuName ([string]$script:HardwareProfile.GpuName)
     New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
     $parsedVodkaVersion = [version]'0.0.0'

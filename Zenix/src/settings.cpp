@@ -82,13 +82,13 @@ static void bindPad(ui::Hotkey h, int combo) {
     ui::refresh();
 }
 
-// Reload Plugins (0.11.0): its key is ViceHook's own (Insert unless changed; ViceHook.ini), changed through ViceHook 0.3.3's
-// setHookKey. Asked for on Discord: OptiScaler's overlay is on Insert too, so opening it reloaded every plugin.
+// Reload Plugins (0.11.0): its key is ViceHook's own (ViceHook.ini), changed through ViceHook 0.3.3's setHookKey.
+// Under VODKA Insert belongs to Zenix's performance panel, so the keyboard reload defaults to none; the pad combo remains.
 static void rebindReload(int vk) {
     const ui::Hotkey h = ui::Hotkey::ReloadPlugins;
     const int now = ui::vhKey(1);
     if (!ui::vhKeysChangeable()) {
-        util::notify("This ViceHook.dll keeps Insert for Reload Plugins: install Kerosene 0.11.0's ViceHook.dll (update.bat)");
+        util::notify("%s", i18n::tr("This ViceHook.dll cannot change its keyboard reload key: install a current ViceHook.dll.").c_str());
         return ui::refresh();
     }
     if (vk == ui::kCaptureClear) vk = 0;  // Esc: no key
@@ -199,19 +199,26 @@ std::string hotkeyValue(ui::Hotkey h) {
 }
 
 // Right on a hotkey's row: its key back to automatic (none for the hotkeys without one), and no pad combo (the menu's
-// back to RB + d-pad left).
+// back to RB + d-pad left). Reload Plugins has no keyboard key under VODKA because Insert opens Zenix's panel.
 void clearHotkey(ui::Hotkey h) {
-    if (h == ui::Hotkey::ReloadPlugins && ui::vhKeysChangeable() && ui::vhKey(1) != VK_INSERT) {
-        // ViceHook's key back to Insert, unless a hotkey or a key binding has Insert now.
-        std::string who;
-        bool taken = keybinds::keyUsed(VK_INSERT, -1, &who);
-        for (int j = 0; j < int(ui::Hotkey::Count) && !taken; ++j)
-            if (j != int(h) && ui::hotkey(ui::Hotkey(j)) == VK_INSERT)
-                taken = true, who = util::fmt("Insert is the %s hotkey", i18n::tr(ui::hotkeyLabel(ui::Hotkey(j))).c_str());
-        if (taken)
-            util::notify("%s: Reload Plugins keeps its key", who.c_str());
-        else
-            ui::vhSetKey(1, VK_INSERT);
+    if (h == ui::Hotkey::ReloadPlugins) {
+        if (ui::layer() == ui::Layer::Vodka) {
+            if (ui::vhKey(1) != 0 && (!ui::vhKeysChangeable() || !ui::vhSetKey(1, 0))) {
+                util::notify("%s", i18n::tr("ViceHook could not clear its keyboard reload key; the controller combo was left unchanged.").c_str());
+                return;
+            }
+        } else if (ui::vhKeysChangeable() && ui::vhKey(1) != VK_INSERT) {
+            // On other runtimes, keep the existing behavior: restore Insert unless another hotkey owns it.
+            std::string who;
+            bool taken = keybinds::keyUsed(VK_INSERT, -1, &who);
+            for (int j = 0; j < int(ui::Hotkey::Count) && !taken; ++j)
+                if (j != int(h) && ui::hotkey(ui::Hotkey(j)) == VK_INSERT)
+                    taken = true, who = util::fmt("Insert is the %s hotkey", i18n::tr(ui::hotkeyLabel(ui::Hotkey(j))).c_str());
+            if (taken)
+                util::notify("%s: Reload Plugins keeps its key", who.c_str());
+            else
+                ui::vhSetKey(1, VK_INSERT);
+        }
     }
     ui::settings.keys[int(h)] = 0;
     ui::settings.pads[int(h)] = 0;
@@ -524,13 +531,12 @@ int buildMenu() {
             const ui::Hotkey h = ui::Hotkey(i);
             if (h == ui::Hotkey::ReloadPlugins) {  // ViceHook's own key (0.11.0)
                 m.action(ui::hotkeyLabel(h),
-                         "ViceHook's key that unloads every plugin and loads them again (Insert until you change it; kept "
-                         "in ViceHook.ini beside ViceHook.dll). Press this, then the new key; Esc: no key at all (for "
-                         "OptiScaler, whose overlay is on Insert too). On a pad: hold one button and press another. Right: "
-                         "back to Insert, no pad combo. Needs Kerosene 0.11.0's ViceHook.dll.",
+                         "ViceHook's keyboard key that unloads every plugin and loads them again (kept in ViceHook.ini). "
+                         "Under VODKA, Insert opens Zenix's performance panel, so the keyboard reload is normally none. "
+                         "On a pad: hold one button and press another. Right: reset the reload shortcut. Under VODKA this clears its keyboard key; Insert stays free for Zenix. Needs a current ViceHook.dll.",
                          [h] { rebindHotkey(h); })
                     .val([h] { return hotkeyValue(h); })
-                    .right([h] { clearHotkey(h); }, "Back to Insert")
+                    .right([h] { clearHotkey(h); }, "Reset reload shortcut")
                     .markNew("0.11.0");
                 continue;
             }

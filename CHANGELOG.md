@@ -1,5 +1,14 @@
 # Notes de version
 
+## 1.3.5
+
+- Déplace le panneau de performances Zenix sur Insert sous VODKA et laisse F10 au panneau de réglages du runtime.
+- Sauvegarde `ViceHook.ini` avant de libérer Insert; le rechargement clavier ViceHook passe à « aucun », tandis que son combo manette reste disponible.
+- Borne à 0,75 ms par image la validation des catalogues de véhicules et PNJ pour lisser les pointes lors du chargement; les entrées arrivent progressivement.
+- Applique aux nouvelles installations seulement un profil Qualité détecté selon le GPU, la VRAM et la RAM; les configurations existantes ne sont pas réécrites au démarrage.
+- Renforce le garde-fou des profils haute qualité : réserve les réglages lourds sur les cartes de 8 Go ou moins, désactive Frame Generation par défaut et avertit avant d'enregistrer un ensemble à risque VRAM.
+- Sauvegarde une copie d'une configuration Nebula JSON illisible avant de recréer ses chemins, sans modifier l'ancien `settings.ini` du jeu.
+
 ## 1.3.4
 
 - Ajoute à Zenix un panneau de performances en jeu propre au projet, activé par F10, avec FPS, temps par image, 1 % faible, CPU/RAM du processus et VRAM attribuée au processus quand DXGI peut la mesurer.

@@ -12,7 +12,7 @@ ZENIX 1.3.0 — installation manuelle sous VODKA
 VODKA charge ses mods depuis le dossier mods à côté de vodka.exe. ViceHook doit rester dans le même dossier que Zenix.asi.
 N'installe pas deux menus basés sur Kerosene simultanément : garde une seule copie dans mods.
 
-Le menu est hors ligne / mode histoire uniquement et vise le build Xbox Series 1.0.2.1. Insert reste la touche de rechargement de ViceHook par défaut; réaffecte d'abord ce raccourci dans Zenix > Settings > Hotkeys si tu veux l'utiliser pour le menu.
+Le menu est hors ligne / mode histoire uniquement et vise le build Xbox Series 1.0.2.1. Sous VODKA, Insert ouvre le panneau de performances Zenix; au premier démarrage, ViceHook.ini est sauvegardé et seul le rechargement clavier ViceHook sur Insert est désactivé. Le combo de rechargement sur manette reste disponible. F10 reste au panneau de réglages VODKA.
 
 Nebula installe automatiquement Zenix.asi, ViceHook.dll et ses données dans le dossier mods du moteur VODKA sélectionné. Il vérifie les empreintes des fichiers et ne modifie aucun fichier de configuration du jeu, de VODKA ou de Menyoo.
 

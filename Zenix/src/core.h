@@ -338,8 +338,8 @@ extern Settings settings;
 // #72), no automatic key either (#72's F3 under larp is larp's clean recording key since 0.10.2). RestoreCharacter:
 // 0.11.0 (issue #41), Model Changer > Restore Original Character, no automatic key.
 // ReloadPlugins (0.11.0): ViceHook's plugin reload. Its key is ViceHook's own (Insert unless changed; kept in ViceHook.ini
-// beside ViceHook.dll, which a ViceHook from 0.11.0 on lets Kerosene change: OptiScaler's overlay is on Insert too), its
-// pad combo Kerosene's (settings.ini reload_plugins_pad).
+// beside ViceHook.dll, which a ViceHook from 0.11.0 on lets Kerosene change). Under VODKA, Zenix reserves Insert for the
+// performance panel and clears this keyboard reload key; its pad combo stays in settings.ini reload_plugins_pad.
 enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Waypoint, UndoTeleport, AutoDrive, VehicleJump,
                               RestoreCharacter, ReloadPlugins, Count };
 int hotkey(Hotkey h);                       // the key in effect
@@ -439,7 +439,7 @@ int buildMenu();
 void tick(double now);
 void draw();
 void reset();      // Turn Everything Off / Unload: every visual off, Hide From Capture off
-void togglePerformancePanel();  // F10 in Nebula: independent game-performance panel
+void togglePerformancePanel();  // Insert under VODKA: independent game-performance panel; F10 remains the runtime's
 bool performancePanel();
 void dumpMinimap();  // lab mmdump: what Game Minimap Blips sees (every police ped, and the counts) to ViceHook.log
 }  // namespace visuals

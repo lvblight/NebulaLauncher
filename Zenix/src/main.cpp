@@ -19,6 +19,32 @@ const char kerosene_version_marker[] = "KEROSENE-VERSION:" KEROSENE_VERSION_STRI
 #endif
 
 namespace {
+bool g_performancePanelKeyReady = true;
+
+// VODKA assigns Insert to ViceHook's Reload Plugins command. Free just that keyboard key
+// (after a sidecar backup) so the requested Zenix panel can use it; the controller combo remains.
+void reserveVodkaPerformancePanelKey() {
+    if (ui::layer() != ui::Layer::Vodka || ui::vhKey(1) != VK_INSERT) return;
+    if (!ui::vhKeysChangeable()) {
+        g_performancePanelKeyReady = false;
+        util::notify("%s", i18n::tr("Zenix cannot use Insert because ViceHook keeps it for plugin reload; update ViceHook to enable the panel.").c_str());
+        return;
+    }
+    const std::wstring ini = util::moduleDir() + L"ViceHook.ini";
+    const std::wstring backup = ini + L".before-zenix-insert";
+    if (util::fileExists(ini) && !util::fileExists(backup) && !CopyFileW(ini.c_str(), backup.c_str(), TRUE)) {
+        g_performancePanelKeyReady = false;
+        util::notify("%s", i18n::tr("Zenix could not back up ViceHook.ini; Insert was left unchanged.").c_str());
+        return;
+    }
+    if (!ui::vhSetKey(1, 0)) {
+        g_performancePanelKeyReady = false;
+        util::notify("%s", i18n::tr("Zenix could not move ViceHook's keyboard reload key; Insert was left unchanged.").c_str());
+        return;
+    }
+    util::notify("%s", i18n::tr("Insert now opens the Zenix performance panel. ViceHook keyboard reload is disabled; its pad combo still works.").c_str());
+}
+
 // ---- Per-frame timings (0.11.1, settings.ini perf_log=1) -------------------------------------------------------------
 // What each of Kerosene's per-frame steps costs on the game's script thread, logged every 10 s (ViceHook.log, "perf:"):
 // the whole frame's average and worst, and the five steps that took the most. Off: nothing is timed (one flag read a step).
@@ -148,6 +174,7 @@ void uiMain() {
     instance::waitForTurn();  // another copy of Kerosene may already run this game: then nothing below runs
     srand(GetTickCount());
     settingsm::load();
+    reserveVodkaPerformancePanelKey();
     {
         util::Ini ini;
         ini.load(util::dataDir() + L"settings.ini");
@@ -201,10 +228,11 @@ void uiMain() {
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
             PERF("ui::tick", ui::tick(now, dt));  // input first: features below read this frame's keys
-            if (ui::keyPressed(VK_F10) && !ui::textInputActive() && !ui::capturingKey()) {
-                const bool swallowed = pads::blockKey(VK_F10);
+            if (ui::layer() == ui::Layer::Vodka && g_performancePanelKeyReady && ui::keyPressed(VK_INSERT) &&
+                !ui::textInputActive() && !ui::capturingKey()) {
+                const bool swallowed = pads::blockKey(VK_INSERT);
                 visuals::togglePerformancePanel();
-                if (!swallowed) util::notify("%s", i18n::tr("Zenix could not capture F10 from this runtime; its own F10 panel may also open").c_str());
+                if (!swallowed) util::notify("%s", i18n::tr("Zenix could not capture Insert from this runtime; another Insert listener may also react").c_str());
             }
             if (ui::hotkeyPressed(ui::Hotkey::CleanMode)) {
                 ui::settings.cleanMode = !ui::settings.cleanMode;
