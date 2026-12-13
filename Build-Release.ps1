@@ -50,7 +50,7 @@ Set-Content -LiteralPath $hostPath -Value $hostText -Encoding UTF8
 $exe = Join-Path $dist 'NebulaLauncher.exe'
 $ps1 = Join-Path $root 'NebulaLauncher.ps1'
 $scriptResource = Join-Path $dist 'NebulaLauncherScript.build.ps1'
-$scriptText = [System.IO.File]::ReadAllText($ps1).Replace('__ZENIX_PACKAGE_SHA256__', $packageHash).Replace('__ZENIX_ASI_SHA256__', $asiHash).Replace('__VICEHOOK_SHA256__', $viceHookHash)
+$scriptText = [System.IO.File]::ReadAllText($ps1).Replace('__VERSION__', $Version).Replace('__ZENIX_PACKAGE_SHA256__', $packageHash).Replace('__ZENIX_ASI_SHA256__', $asiHash).Replace('__VICEHOOK_SHA256__', $viceHookHash)
 [System.IO.File]::WriteAllText($scriptResource, $scriptText, [System.Text.UTF8Encoding]::new($true))
 $resourceArgs = @(
     "/resource:$scriptResource,NebulaLauncherScript",

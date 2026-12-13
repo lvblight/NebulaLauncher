@@ -310,7 +310,7 @@ uint32_t accent2();
 
 struct Settings {
     float x = 0.030f, y = 0.070f, width = 0.250f;
-    int accent = 5;             // Christmas (Limited), the holiday default
+    int accent = 6;             // Zenix Pulse; an existing saved accent always takes precedence
     bool showLogo = true;
     bool snow = false;          // Christmas (and themes with snow=1): falling snow in the banner (0.11.1: off by default)
     float textNudge = 0.0f;

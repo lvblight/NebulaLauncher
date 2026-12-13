@@ -1,5 +1,16 @@
 # Notes de version
 
+## 1.3.2
+
+- Modernise l'interface Nebula avec une palette graphite, cyan et indigo, des panneaux plus sobres et une fenêtre WPF opaque pour un rendu plus fluide.
+- Allège la page d'accueil : illustration statique, sans animations en boucle ni animations recréées à chaque mouvement de souris; retire les ombres coûteuses des cartes.
+- Affiche la version compilée dans l'en-tête au lieu d'un numéro ancien codé en dur.
+- Modernise Zenix avec l'accent Zenix Pulse et conserve exactement l'accent déjà enregistré dans settings.ini.
+- N'affiche les particules et éclairages festifs Zenix que lorsque leur option est active, pour réduire le travail de dessin du menu.
+- Ajoute un raccourci direct vers la recherche de PNJ, une transformation rapide en Mandy (modèle cs_mandy) et une page de véhicules insolites fondée sur des modèles réellement présents dans les données du jeu.
+- Ajoute un téléporteur automatique temporaire, désactivé au démarrage, qui réagit une seule fois à chaque nouveau marqueur.
+- Ne fournit pas de nouveaux skins ou véhicules personnalisés : ils nécessitent leurs fichiers de modèles et textures compatibles.
+
 ## 1.3.1
 
 - Rend la compilation de Nebula compatible avec les runners Windows récents en détectant Roslyn dans Visual Studio ou le SDK .NET quand le compilateur .NET Framework classique est absent.

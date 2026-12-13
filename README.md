@@ -53,13 +53,15 @@ L'onglet **Mods** propose **Installer / mettre à jour Zenix**. Nebula vérifie 
 Zenix est sa propre interface de menu en jeu, indépendante de Menyoo. Pour l'ouvrir sous VODKA : **F4** au clavier ou **R1 + flèche gauche** sur une manette PlayStation. Les raccourcis se changent dans **Zenix > Settings > Hotkeys**. La touche Insert reste réservée au rechargement de ViceHook par défaut.
 
 Zenix est un menu de mode histoire hors ligne basé sur Kerosene (MIT), avec ViceHook (MIT). Les crédits et licences tierces sont inclus dans le code source et `ZenixPackage.zip`. Il ne permet pas de tricher en ligne. Les options de graphismes/DLSS de Nebula restent liées aux fonctions que VODKA expose réellement; Zenix n'invente pas de réglages du moteur.
+
+La version actuelle ajoute une palette **Zenix Pulse**, une recherche de PNJ rapide, un accès direct au modèle d'histoire Mandy, des véhicules insolites tirés du catalogue du jeu et un téléporteur automatique vers les marqueurs de carte (option temporaire, désactivée au démarrage). Les skins Batman, Bob l'éponge ou d'autres personnages personnalisés ne sont pas inclus : ils nécessitent des fichiers de modèle et de texture compatibles.
 ## Compilation locale
 
 Sur Windows avec les assemblages de référence .NET Framework 4.8 (présents dans Visual Studio/Build Tools):
 
 ```powershell
     cmd /c "cd /d Zenix && build.bat < nul"
-    .\Build-Release.ps1 -Version 1.3.1 -Repository lvblight/NebulaLauncher -ViceHookPath Zenix\build\ViceHook.dll
+    .\Build-Release.ps1 -Version 1.3.2 -Repository lvblight/NebulaLauncher -ViceHookPath Zenix\build\ViceHook.dll
 ```
 
 La compilation crée `dist\NebulaLauncher.exe`, `dist\ZenixPackage.zip` et `dist\NebulaUpdate.json`. `ViceHook.dll` doit provenir du paquet VODKA compatible publié et être vérifié par SHA-256; le workflow GitHub épingle sa source et contrôle l'empreinte.

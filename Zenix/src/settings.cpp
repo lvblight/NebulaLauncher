@@ -258,8 +258,7 @@ void load() {
     ui::reloadThemes();
     s.accent = std::max(0, std::min(ui::themeCount() - 1, ini.geti("accent", s.accent)));
     if (int t = ui::themeByFile(ini.get("theme_file")); t >= 0) s.accent = t;  // custom themes are kept by file name
-    // The 2026 holiday edition starts in the Christmas theme once; a theme picked after that is kept.
-    if (!ini.geti("holiday_2026", 0)) s.accent = ui::kChristmasAccent;
+    // Keep an existing accent unchanged. Fresh installs use the default from ui::Settings.
     s.showLogo = ini.geti("show_logo", s.showLogo) != 0;
     // 0.11.1: off by default, for everyone once: it repainted the whole overlay 20 times a second while the menu was open.
     // Kept as snow2, so a settings.ini that saved snow=1 under the old default doesn't turn it back on; switching it on
@@ -382,8 +381,9 @@ int buildMenu() {
         .real("Position X", &s.x, 0.0f, 0.75f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
         .real("Position Y", &s.y, 0.0f, 0.40f, 0.005f, "%.3f", "Vertical position (0 = top edge).", persist)
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
-        .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. "
-              "Christmas (Limited) adds a holiday banner (falling snow, string lights, holly and icicles) and a "
+        .list("Accent Color", &s.accent, accents, "Accent for the selection bar, sliders and gradients. "
+              "Zenix Pulse is the clean cyan and violet theme. Christmas (Limited) adds a holiday banner "
+              "(falling snow, string lights, holly and icicles) and a "
               "candy-cane title bar. Custom themes: drop a .ini file in Zenix\\themes and it's "
               "listed here (see themes\\README.txt). A theme file you're editing is re-read as soon as you save it.", persist)
         .action("Reload Themes", "Re-scan Zenix\\themes for theme files (also done every time the menu opens).", [] {
@@ -391,9 +391,9 @@ int buildMenu() {
             util::notify("%d custom theme%s found", n, i18n::plural(n));
         })
         .toggle("Show Logo Banner", &s.showLogo, "The Zenix banner (Zenix\\banner.png) in the header, or the drawn wordmark.", persist)
-        .toggle("Snow", &s.snow, "The banner's snow, twinkling lights and stars on the Christmas "
-                                 "theme (falling snow on custom themes with snow=1). Off: nothing moves (the lights "
-                                 "stay lit), so the menu is completely still while you aren't moving through it.", persist)
+        .toggle("Snow", &s.snow, "Snow and animated holiday banner art on the Christmas theme "
+                                 "(falling snow on custom themes with snow=1). Off: the holiday particles and lights "
+                                 "are skipped, keeping the overlay still and lighter to draw.", persist)
         .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
         .toggle("Pricedown Headings", &s.pricedown, "Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
         .real("Text Vertical Nudge", &s.textNudge, -0.30f, 0.30f, 0.02f, "%+.2f", "Raise or lower text inside its rows if it sits off-centre on your setup.", persist)

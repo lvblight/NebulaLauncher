@@ -694,6 +694,18 @@ int buildMenu() {
                 "nothing of it left on you. After a restart or a reloaded save too.", [] { restoreOriginal(); })  // also takes a worn look off (wearlook::takeOff, 0.11.0)
         .link("Choose a Model", changer, "Become any ped the game accepts: story characters, police, gangs, animals and more, by "
               "category or by name.")
+        .link("Search Peds", g_searchMenu, "Find any built-in ped model by name, then become the selected character.", [] {
+            g_spawnHere = false;
+        })
+        .action("Become Mandy", "Quickly switch to the built-in cs_mandy story model. Restore Original Character brings you back.", [] {
+            const uint64_t key = util::modelKey("cs_mandy");
+            jobs::post("Changing model to Mandy", [key] {
+                const int oldMode = *wearlook::mode();
+                *wearlook::mode() = 1;  // this shortcut always becomes Mandy, without changing the saved mode choice
+                becomeModel(key, "Mandy", 0);
+                *wearlook::mode() = oldMode;
+            });
+        })
         .link("Story Characters", g_charMenu, "Jason, Lucia and the other persistent story characters: spawn them or become them.")
         .action("Play as Nearest NPC", "Take over the person you face within 10 m (else the nearest), on foot: they "
                 "come to where you stand and you play as them, in their own clothes. Not story characters, a story "

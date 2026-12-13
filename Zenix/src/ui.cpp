@@ -44,6 +44,7 @@ const Accent kAccents[] = {
     {"Sunset Drive", 0xFF8A3DFF, 0xFF3E7EFF},
     {"Miami Mint", 0x3CF5BEFF, 0x2EE6FFFF},
     {"Christmas (Limited)", 0xFF3B4EFF, 0x34D67AFF},  // holiday edition: red-green banner, snow, candy-cane title bar
+    {"Zenix Pulse", 0x59D8C8FF, 0x8B83FFFF},
 };
 
 // Everything a theme file (Kerosene\themes\*.ini) can set. X(variable, default, key in the theme file).
@@ -79,8 +80,8 @@ constexpr float CapCentre = 0.74f;
 }  // namespace th
 }  // namespace
 
-const char* const kAccentNames[] = {"Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)"};
-const int kAccentCount = 6;
+const char* const kAccentNames[] = {"Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)", "Zenix Pulse"};
+const int kAccentCount = 7;
 const int kChristmasAccent = 5;
 
 // ---- custom themes: Kerosene\themes\*.ini (see themes\README.txt) ----
@@ -2329,7 +2330,7 @@ void drawMenu() {
     vgrad(x, y, w, th::BannerH, builtinXmas ? xmas::BannerTop : th::BannerTop, builtinXmas ? xmas::BannerBottom : th::BannerBottom);
     if (g_look.banner >= 0) drawImage(g_look.banner, x, y, w, th::BannerH, g_alpha * g_look.bannerAlpha);
     // The holiday banner (0.11.0): its pictures when Kerosene\xmas has them, else the plain snow.
-    const bool holiday = builtinXmas && xmas::fancy(), fancySnow = snowOn && xmas::fancy();
+    const bool holiday = builtinXmas && snowOn && xmas::fancy(), fancySnow = snowOn && xmas::fancy();
     const float xt = xmas::clock(snowOn);
     xmas::g_bx = x; xmas::g_by = y; xmas::g_bw = w; xmas::g_bh = th::BannerH;
     if (holiday) {
@@ -2349,8 +2350,8 @@ void drawMenu() {
         drawImage(logo, SnapX(x + (w - lw) * 0.5f), SnapY(y + (th::BannerH - lh) * 0.45f), lw, lh, g_alpha);
     } else {
         float cx = x + w * 0.5f, cy = y + th::BannerH * 0.46f;
-        text("KEROSENE", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
-        text("KEROSENE", cx, cy, 0.044f, acc, 1);
+        text("ZENIX", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
+        text("ZENIX", cx, cy, 0.044f, acc, 1);
     }
     if (g_look.version) {   // green when the update check says it's the latest (or newer), red when an update is out (updates.cpp)
         const uint32_t verCol = settings.versionState == 1 ? 0x5BE38AFF : settings.versionState == 2 ? 0xFF5468FF : WithA(th::TextDim, 0xC0);
@@ -2358,19 +2359,11 @@ void drawMenu() {
                                         th::TextFooter - 0.001f, 0x00000090, 2);  // a shadow, so the colour reads on any banner
         text("v" KEROSENE_VERSION_STRING, x + w - PX(12), y + th::BannerH - PY(17), th::TextFooter - 0.001f, verCol, 2);
     }
-    // kerosene.gg, bottom left opposite the version, on every theme: "kerosene" in soft white, ".gg" in the
-    // accent, under a soft accent glow. Two-tone without measuring text: the whole name is drawn in the accent,
-    // then "kerosene" over it from the same left edge, which covers the same glyphs exactly. The glow is still
-    // (a pulsing one changed the draw list every frame, so the overlay repainted all the time) and four copies.
+    // Zenix story-mode label, drawn once to keep the overlay's per-frame call count low.
     if (g_look.site) {
-        const char* site = "kerosene.gg";
+        const char* site = "ZENIX  /  STORY MODE";
         const float sx = SnapX(x + PX(12)), sy = SnapY(y + th::BannerH - PY(17)), sz = th::TextFooter - 0.001f;
-        const uint32_t glow = WithA(acc, 0x4A), ggCol = WithA(LerpColor(acc, 0xFFFFFFFF, 0.35f), 0xFF);
-        static const int kOff[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
-        text(site, sx + PX(1), sy + PY(1), sz, 0x000000B0, 0);  // a dark shadow, so it reads on any banner
-        for (const auto& o : kOff) text(site, sx + PX(float(o[0])), sy + PY(float(o[1])), sz, glow, 0);
-        text(site, sx, sy, sz, ggCol, 0);
-        text("kerosene", sx, sy, sz, 0xFFFFFFFF, 0);
+        text(site, sx, sy, sz, WithA(LerpColor(acc, 0xFFFFFFFF, 0.35f), 0xFF), 0);
     }
     if (holiday) xmas::lights(x, y, w, th::BannerH, xt);
     if (fancySnow) xmas::snowfall(x, y, w, th::BannerH, xt, true);
@@ -2386,7 +2379,7 @@ void drawMenu() {
 
     // 2. Title bar
     rect(x, y, w, th::TitleH, th::TitleBar);
-    if (builtinXmas || g_look.candy) {  // candy cane
+    if ((builtinXmas && snowOn) || g_look.candy) {  // candy cane
         const float bh = th::TitleH - PY(16), seg = PY(4);
         for (int k = 0; float(k) * seg < bh; ++k)
             rect(x, y + PY(8) + float(k) * seg, PX(3), std::min(seg, bh - float(k) * seg), (k & 1) ? 0xFFFFFFFF : acc);

@@ -867,6 +867,24 @@ int buildSpawner() {
     int id = ui::create("Vehicle Spawner", "vehicle_spawner");
     g_catMenu = ui::create("Category", "vehicle_category");
     g_searchMenu = ui::create("Search Vehicles", "vehicle_search");
+    const int funnyMenu = ui::create("Funny Rides", "funny_rides");
+
+    ui::get(funnyMenu).rebuild = [](ui::Menu& m) {
+        struct Pick { const char* model; };
+        static const Pick picks[] = {
+            {"golfcarthotrod"}, {"bulldozer"}, {"forklift"}, {"tractor2"}, {"taco"}, {"bus2"}, {"rhino"}
+        };
+        for (const Pick& pick : picks) {
+            const uint64_t key = util::modelKey(pick.model);
+            const models::Model* model = models::find(models::VEHICLES, key);
+            if (!model) continue;
+            const std::string label = models::vehicleName(*model);
+            m.action(label, modelDesc(*model), [key, label] { spawn(key, label); });
+            if (model->state < 0) m.na();
+        }
+        m.info("Model Sources", "These are real vehicle models in the game data. Custom cars require compatible model and texture assets.",
+               [] { return std::string(); });
+    };
 
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         auto& cats = models::categories(models::VEHICLES);
@@ -917,7 +935,7 @@ int buildSpawner() {
         if (!total) m.info("No presets", "The game files list no presets for this vehicle: it has only the plain version.");
     };
 
-    ui::get(id).rebuild = [](ui::Menu& m) {
+    ui::get(id).rebuild = [funnyMenu](ui::Menu& m) {
         m.toggle("Spawn Inside", &g_spawnInside, "Seat you in the driver's seat as soon as it spawns. Off: it appears in the "
                  "nearest clear spot in front of you.")
             .toggle("Despawn Previous", &g_despawnPrev, "One spawned vehicle at a time: the one you spawned before is deleted "
@@ -943,6 +961,8 @@ int buildSpawner() {
             .val([] { return game::exists(g_last) ? g_lastName : std::string(); })
             .action("Delete All Spawned", "Remove every vehicle this spawner made that's still in the world.", [] { deleteAllSpawned(); })
             .val([] { return g_spawned.empty() ? std::string() : util::fmt("%zu", g_spawned.size()); })
+            .link("Funny Rides", funnyMenu,
+                  "Spawn a curated set of real vehicles included in the game. Search All Vehicles still lists the full model catalogue.")
             .link("Search All Vehicles", g_searchMenu, "Find any vehicle by name.")
 
             .action("Spawn by Model Name...",

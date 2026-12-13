@@ -496,8 +496,31 @@ $script:ColorMap = @{
     '#58DCC8'='#FF65A8'; '#60DFCE'='#FF73B7'; '#8AF0DE'='#FFABD0'; '#7BE6D6'='#FF8FC4'; '#68E8D6'='#FF5FA2'; '#69D8D0'='#FF5FA2'; '#68DCD0'='#FF6AAE'; '#56D6D0'='#FF61A7'; '#79EFDC'='#FFB3D2'; '#79C1B5'='#FB7FB4'; '#8BD7D0'='#FFB4D3'; '#74AAA9'='#B06D8F'; '#42D5C2'='#FF5FA2'; '#84D9C9'='#FF85BE'; '#6EDBCB'='#FF7AB6'; '#6FE0C8'='#FF82BA'; '#75DACA'='#FF99C7'; '#87DCCD'='#FF91C4'; '#61DCC9'='#FF7EB8'; '#7C91A6'='#B7A5B6'; '#62778D'='#A08FA5'; '#61758A'='#A08FA5'; '#73869A'='#A998A8'; '#8294A7'='#A998A8'; '#8596A8'='#A998A8'; '#899BAD'='#AE9BAE'; '#91A5B8'='#B6A5B5'; '#95A6B8'='#B7A7B7'; '#A6B7C7'='#C0AFC0'; '#A8B7C6'='#BDAEBC'; '#A8B7C7'='#BDAEBC'; '#A9B8C6'='#C2B2C1'; '#AAB8C6'='#C2B2C1'; '#AFC2D2'='#CDBBCC'; '#B6C5D2'='#D1C0CF'; '#B8C8D6'='#D0BFCE'; '#B9C9D6'='#D1C2D0'; '#BBC8D6'='#D0C0CE'; '#C0CCD8'='#DDCAD8'; '#C1CEDA'='#DDCAD8'; '#C5D0DC'='#DDCDD9'; '#D1A889'='#E7A8BF'; '#D5E0EA'='#E7DDE6'; '#D7E2EC'='#F0E5EF'; '#E1E9F1'='#F6EDF5'; '#E1EAF2'='#F6EDF5'; '#E4FFF8'='#FFF2FA'; '#E5EDF5'='#F7F1F6'; '#E7EDF5'='#F7F1F6'; '#E8F0F7'='#F4ECF3'; '#EDF4FA'='#F7EFF6'; '#EEF4FA'='#F7EFF6'; '#F0F5F9'='#FFF7FC'; '#F1F6FA'='#FFF7FC'; '#F3F7FB'='#FFF7FC'; '#F4F7FB'='#FFF7FC'; '#FFBF98'='#FF9BBA'; '#FFBD96'='#FF9BBA'; '#FF9D8F'='#FF6D96'; '#FFD18D'='#F6B1D0';
 }
 
+# Convert the previous warm neon palette into the quieter graphite, cyan and violet system.
+# This keeps existing page code and its contrast while refreshing every page consistently.
+$script:ModernColorMap = @{
+    '#0B0711'='#0B111A'; '#0C0810'='#0C111A'; '#15101C'='#101722'; '#160B1B'='#101620';
+    '#170D1C'='#121A27'; '#17101C'='#121A26'; '#17101D'='#121A26'; '#17111C'='#121A27'; '#17111D'='#121A27';
+    '#1A1420'='#171F2C'; '#1C1421'='#192231'; '#201824'='#1D2634'; '#211227'='#1E2434'; '#211725'='#1E2735';
+    '#241427'='#20283A'; '#241523'='#202935'; '#271122'='#222941'; '#29192D'='#273247'; '#2A1728'='#273044';
+    '#3A2439'='#263348'; '#3B1A2A'='#2B2F48'; '#3C263B'='#2A354B'; '#3D2A42'='#2D3C53'; '#423149'='#34445C';
+    '#48203A'='#303C5A'; '#493249'='#35465E'; '#49354D'='#384760'; '#503A54'='#414D69'; '#54213E'='#37445E';
+    '#572A51'='#414D69'; '#6A3167'='#6263A8'; '#6E3150'='#5D536A'; '#702343'='#454B6D'; '#8E3974'='#706CB5';
+    '#A62D64'='#B56287'; '#D84890'='#62D8C8'; '#F55DA4'='#8B83FF';
+    '#FF65A8'='#62D8C8'; '#FF73B7'='#78E0D3'; '#FFABD0'='#B4F1E8'; '#FF8FC4'='#8AE5D9'; '#FF5FA2'='#62D8C8';
+    '#FF6AAE'='#66D9CC'; '#FF61A7'='#62D8C8'; '#FFB3D2'='#B4F1E8'; '#FB7FB4'='#9B8BFF'; '#FFB4D3'='#B4F1E8';
+    '#B06D8F'='#A7B3C5'; '#FF85BE'='#8B83FF'; '#FF7AB6'='#7F80F2'; '#FF82BA'='#8887F7'; '#FF99C7'='#A8ABFF';
+    '#FF91C4'='#A3A8FF'; '#FF7EB8'='#8B83FF'; '#B7A5B6'='#A7B3C5'; '#A08FA5'='#929FB2'; '#A998A8'='#A0ADBF';
+    '#AE9BAE'='#A6B2C4'; '#B6A5B5'='#B2BECE'; '#B7A7B7'='#B2BECE'; '#C0AFC0'='#C0CAD7'; '#BDAEBC'='#BBC6D3';
+    '#C2B2C1'='#C0CAD7'; '#CDBBCC'='#C8D2DE'; '#D1C0CF'='#CCD6E0'; '#D0BFCE'='#CBD5E0'; '#D1C2D0'='#CCD6E0';
+    '#D0C0CE'='#CBD5E0'; '#DDCAD8'='#D8E0E9'; '#DDCDD9'='#D8E0E9'; '#E7A8BF'='#E6B9C9'; '#E7DDE6'='#E3E9F0';
+    '#F0E5EF'='#EFF3F7'; '#F6EDF5'='#F3F6FA'; '#FFF2FA'='#F5F7FB'; '#F7F1F6'='#F3F6FA'; '#F4ECF3'='#F0F4F8';
+    '#F7EFF6'='#F3F6FA'; '#FFF7FC'='#F8FAFC'; '#FF9BBA'='#F0A5B8'; '#FF6D96'='#EA7694'; '#F6B1D0'='#EDB7CA'
+}
+
 function Brush([string]$Color) {
     if ($script:ColorMap.ContainsKey($Color)) { $Color = $script:ColorMap[$Color] }
+    if ($script:ModernColorMap.ContainsKey($Color)) { $Color = $script:ModernColorMap[$Color] }
     $converter=New-Object System.Windows.Media.BrushConverter
     return $converter.ConvertFromString($Color)
 }
@@ -517,12 +540,10 @@ function Txt([string]$Text,[double]$Size=13,[string]$Color='#E5EDF5',[string]$We
 
 function Panel([double]$Padding=20) {
     $b = New-Object System.Windows.Controls.Border
-    $b.CornerRadius = [System.Windows.CornerRadius]::new(18)
+    $b.CornerRadius = [System.Windows.CornerRadius]::new(14)
     $b.Padding = [System.Windows.Thickness]::new($Padding)
-    $b.Margin = [System.Windows.Thickness]::new(0,0,14,14)
+    $b.Margin = [System.Windows.Thickness]::new(0,0,12,12)
     $b.Background = Brush '#101B2A'; $b.BorderBrush = Brush '#26384B'; $b.BorderThickness = [System.Windows.Thickness]::new(1)
-    $fx = New-Object System.Windows.Media.Effects.DropShadowEffect
-    $fx.Color=[System.Windows.Media.Color]::FromRgb(224,72,145); $fx.BlurRadius = 24; $fx.ShadowDepth = 4; $fx.Opacity = .15; $b.Effect = $fx
     return $b
 }
 
@@ -535,6 +556,22 @@ function Button([string]$Label,[scriptblock]$Click,[bool]$Primary=$false) {
     $b.Foreground = Brush $(if($Primary){'#E4FFF8'}else{'#D7E2EC'})
     $b.FontWeight = [System.Windows.FontWeights]::SemiBold; $b.Cursor = [System.Windows.Input.Cursors]::Hand
     $b.MinHeight=40; $b.FocusVisualStyle=$null
+    if ($null -eq $script:ModernButtonTemplate) {
+        $template = @'
+<ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="{x:Type Button}">
+  <Border x:Name="Chrome" CornerRadius="9" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True">
+    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"/>
+  </Border>
+  <ControlTemplate.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chrome" Property="Opacity" Value="0.88"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Chrome" Property="Opacity" Value="0.72"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Chrome" Property="Opacity" Value="0.45"/></Trigger>
+  </ControlTemplate.Triggers>
+</ControlTemplate>
+'@
+        $script:ModernButtonTemplate = [System.Windows.Markup.XamlReader]::Parse($template)
+    }
+    $b.Template=$script:ModernButtonTemplate
     $handler = {
         try { & $Click }
         catch {
@@ -706,8 +743,8 @@ function ToggleRow([string]$Key,[string]$Title,[string]$Hint,[bool]$Value) {
 
 function Header([string]$Tag,[string]$Title,[string]$Description) {
     $s=New-Object System.Windows.Controls.StackPanel; $s.Margin=[System.Windows.Thickness]::new(0,0,0,17)
-    $accent=New-Object System.Windows.Controls.Border; $accent.Width=42; $accent.Height=3; $accent.HorizontalAlignment='Left'; $accent.CornerRadius=[System.Windows.CornerRadius]::new(2); $accent.Background=Brush '#58DCC8'; $accent.Margin=[System.Windows.Thickness]::new(0,0,0,9); [void]$s.Children.Add($accent)
-    [void]$s.Children.Add((Txt $Tag 9 '#60DFCE' 'Bold')); [void]$s.Children.Add((Txt $Title 27 '#F1F6FA' 'SemiBold')); [void]$s.Children.Add((Txt $Description 12 '#95A6B8'))
+    $accent=New-Object System.Windows.Controls.Border; $accent.Width=34; $accent.Height=3; $accent.HorizontalAlignment='Left'; $accent.CornerRadius=[System.Windows.CornerRadius]::new(2); $accent.Background=Brush '#58DCC8'; $accent.Margin=[System.Windows.Thickness]::new(0,0,0,9); [void]$s.Children.Add($accent)
+    [void]$s.Children.Add((Txt $Tag 9 '#60DFCE' 'Bold')); [void]$s.Children.Add((Txt $Title 29 '#F1F6FA' 'SemiBold')); [void]$s.Children.Add((Txt $Description 12 '#95A6B8'))
     return $s
 }
 
@@ -724,131 +761,51 @@ function Set-Page([string]$Name) {
     switch($Name) { 'home' { Page-Home } 'graphics' { Page-Graphics } 'saves' { Page-Saves } 'mods' { Page-Mods } 'tools' { Page-Tools } }
 }
 
-function Scene-AddPath([System.Windows.Controls.Canvas]$Target,[string]$Data,[string]$Color,[double]$Left=0,[double]$Top=0,[double]$Opacity=1) {
-    $shape=New-Object System.Windows.Shapes.Path
-    $shape.Data=[System.Windows.Media.Geometry]::Parse($Data)
-    $shape.Fill=Brush $Color
-    $shape.Opacity=$Opacity
-    [System.Windows.Controls.Canvas]::SetLeft($shape,$Left)
-    [System.Windows.Controls.Canvas]::SetTop($shape,$Top)
-    [void]$Target.Children.Add($shape)
-    return $shape
-}
-function Scene-AddEllipse([System.Windows.Controls.Canvas]$Target,[double]$Left,[double]$Top,[double]$Width,[double]$Height,[string]$Color,[double]$Opacity=1) {
-    $shape=New-Object System.Windows.Shapes.Ellipse
-    $shape.Width=$Width; $shape.Height=$Height; $shape.Fill=Brush $Color; $shape.Opacity=$Opacity
-    [System.Windows.Controls.Canvas]::SetLeft($shape,$Left)
-    [System.Windows.Controls.Canvas]::SetTop($shape,$Top)
-    [void]$Target.Children.Add($shape)
-    return $shape
-}
 function New-CinematicBackdrop {
     $layout=New-Object System.Windows.Controls.Grid
     $layout.ClipToBounds=$true
-    $art=New-Object System.Windows.Controls.Canvas
-    $art.Width=1100; $art.Height=280; $art.ClipToBounds=$true
-    $sky=New-Object System.Windows.Media.LinearGradientBrush
-    $sky.StartPoint=[System.Windows.Point]::new(0,0); $sky.EndPoint=[System.Windows.Point]::new(0,1)
-    $sky.GradientStops.Add([System.Windows.Media.GradientStop]::new((Brush '#10243C').Color,0)) | Out-Null
-    $sky.GradientStops.Add([System.Windows.Media.GradientStop]::new((Brush '#483454').Color,.55)) | Out-Null
-    $sky.GradientStops.Add([System.Windows.Media.GradientStop]::new((Brush '#D66B70').Color,.78)) | Out-Null
-    $sky.GradientStops.Add([System.Windows.Media.GradientStop]::new((Brush '#101A28').Color,1)) | Out-Null
-    $art.Background=$sky
-    $sun=New-Object System.Windows.Shapes.Ellipse
-    $sun.Width=225; $sun.Height=150
-    $sun.Fill=Brush '#79C1B5'; $sun.Opacity=.25
-    [System.Windows.Controls.Canvas]::SetLeft($sun,714); [System.Windows.Controls.Canvas]::SetTop($sun,20)
-    [void]$art.Children.Add($sun)
-    [void](Scene-AddPath $art 'M0,198 L0,150 48,150 48,116 88,116 88,174 119,174 119,100 157,100 157,162 199,162 199,126 237,126 237,174 278,174 278,87 325,87 325,156 364,156 364,131 401,131 401,184 444,184 444,118 482,118 482,165 525,165 525,96 566,96 566,171 607,171 607,125 642,125 642,177 686,177 686,105 724,105 724,158 764,158 764,79 810,79 810,169 850,169 850,118 890,118 890,179 930,179 930,96 978,96 978,164 1020,164 1020,125 1060,125 1060,172 1100,172 1100,210 Z' '#142338' 0 0 .86)
-    [void](Scene-AddPath $art 'M0,215 L0,184 55,184 55,150 91,150 91,202 131,202 131,169 168,169 168,210 216,210 216,143 255,143 255,203 292,203 292,173 334,173 334,210 378,210 378,157 416,157 416,201 460,201 460,165 505,165 505,212 548,212 548,156 590,156 590,203 630,203 630,173 670,173 670,211 714,211 714,152 754,152 754,207 801,207 801,168 840,168 840,213 882,213 882,154 922,154 922,202 967,202 967,170 1009,170 1009,213 1052,213 1052,174 1100,174 1100,226 Z' '#0C1A2A' 0 0 .96)
-    foreach($w in @(@(94,147),@(104,161),@(172,176),@(183,176),@(291,156),@(305,156),@(461,174),@(472,174),@(642,181),@(653,181),@(815,182),@(827,182),@(980,177),@(994,177))) {
-        [void](Scene-AddEllipse $art $w[0] $w[1] 3 4 '#68E8D6' .85)
-    }
-    [void](Scene-AddPath $art 'M0,222 L430,207 695,207 1100,222 1100,280 0,280 Z' '#101827' 0 0 .98)
-    [void](Scene-AddPath $art 'M505,211 L596,211 1100,280 0,280 Z' '#1A2030' 0 0 .94)
-    [void](Scene-AddPath $art 'M550,212 L554,212 450,280 444,280 Z' '#69D8D0' 0 0 .3)
-    [void](Scene-AddPath $art 'M574,212 L577,212 658,280 653,280 Z' '#F4A17D' 0 0 .32)
-    [void](Scene-AddPath $art 'M0,244 L420,218 435,218 68,280 0,280 Z' '#56D6D0' 0 0 .18)
+    $background=New-Object System.Windows.Controls.Border
+    $gradient=New-Object System.Windows.Media.LinearGradientBrush
+    $gradient.StartPoint=[System.Windows.Point]::new(0,0); $gradient.EndPoint=[System.Windows.Point]::new(1,1)
+    $gradient.GradientStops.Add([System.Windows.Media.GradientStop]::new((Brush '#101722').Color,0)) | Out-Null
+    $gradient.GradientStops.Add([System.Windows.Media.GradientStop]::new((Brush '#1B2032').Color,.58)) | Out-Null
+    $gradient.GradientStops.Add([System.Windows.Media.GradientStop]::new((Brush '#151B2A').Color,1)) | Out-Null
+    $background.Background=$gradient
+    [void]$layout.Children.Add($background)
 
-    $jason=New-Object System.Windows.Controls.Canvas
-    $jason.Width=110; $jason.Height=190
-    [System.Windows.Controls.Canvas]::SetLeft($jason,545); [System.Windows.Controls.Canvas]::SetTop($jason,48)
-    [void](Scene-AddEllipse $jason 32 10 34 40 '#0A111B')
-    [void](Scene-AddPath $jason 'M28,16 C31,3 57,0 67,14 L63,25 56,19 43,19 34,25 Z' '#07101A')
-    [void](Scene-AddPath $jason 'M20,53 C28,43 39,42 50,45 L67,55 78,94 72,139 65,186 48,186 45,133 36,133 31,186 13,186 19,127 7,92 Z' '#0A1420')
-    [void](Scene-AddPath $jason 'M21,58 L39,74 31,105 17,91 Z M57,58 L68,68 77,105 66,112 52,82 Z' '#14283A' 0 0 .9)
-    [void]$art.Children.Add($jason)
+    $heroImage=New-Object System.Windows.Controls.Image
+    $heroImage.Source=$script:Window.FindName('HeroArt').Source
+    $heroImage.Stretch=[System.Windows.Media.Stretch]::UniformToFill
+    $heroImage.Opacity=.34
+    [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($heroImage,[System.Windows.Media.BitmapScalingMode]::LowQuality)
+    [void]$layout.Children.Add($heroImage)
 
-    $lucia=New-Object System.Windows.Controls.Canvas
-    $lucia.Width=124; $lucia.Height=193
-    [System.Windows.Controls.Canvas]::SetLeft($lucia,665); [System.Windows.Controls.Canvas]::SetTop($lucia,37)
-    [void](Scene-AddEllipse $lucia 36 7 39 45 '#C58D80')
-    [void](Scene-AddPath $lucia 'M32,24 C27,5 40,0 56,1 C76,3 84,18 78,43 L74,99 89,147 83,188 67,188 63,117 54,95 49,188 32,188 36,118 23,95 20,53 Z' '#10101A')
-    [void](Scene-AddPath $lucia 'M37,17 C41,4 63,4 73,18 L73,29 C62,20 49,21 39,29 Z' '#241722')
-    [void](Scene-AddPath $lucia 'M50,25 C56,21 65,22 70,27 L68,34 C62,31 57,31 51,34 Z' '#E1B1A2' 0 0 .88)
-    [void](Scene-AddEllipse $lucia 57 29 3 2 '#FFF1DE' .95)
-    [void](Scene-AddEllipse $lucia 67 29 3 2 '#FFF1DE' .95)
-    [void](Scene-AddPath $lucia 'M33,63 C27,57 24,48 27,39 L31,28 C33,24 38,26 37,31 L34,44 44,57 53,66 Z' '#C58D80')
-    [void]$art.Children.Add($lucia)
-
-    $car=New-Object System.Windows.Controls.Canvas
-    $car.Width=330; $car.Height=91
-    [System.Windows.Controls.Canvas]::SetLeft($car,731); [System.Windows.Controls.Canvas]::SetTop($car,181)
-    [void](Scene-AddEllipse $car 41 52 62 37 '#060B12')
-    [void](Scene-AddEllipse $car 222 52 62 37 '#060B12')
-    [void](Scene-AddEllipse $car 57 62 31 18 '#294252')
-    [void](Scene-AddEllipse $car 238 62 31 18 '#294252')
-    $body=Scene-AddPath $car 'M10,55 C19,47 47,44 70,38 L102,14 C118,4 164,3 185,10 L231,37 294,45 C310,47 321,53 324,65 L315,72 15,72 Z' '#1D5362'
-    $body.Stroke=Brush '#68DCD0'; $body.StrokeThickness=1.3
-    [void](Scene-AddPath $car 'M91,39 L111,17 C126,9 161,9 177,14 L211,39 Z' '#172A3B')
-    [void](Scene-AddPath $car 'M116,18 C133,12 145,12 157,13 L157,37 97,37 Z' '#8BD7D0' 0 0 .62)
-    [void](Scene-AddPath $car 'M162,13 C176,15 188,23 203,37 L162,37 Z' '#74AAA9' 0 0 .55)
-    [void](Scene-AddPath $car 'M18,55 L50,49 56,55 Z' '#F3B485' 0 0 .92)
-    [void](Scene-AddPath $car 'M281,52 L314,57 313,62 284,60 Z' '#FF6C72' 0 0 .95)
-    $carShift=New-Object System.Windows.Media.TranslateTransform
-    $car.RenderTransform=$carShift
-    $carAnim=New-Object System.Windows.Media.Animation.DoubleAnimation
-    $carAnim.From=-4.0; $carAnim.To=4.0; $carAnim.Duration=[TimeSpan]::FromSeconds(4.5)
-    $carAnim.AutoReverse=$true; $carAnim.RepeatBehavior=[System.Windows.Media.Animation.RepeatBehavior]::Forever
-    $carShift.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty,$carAnim)
-    [void]$art.Children.Add($car)
-    [void]$art.Children.Remove($jason); [void]$art.Children.Remove($lucia)
-    [void]$art.Children.Add($jason); [void]$art.Children.Add($lucia)
-
-    $kiss=Scene-AddPath $art 'M0,8 C-12,-1 -22,9 -12,20 L0,32 12,20 C22,9 12,-1 0,8 Z' '#FF7895' 744 56 .9
-    $kiss.RenderTransformOrigin=[System.Windows.Point]::new(.5,.5)
-    $kissScale=[System.Windows.Media.ScaleTransform]::new(1,1)
-    $kissShift=New-Object System.Windows.Media.TranslateTransform
-    $kissGroup=New-Object System.Windows.Media.TransformGroup
-    [void]$kissGroup.Children.Add($kissScale); [void]$kissGroup.Children.Add($kissShift)
-    $kiss.RenderTransform=$kissGroup
-    $kissAnim=New-Object System.Windows.Media.Animation.DoubleAnimation
-    $kissAnim.From=.82; $kissAnim.To=1.08; $kissAnim.Duration=[TimeSpan]::FromSeconds(.9)
-    $kissAnim.AutoReverse=$true; $kissAnim.RepeatBehavior=[System.Windows.Media.Animation.RepeatBehavior]::Forever
-    $kissScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty,$kissAnim)
-    $kissScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty,$kissAnim)
-    $kissFloat=New-Object System.Windows.Media.Animation.DoubleAnimation
-    $kissFloat.From=4.0; $kissFloat.To=-7.0; $kissFloat.Duration=[TimeSpan]::FromSeconds(2.4)
-    $kissFloat.AutoReverse=$true; $kissFloat.RepeatBehavior=[System.Windows.Media.Animation.RepeatBehavior]::Forever
-    $kissShift.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty,$kissFloat)
-
-    $view=New-Object System.Windows.Controls.Viewbox
-    $view.Stretch=[System.Windows.Media.Stretch]::Fill
-    $view.Child=$art
-    [void]$layout.Children.Add($view)
     $shade=New-Object System.Windows.Controls.Border
-    $shade.Background=[System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromArgb(238,7,14,24),[System.Windows.Media.Color]::FromArgb(12,7,14,24),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,0))
+    $shade.Background=[System.Windows.Media.LinearGradientBrush]::new(
+        [System.Windows.Media.Color]::FromArgb(242,11,16,24),
+        [System.Windows.Media.Color]::FromArgb(40,11,16,24),
+        [System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,0))
     [void]$layout.Children.Add($shade)
+
+    $glow=New-Object System.Windows.Shapes.Ellipse
+    $glow.Width=520; $glow.Height=250; $glow.Opacity=.54
+    $glow.Fill=[System.Windows.Media.RadialGradientBrush]::new(
+        [System.Windows.Media.Color]::FromArgb(82,91,131,255),
+        [System.Windows.Media.Color]::FromArgb(0,91,131,255))
+    [System.Windows.Controls.Grid]::SetColumn($glow,1)
+    $glow.HorizontalAlignment='Right'; $glow.VerticalAlignment='Top'
+    $glow.Margin=[System.Windows.Thickness]::new(0,-90,-60,0)
+    [void]$layout.Children.Add($glow)
+
     $copy=New-Object System.Windows.Controls.StackPanel
-    $copy.Margin=[System.Windows.Thickness]::new(28,18,0,18)
-    $copy.Width=500; $copy.HorizontalAlignment='Left'; $copy.VerticalAlignment='Center'
-    [void]$copy.Children.Add((Txt 'NEBULA • PROFIL PC AUTOMATIQUE' 9 '#8AF0DE' 'Bold'))
-    [void]$copy.Children.Add((Txt 'JASON & LUCIA' 26 '#F4F7FB' 'SemiBold'))
-    [void]$copy.Children.Add((Txt 'La nuit est à vous.' 16 '#FFD18D' 'SemiBold'))
-    [void]$copy.Children.Add((Txt 'Vice City, silhouettes de Jason et Lucia, voiture animée et cœur de Lucia.' 11 '#D5E0EA'))
-    [void]$copy.Children.Add((Txt ($script:HardwareProfile.GpuName + '  •  ' + [string]$script:HardwareProfile.VramGb + ' GB VRAM  •  ' + [string]$script:HardwareProfile.RamGb + ' GB RAM') 10 '#AFC2D2'))
-    $autoProfileLabel = if ($script:HardwareProfile.IsTarget3070Profile) { 'RTX 3070 • PROFIL NET/STABLE DISPONIBLE' } elseif ($script:HardwareProfile.IsRadeonRdna2Plus -and $script:HardwareProfile.SupportsRadeonCore) { 'RADEON • PROFIL FSR EXPÉRIMENTAL DISPONIBLE' } elseif ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasDlss) { 'RTX • PROFIL DLSS DISPONIBLE' } else { 'PROFIL MANUEL / ' + [string]$script:HardwareProfile.Resolution + ' / FG ' + [string]$script:HardwareProfile.FrameGeneration }
-    [void]$copy.Children.Add((Txt $autoProfileLabel 10 '#8AF0DE' 'SemiBold'))
+    $copy.Margin=[System.Windows.Thickness]::new(30,18,20,18)
+    $copy.Width=540; $copy.HorizontalAlignment='Left'; $copy.VerticalAlignment='Center'
+    [void]$copy.Children.Add((Txt 'NEBULA • CONFIGURATION GTA VI' 9 '#78E0D3' 'Bold'))
+    [void]$copy.Children.Add((Txt 'PRÊT POUR VICE CITY' 25 '#F3F6FA' 'SemiBold'))
+    [void]$copy.Children.Add((Txt 'Une image nette, un moteur prêt à jouer.' 15 '#E3E9F0' 'SemiBold'))
+    [void]$copy.Children.Add((Txt ('GPU détecté : ' + $script:HardwareProfile.GpuName + '  •  ' + [string]$script:HardwareProfile.VramGb + ' Go VRAM') 10 '#B2BECE'))
+    $profileLabel = if ($script:HardwareProfile.IsTarget3070Profile) { 'RTX 3070 • PROFIL NET / STABLE DISPONIBLE' } elseif ($script:HardwareProfile.IsRadeonRdna2Plus -and $script:HardwareProfile.SupportsRadeonCore) { 'RADEON • PROFIL FSR EXPÉRIMENTAL DISPONIBLE' } elseif ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasDlss) { 'RTX • PROFIL DLSS DISPONIBLE' } else { 'PROFIL MANUEL / ' + [string]$script:HardwareProfile.Resolution + ' / FG ' + [string]$script:HardwareProfile.FrameGeneration }
+    [void]$copy.Children.Add((Txt $profileLabel 10 '#AEB4FF' 'SemiBold'))
     [void]$layout.Children.Add($copy)
     return $layout
 }
@@ -1577,70 +1534,67 @@ try {
     [xml]$xaml=@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Nebula Launcher" Width="1400" Height="900" MinWidth="1120" MinHeight="760"
+        Title="Nebula Launcher" Width="1320" Height="860" MinWidth="1080" MinHeight="700"
         WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResizeWithGrip"
-        AllowsTransparency="True" Background="Transparent" FontFamily="Segoe UI">
-  <Border CornerRadius="24" BorderBrush="#493249" BorderThickness="1" Background="#0C0810" SnapsToDevicePixels="True">
+        AllowsTransparency="False" Background="#0B1018" FontFamily="Segoe UI">
+  <Border CornerRadius="20" BorderBrush="#30394B" BorderThickness="1" Background="#0B1018" SnapsToDevicePixels="True">
     <Grid ClipToBounds="True">
       <Grid.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-          <GradientStop Color="#0B0711" Offset="0"/>
-          <GradientStop Color="#170D1C" Offset="0.52"/>
-          <GradientStop Color="#271122" Offset="1"/>
+          <GradientStop Color="#0B1018" Offset="0"/>
+          <GradientStop Color="#111927" Offset="0.52"/>
+          <GradientStop Color="#17162A" Offset="1"/>
         </LinearGradientBrush>
       </Grid.Background>
-      <Image x:Name="HeroArt" Stretch="UniformToFill" Opacity="0.52" IsHitTestVisible="False" ToolTip="Illustration de fond Nebula"/>
-      <Rectangle Fill="#B20C0613" IsHitTestVisible="False"/>
-      <Canvas IsHitTestVisible="False" Opacity="0.46" ClipToBounds="True">
-        <Ellipse Width="520" Height="260" Canvas.Left="610" Canvas.Top="-140">
-          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#5AFF62AA" Offset="0"/><GradientStop Color="#00FF62AA" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+      <Image x:Name="HeroArt" Stretch="UniformToFill" Opacity="0.10" IsHitTestVisible="False" ToolTip="Illustration de fond Nebula"/>
+      <Rectangle Fill="#B80B1018" IsHitTestVisible="False"/>
+      <Canvas IsHitTestVisible="False" Opacity="0.42" ClipToBounds="True">
+        <Ellipse Width="520" Height="260" Canvas.Left="700" Canvas.Top="-140">
+          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#504F70FF" Offset="0"/><GradientStop Color="#004F70FF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
         </Ellipse>
         <Ellipse Width="430" Height="210" Canvas.Left="1040" Canvas.Top="530">
-          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#8046298A" Offset="0"/><GradientStop Color="#0046298A" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#4456D9C8" Offset="0"/><GradientStop Color="#0056D9C8" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
         </Ellipse>
-        <Path Fill="#160B1B" Opacity="0.82" Data="M0,640 L0,520 70,520 70,470 118,470 118,535 170,535 170,435 224,435 224,500 265,500 265,390 324,390 324,530 375,530 375,460 424,460 424,535 470,535 470,410 530,410 530,510 580,510 580,370 635,370 635,515 680,515 680,450 735,450 735,530 790,530 790,400 838,400 838,525 900,525 900,435 955,435 955,500 1000,500 1000,365 1058,365 1058,520 1110,520 1110,445 1160,445 1160,525 1220,525 1220,400 1272,400 1272,520 1332,520 1332,450 1400,450 1400,640 Z"/>
-        <Path Fill="#241427" Opacity="0.68" Data="M0,674 L0,590 55,590 55,540 105,540 105,610 163,610 163,500 211,500 211,590 280,590 280,470 330,470 330,625 385,625 385,555 446,555 446,625 504,625 504,490 561,490 561,605 620,605 620,458 675,458 675,615 728,615 728,520 785,520 785,628 850,628 850,475 904,475 904,605 960,605 960,540 1020,540 1020,630 1080,630 1080,500 1138,500 1138,615 1190,615 1190,535 1255,535 1255,628 1310,628 1310,530 1400,530 1400,674 Z"/>
-        <Path Stroke="#FF4F9A" StrokeThickness="1" Opacity="0.3" Data="M0,642 L1400,642"/>
       </Canvas>
       <Grid>
-        <Grid.RowDefinitions><RowDefinition Height="72"/><RowDefinition Height="*"/><RowDefinition Height="26"/></Grid.RowDefinitions>
-        <Border x:Name="HeaderDrag" Grid.Row="0" Background="#75140B19" BorderBrush="#3A2439" BorderThickness="0,0,0,1">
+        <Grid.RowDefinitions><RowDefinition Height="68"/><RowDefinition Height="*"/><RowDefinition Height="30"/></Grid.RowDefinitions>
+        <Border x:Name="HeaderDrag" Grid.Row="0" Background="#DD111722" BorderBrush="#273347" BorderThickness="0,0,0,1">
           <Grid Margin="24,0,18,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Border Width="40" Height="40" CornerRadius="13" Background="#48203A" BorderBrush="#D84890" BorderThickness="1">
-                <TextBlock Text="N" Foreground="#FFB3D2" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <Border Width="40" Height="40" CornerRadius="13" Background="#20243D" BorderBrush="#6873E8" BorderThickness="1">
+                <TextBlock Text="N" Foreground="#9FA8FF" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
               <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="NEBULA" Foreground="#F3F7FB" FontSize="15" FontWeight="Bold"/>
-                <TextBlock Text="GTA VI  /  DIRECT CORE" Foreground="#7C91A6" FontSize="9" FontWeight="SemiBold"/>
+                <TextBlock Text="GTA VI  /  VODKA ENGINE" Foreground="#93A0B4" FontSize="9" FontWeight="SemiBold"/>
               </StackPanel>
-              <Border Margin="25,0,0,0" Padding="11,6" CornerRadius="10" Background="#241523" BorderBrush="#563248" BorderThickness="1">
-                <TextBlock Text="NEBULA 1.0.6" Foreground="#FF85BE" FontSize="9" FontWeight="Bold"/>
+              <Border Margin="22,0,0,0" Padding="11,6" CornerRadius="10" Background="#1B2032" BorderBrush="#343D56" BorderThickness="1">
+                <TextBlock Text="NEBULA __VERSION__" Foreground="#AEB4FF" FontSize="9" FontWeight="Bold"/>
               </Border>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-              <Button x:Name="MinBtn" Content="—" Width="36" Height="32" Margin="0,0,8,0" Background="#201824" Foreground="#DDCDD9" BorderBrush="#49354D" BorderThickness="1" FontSize="14"/>
-              <Button x:Name="CloseBtn" Content="×" Width="36" Height="32" Background="#3B1A2A" Foreground="#FF85B5" BorderBrush="#6E3150" BorderThickness="1" FontSize="18"/>
+              <Button x:Name="MinBtn" Content="—" Width="36" Height="32" Margin="0,0,8,0" Background="#1B2230" Foreground="#D4DBE6" BorderBrush="#344158" BorderThickness="1" FontSize="14"/>
+              <Button x:Name="CloseBtn" Content="×" Width="36" Height="32" Background="#382735" Foreground="#F0A5B8" BorderBrush="#604456" BorderThickness="1" FontSize="18"/>
             </StackPanel>
           </Grid>
         </Border>
         <Grid Grid.Row="1">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="212"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <Border Grid.Column="0" Background="#780C0812" BorderBrush="#3C263B" BorderThickness="0,0,1,0">
-            <Grid Margin="14,22,14,16">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Border Grid.Column="0" Background="#D90B111A" BorderBrush="#283347" BorderThickness="0,0,1,0">
+            <Grid Margin="12,18,12,16">
               <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <StackPanel x:Name="NavStack"/>
               <StackPanel Grid.Row="1">
-                <Border CornerRadius="16" Background="#1C1421" BorderBrush="#423149" BorderThickness="1" Padding="15" Margin="0,0,0,10">
+                <Border CornerRadius="14" Background="#151D2A" BorderBrush="#2A3649" BorderThickness="1" Padding="14" Margin="0,0,0,10">
                   <StackPanel>
-                    <TextBlock Text="RACCOURCIS NEBULA" Foreground="#FF7AB6" FontSize="9" FontWeight="Bold"/>
-                    <TextBlock Text="F9  HUD FPS / VRAM" Foreground="#DDCAD8" FontSize="11" Margin="0,9,0,0"/>
-                    <TextBlock Text="F10  RÉGLAGES EN JEU" Foreground="#DDCAD8" FontSize="11" Margin="0,5,0,0"/>
-                    <TextBlock Text="DELETE  MENYOO 4.1" Foreground="#DDCAD8" FontSize="11" Margin="0,5,0,0"/>
+                    <TextBlock Text="RACCOURCIS" Foreground="#62D8C8" FontSize="9" FontWeight="Bold"/>
+                    <TextBlock Text="F9  HUD FPS / VRAM" Foreground="#D0D9E5" FontSize="11" Margin="0,9,0,0"/>
+                    <TextBlock Text="F10  RÉGLAGES EN JEU" Foreground="#D0D9E5" FontSize="11" Margin="0,5,0,0"/>
+                    <TextBlock Text="F4  ZENIX • MODE HISTOIRE" Foreground="#D0D9E5" FontSize="11" Margin="0,5,0,0"/>
                   </StackPanel>
                 </Border>
-                <TextBlock Text="NEBULA  •  PERSONAL EDITION" Foreground="#61758A" FontSize="8" HorizontalAlignment="Center"/>
+                <TextBlock Text="NEBULA  •  VODKA READY" Foreground="#8794A8" FontSize="8" HorizontalAlignment="Center"/>
               </StackPanel>
             </Grid>
           </Border>
@@ -1648,8 +1602,8 @@ try {
         </Grid>
         <Grid Grid.Row="2" Margin="18,0,18,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBlock Text="SESSION SÛRE  •  PROFILS LOCAUX  •  SAUVEGARDES RÉVERSIBLES" Foreground="#A08FA5" FontSize="8" VerticalAlignment="Center"/>
-          <TextBlock x:Name="StatusText" Grid.Column="1" Text="CORE DIRECT PRÊT" Foreground="#FF7EB8" FontSize="8" FontWeight="Bold" VerticalAlignment="Center"/>
+          <TextBlock Text="PROFILS LOCAUX  •  SAUVEGARDES  •  OPTIONS SOUS CONTRÔLE" Foreground="#929FB2" FontSize="8" VerticalAlignment="Center"/>
+          <TextBlock x:Name="StatusText" Grid.Column="1" Text="VODKA PRÊT" Foreground="#62D8C8" FontSize="8" FontWeight="Bold" VerticalAlignment="Center"/>
         </Grid>
       </Grid>
     </Grid>
@@ -1659,10 +1613,10 @@ try {
     $reader=New-Object System.Xml.XmlNodeReader $xaml
     $script:Window=[System.Windows.Markup.XamlReader]::Load($reader)
     $workArea=[System.Windows.SystemParameters]::WorkArea
-    $targetWidth=[Math]::Min(1400.0,$workArea.Width)
-    $targetHeight=[Math]::Min(900.0,$workArea.Height)
-    $script:Window.MinWidth=[Math]::Min(1120.0,$targetWidth)
-    $script:Window.MinHeight=[Math]::Min(760.0,$targetHeight)
+    $targetWidth=[Math]::Min(1320.0,$workArea.Width)
+    $targetHeight=[Math]::Min(860.0,$workArea.Height)
+    $script:Window.MinWidth=[Math]::Min(1080.0,$targetWidth)
+    $script:Window.MinHeight=[Math]::Min(700.0,$targetHeight)
     $script:Window.Width=$targetWidth
     $script:Window.Height=$targetHeight
     $script:PageHost=$script:Window.FindName('PageHost')
@@ -1673,27 +1627,7 @@ try {
         $heroBitmap.BeginInit(); $heroBitmap.CacheOption=[System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
         $heroBitmap.UriSource=[Uri]::new($heroArtPath,[UriKind]::Absolute); $heroBitmap.EndInit(); $heroBitmap.Freeze()
         $heroImage.Source=$heroBitmap
-        $heroTransform=New-Object System.Windows.Media.TransformGroup
-        [void]$heroTransform.Children.Add([System.Windows.Media.ScaleTransform]::new(1.07,1.07))
-        $script:HeroShift=New-Object System.Windows.Media.TranslateTransform
-        [void]$heroTransform.Children.Add($script:HeroShift)
-        $heroImage.RenderTransformOrigin=[System.Windows.Point]::new(.5,.5)
-        $heroImage.RenderTransform=$heroTransform
-        $heroMove={
-            param($sender,$eventArgs)
-            if($script:Window.WindowState -eq 'Minimized'){return}
-            $point=$eventArgs.GetPosition($script:Window)
-            $width=[Math]::Max(1.0,$script:Window.ActualWidth); $height=[Math]::Max(1.0,$script:Window.ActualHeight)
-            $x=([Math]::Min(1.0,[Math]::Max(0.0,$point.X/$width))-.5)*-10.0
-            $y=([Math]::Min(1.0,[Math]::Max(0.0,$point.Y/$height))-.5)*-7.0
-            $ax=New-Object System.Windows.Media.Animation.DoubleAnimation
-            $ax.To=$x; $ax.Duration=[TimeSpan]::FromMilliseconds(320)
-            $ay=New-Object System.Windows.Media.Animation.DoubleAnimation
-            $ay.To=$y; $ay.Duration=[TimeSpan]::FromMilliseconds(320)
-            $script:HeroShift.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty,$ax)
-            $script:HeroShift.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty,$ay)
-        }.GetNewClosure()
-        $script:Window.Add_MouseMove($heroMove)
+        [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($heroImage,[System.Windows.Media.BitmapScalingMode]::LowQuality)
     }
     $navStack=$script:Window.FindName('NavStack')
     $script:Window.FindName('MinBtn').Add_Click({$script:Window.WindowState='Minimized'})
@@ -1705,6 +1639,8 @@ try {
         $handler={Set-Page $name}.GetNewClosure(); $button.Add_Click($handler)
         $script:NavButtons[$name]=$button; [void]$navStack.Children.Add($button)
     }
+    $script:Window.FindName('MinBtn').Template=$script:ModernButtonTemplate
+    $script:Window.FindName('CloseBtn').Template=$script:ModernButtonTemplate
     Set-Page 'graphics'
     Set-Page 'home'
     [void]$script:Window.ShowDialog()

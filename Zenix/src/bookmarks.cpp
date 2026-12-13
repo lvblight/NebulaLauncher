@@ -7,6 +7,9 @@ struct Mark { std::string name; Vector3 pos; float heading; };
 std::vector<Mark> g_marks;
 int g_listMenu = -1, g_markMenu = -1, g_sel = -1;
 double g_deleteArmed = 0;
+bool g_autoWaypoint = false, g_autoHasWaypoint = false, g_autoPending = false;
+Vector3 g_autoLastWaypoint{}, g_autoTarget{};
+double g_autoNextPoll = 0;
 
 // Undo Last Teleport: the spots you left, newest last.
 struct Spot { Vector3 pos; float heading; };
@@ -57,14 +60,44 @@ void undoTeleport() {
     util::notify(g_undo.empty() ? "Back where you were" : "Back where you were (%zu more to undo)", g_undo.size());
 }
 
+bool teleportWaypoint(Vector3 pos) {
+    teleport::Request r;
+    r.to = pos;
+    r.mode = teleport::Mode::Ground;
+    r.label = i18n::tr("the waypoint");
+    return teleport::go(r);
+}
+
 // Waypoint: the ground under it (teleport.cpp). The waypoint's own height, when it has one, is tried first.
 void waypoint() {
     if (!HUD::IS_WAYPOINT_ACTIVE()) return util::notify("No waypoint set");
-    teleport::Request r;
-    r.to = MAP::_GET_WAYPOINT_COORDS();
-    r.mode = teleport::Mode::Ground;
-    r.label = i18n::tr("the waypoint");
-    teleport::go(r);
+    const Vector3 pos = MAP::_GET_WAYPOINT_COORDS();
+    if (g_autoWaypoint) {
+        g_autoLastWaypoint = pos;
+        g_autoHasWaypoint = true;
+        g_autoPending = false;  // the manual teleport covers this marker change
+    }
+    teleportWaypoint(pos);
+}
+
+void tickAutoWaypoint(double now) {
+    if (!g_autoWaypoint) {
+        g_autoHasWaypoint = g_autoPending = false;
+        return;
+    }
+    if (now < g_autoNextPoll) return;
+    g_autoNextPoll = now + 0.25;
+    if (!HUD::IS_WAYPOINT_ACTIVE()) {
+        g_autoHasWaypoint = g_autoPending = false;
+        return;
+    }
+    const Vector3 pos = MAP::_GET_WAYPOINT_COORDS();
+    if (!g_autoHasWaypoint || std::hypot(pos.x - g_autoLastWaypoint.x, pos.y - g_autoLastWaypoint.y) > 6.f) {
+        g_autoLastWaypoint = g_autoTarget = pos;
+        g_autoHasWaypoint = g_autoPending = true;
+    }
+    if (!g_autoPending || jobs::busy() || teleport::busy()) return;
+    if (teleportWaypoint(g_autoTarget)) g_autoPending = false;
 }
 
 // "X Y Z" (or "X Y": find the ground). Returns 3 or 2 numbers read, 0 if neither.
@@ -93,6 +126,7 @@ void tickHotkeys() {
     if (ui::textInputActive() || ui::capturingKey()) return;
     if (ui::hotkeyPressed(ui::Hotkey::Waypoint)) waypoint();
     else if (ui::hotkeyPressed(ui::Hotkey::UndoTeleport)) undo();
+    tickAutoWaypoint(util::now());
 }
 
 std::vector<locations::Place> list() {
@@ -129,6 +163,10 @@ int buildMenu() {
     g_markMenu = ui::create("Bookmark", "bookmark");
 
     ui::get(teleportM)
+        .toggle("Auto Teleport to Waypoint", &g_autoWaypoint,
+                "Teleport once when a map waypoint is set or moved. Turning it on also uses the current waypoint. "
+                "The switch is session-only and off at every game start.")
+        .noSave()
         .action("Teleport to Waypoint", "Puts you on the ground at the waypoint (or on the water) once it has loaded.", [] { waypoint(); })
         .action("Undo Last Teleport", "Go back to where you were before your last teleport (waypoint, bookmark, coordinates, "
                 "Go to Ped, Move Player to Camera, teleport gun). Press again to keep going back, up to 10 jumps.",
