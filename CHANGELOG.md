@@ -1,5 +1,15 @@
 ﻿# Notes de version
 
+## 1.1.0
+
+- Ajoute une mise à jour VODKA manuelle, vérifiée par SHA-256 et installée à côté de l'ancien moteur; les réglages, sauvegardes et caches gardent leurs chemins.
+- Ajoute le profil Radeon RDNA 2+ expérimental de VODKA 0.7+, FSR en upscaler, et les générateurs FSR/XeSS 2× en option quand les runtimes sont présents.
+- Étend la détection VRAM aux valeurs du registre Windows et à davantage de modèles NVIDIA, AMD et Intel Arc pour choisir une résolution et des textures adaptées.
+- Ajoute les modes DLSS/FSR et modèles DLSS Auto, K, L et M; K est choisi pour RTX 20/30, tandis qu'Auto laisse le moteur/pilote décider sur RTX 40/50.
+- Remplace le profil automatique sur fichiers existants par une action manuelle. Le profil vise une image plus nette, un coût VRAM réduit sur 8 Go, et désactive flou de mouvement / profondeur de champ.
+- Ajoute la préparation de shaders VODKA 0.7+ en modes Équilibré, Complet et Rapide; retire le plafond fixe de workers en jeu afin que VODKA adapte la charge à la mémoire disponible.
+- Ne promet pas la suppression de tous les freezes; conserve un avertissement sur les limites liées aux pilotes, mods, stockage et scènes.
+
 ## 1.0.6
 
 - Profils automatiques RTX 30/40/50 pour installations neuves; sauvegarde les réglages avant application et conserve les profils déjà personnalisés.

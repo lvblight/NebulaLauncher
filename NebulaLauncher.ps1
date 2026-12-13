@@ -45,7 +45,7 @@ function Read-VodkaConfig {
         $dataDir = Join-Path $script:AppDataPath 'game-data'
         $script:Config = [pscustomobject]@{
             paths = [pscustomobject]@{ gameDir=$gameDir; dataDir=$dataDir; cacheDir=(Join-Path $script:AppDataPath 'cache'); bindings=(Join-Path $dataDir 'bindings.ini'); larpExe=(Join-Path $script:RuntimeRoot 'vodka.exe') }
-        launch = [pscustomobject]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='K'; rt='hardware' }
+        launch = [pscustomobject]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; shaderPrepMode='balanced'; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='default'; rt='hardware' }
         }
     }
     if ($null -eq $script:Config.paths) { $script:Config | Add-Member -NotePropertyName paths -NotePropertyValue ([pscustomobject]@{}) -Force }
@@ -59,7 +59,7 @@ function Read-VodkaConfig {
     if ([string]::IsNullOrWhiteSpace($dataDir)) { $dataDir = Join-Path $script:AppDataPath 'game-data'; $script:Config.paths | Add-Member -NotePropertyName dataDir -NotePropertyValue $dataDir -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.cacheDir)) { $script:Config.paths | Add-Member -NotePropertyName cacheDir -NotePropertyValue (Join-Path $script:AppDataPath 'cache') -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.bindings)) { $script:Config.paths | Add-Member -NotePropertyName bindings -NotePropertyValue (Join-Path $dataDir 'bindings.ini') -Force }
-    $launchDefaults = [ordered]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='K'; rt='hardware'; nebulaAutoProfileKey='' }
+    $launchDefaults = [ordered]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; shaderPrepMode='balanced'; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='default'; rt='hardware' }
     foreach ($entry in $launchDefaults.GetEnumerator()) { if ($null -eq $script:Config.launch.PSObject.Properties[$entry.Key]) { $script:Config.launch | Add-Member -NotePropertyName $entry.Key -NotePropertyValue $entry.Value -Force } }
     if ([string]$script:Config.launch.dlssPreset -match '^[a-z]$') { $script:Config.launch.dlssPreset = ([string]$script:Config.launch.dlssPreset).ToUpperInvariant() }
 
@@ -140,9 +140,10 @@ function Install-NebulaRuntime {
             $runner = Join-Path $extract 'vodka.exe'
             $runtimeScript = Join-Path $extract 'scripts\get-runtimes.ps1'
             if (-not (Test-Path -LiteralPath $runner -PathType Leaf) -or -not (Test-Path -LiteralPath $runtimeScript -PathType Leaf)) { throw 'Le paquet officiel est incomplet; aucune installation partielle ne sera conservée.' }
-            $components = @('D3D12','DLSS','Streamline','SDL3')
-            $gpu = Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)RTX\s*(20|30|40|50)\d{2}' } | Select-Object -First 1
-            if ($gpu) { $components += @('MFG','XeSS') }
+            $components = @('D3D12','FSR','SDL3')
+            $gpu = Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)NVIDIA|RTX|AMD|Radeon|Intel.*Arc' } | Select-Object -First 1
+            if ($gpu -and $gpu.Name -match '(?i)RTX\s*(20|30|40|50)\d{2}') { $components += @('DLSS','Streamline','MFG','XeSS') }
+            elseif ($gpu -and $gpu.Name -match '(?i)AMD|Radeon|Intel.*Arc') { $components += 'XeSS' }
             & $runtimeScript -Destination $extract -Components $components
             $tag = [string]$release.tag_name
             $safeVersion = $tag -replace '[^A-Za-z0-9._-]',''
@@ -176,6 +177,22 @@ function Install-NebulaRuntime {
     if ($script:RuntimeInstallError) { throw "Préparation automatique impossible : $($script:RuntimeInstallError)" }
     if (-not (Test-Path -LiteralPath $script:RuntimeInstallPath -PathType Leaf)) { throw 'Le moteur téléchargé est introuvable après préparation.' }
     return [string]$script:RuntimeInstallPath
+}
+
+function Update-NebulaEngine {
+    if ((Get-GameProcess).Count -gt 0) { Message 'Ferme le jeu avant de changer le moteur VODKA utilisé par Nebula.' 'Mise à jour VODKA' 'Warning'; return }
+    try {
+        $newCore = Install-NebulaRuntime
+        $script:Config.paths | Add-Member -NotePropertyName larpExe -NotePropertyValue $newCore -Force
+        Save-Json $script:ConfigPath $script:Config
+        $versionFile = Join-Path (Split-Path -Parent $newCore) 'CHANGELOG.md'
+        $newVersion = 'inconnue'
+        if (Test-Path -LiteralPath $versionFile) {
+            $first = Get-Content -LiteralPath $versionFile -TotalCount 8 | Where-Object { $_ -match '^##\s+\d+\.\d+\.\d+' } | Select-Object -First 1
+            if ($first -match '^##\s+(\d+\.\d+\.\d+)') { $newVersion = $Matches[1] }
+        }
+        Message ('VODKA ' + $newVersion + ' est installé à côté de l’ancien moteur. Redémarre Nebula pour recharger ses fonctions. Les réglages du jeu, les sauvegardes et le cache restent dans leurs dossiers actuels.') 'Moteur VODKA mis à jour' 'Information'
+    } catch { Message ('Mise à jour VODKA impossible : ' + $_.Exception.Message) 'Mise à jour VODKA' 'Error' }
 }
 
 function Ensure-XeMfgRuntime {
@@ -282,7 +299,7 @@ function Get-VodkaVersion {
 }
 
 function Get-HardwareProfile {
-    $gpuName = 'Carte NVIDIA non détectée'
+    $gpuName = 'Carte graphique non détectée'
     $cpuName = 'Processeur non détecté'
     $driverVersion = ''
     $vramGb = 0
@@ -314,27 +331,54 @@ function Get-HardwareProfile {
             if ($smiRow -match '^\s*(.+?),\s*(\d+)\s*MiB,\s*(.+?)\s*$') { $gpuName = $Matches[1].Trim(); $vramGb = [int][Math]::Round(([double]$Matches[2] / 1024)); $driverVersion = $Matches[3].Trim(); break }
         } catch { }
     }
+    if ($vramGb -eq 0 -and $gpuRow) {
+        # Display driver registry values retain the full memory size on cards where WMI truncates AdapterRAM.
+        $displayClass = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+        $pnpId = [string]$gpuRow.PNPDeviceID
+        try {
+            foreach ($adapterKey in Get-ChildItem -LiteralPath $displayClass -ErrorAction Stop | Where-Object { $_.PSChildName -match '^\d{4}$' }) {
+                $adapterInfo = Get-ItemProperty -LiteralPath $adapterKey.PSPath -ErrorAction SilentlyContinue
+                if (-not $adapterInfo) { continue }
+                $matchingId = [string]$adapterInfo.MatchingDeviceId
+                $driverDesc = [string]$adapterInfo.DriverDesc
+                $sameAdapter = ($matchingId -and $pnpId.StartsWith($matchingId,[StringComparison]::OrdinalIgnoreCase)) -or ($driverDesc -and $driverDesc -eq $gpuName)
+                if (-not $sameAdapter) { continue }
+                $registryBytes = $adapterInfo.'HardwareInformation.qwMemorySize'
+                if ($registryBytes -is [byte[]] -and $registryBytes.Length -ge 8) { $registryBytes = [BitConverter]::ToUInt64($registryBytes,0) }
+                if (-not $registryBytes) { $registryBytes = $adapterInfo.'HardwareInformation.MemorySize' }
+                $registryBytes = [long]$registryBytes
+                if ($registryBytes -ge 1GB -and $registryBytes -le 128GB) { $vramGb = [int][Math]::Round($registryBytes / 1GB); break }
+            }
+        } catch { }
+    }
+    if ($vramGb -eq 0 -and $gpuRow) {
+        # AdapterRAM is 32-bit on this WMI class and can truncate cards with 4+ GiB.
+        $adapterBytes = 0L
+        try { $adapterBytes = [long]$gpuRow.AdapterRAM } catch { }
+        if ($adapterBytes -gt 0 -and $adapterBytes -lt 4GB) { $vramGb = [int][Math]::Round($adapterBytes / 1GB) }
+    }
     if ($vramGb -eq 0) {
-        if ($gpuName -match '(?i)RTX\s*3060\s*Ti') { $vramGb = 8 }
-        elseif ($gpuName -match '(?i)RTX\s*3060.*8\s*GB') { $vramGb = 8 }
-        elseif ($gpuName -match '(?i)RTX\s*3060(?:\D|$)') { $vramGb = 12 }
-        elseif ($gpuName -match '(?i)RTX\s*(3050|4060|5060)(?:\D|$)') { $vramGb = 8 }
-        elseif ($gpuName -match '(?i)RTX\s*(3060\s*Ti|3070|3070\s*Ti)(?:\D|$)') { $vramGb = 8 }
-        elseif ($gpuName -match '(?i)RTX\s*3080\s*Ti') { $vramGb = 12 }
-        elseif ($gpuName -match '(?i)RTX\s*3080(?:\D|$)') { $vramGb = 10 }
-        elseif ($gpuName -match '(?i)RTX\s*(3090\s*Ti|3090)(?:\D|$)') { $vramGb = 24 }
-        elseif ($gpuName -match '(?i)RTX\s*4070(?:\D|$)') { $vramGb = 12 }
-        elseif ($gpuName -match '(?i)RTX\s*4080(?:\D|$)') { $vramGb = 16 }
-        elseif ($gpuName -match '(?i)RTX\s*4090(?:\D|$)') { $vramGb = 24 }
-        elseif ($gpuName -match '(?i)RTX\s*5070(?:\D|$)') { $vramGb = 12 }
-        elseif ($gpuName -match '(?i)RTX\s*5080(?:\D|$)') { $vramGb = 16 }
-        elseif ($gpuName -match '(?i)RTX\s*5090(?:\D|$)') { $vramGb = 32 }
+        $vramModels = @(
+            @{ Pattern='(?i)RTX\s*5090'; Gb=32 }, @{ Pattern='(?i)RTX\s*5080'; Gb=16 }, @{ Pattern='(?i)RTX\s*5070\s*Ti'; Gb=16 }, @{ Pattern='(?i)RTX\s*5070'; Gb=12 },
+            @{ Pattern='(?i)RTX\s*5060\s*Ti.*16\s*GB'; Gb=16 }, @{ Pattern='(?i)RTX\s*5060\s*Ti'; Gb=8 }, @{ Pattern='(?i)RTX\s*(5060|5050)'; Gb=8 },
+            @{ Pattern='(?i)RTX\s*4090'; Gb=24 }, @{ Pattern='(?i)RTX\s*(4080\s*Super|4080)'; Gb=16 }, @{ Pattern='(?i)RTX\s*4070\s*Ti\s*Super'; Gb=16 }, @{ Pattern='(?i)RTX\s*(4070\s*Ti|4070\s*Super|4070)'; Gb=12 }, @{ Pattern='(?i)RTX\s*4060\s*Ti.*16\s*GB'; Gb=16 }, @{ Pattern='(?i)RTX\s*4060\s*Ti'; Gb=8 }, @{ Pattern='(?i)RTX\s*4060'; Gb=8 },
+            @{ Pattern='(?i)RTX\s*3090'; Gb=24 }, @{ Pattern='(?i)RTX\s*3080\s*Ti'; Gb=12 }, @{ Pattern='(?i)RTX\s*3080\s*12\s*GB'; Gb=12 }, @{ Pattern='(?i)RTX\s*3080'; Gb=10 }, @{ Pattern='(?i)RTX\s*(3070\s*Ti|3070|3060\s*Ti)'; Gb=8 }, @{ Pattern='(?i)RTX\s*3060.*8\s*GB'; Gb=8 }, @{ Pattern='(?i)RTX\s*3060'; Gb=12 }, @{ Pattern='(?i)RTX\s*3050'; Gb=8 },
+            @{ Pattern='(?i)RX\s*9070\s*XT'; Gb=16 }, @{ Pattern='(?i)RX\s*9070'; Gb=16 }, @{ Pattern='(?i)RX\s*9060\s*XT.*8\s*GB'; Gb=8 }, @{ Pattern='(?i)RX\s*9060\s*XT'; Gb=16 },
+            @{ Pattern='(?i)RX\s*7900\s*XTX'; Gb=24 }, @{ Pattern='(?i)RX\s*7900\s*XT'; Gb=20 }, @{ Pattern='(?i)RX\s*(7900\s*GRE|7800\s*XT|7600\s*XT)'; Gb=16 }, @{ Pattern='(?i)RX\s*7700\s*XT'; Gb=12 }, @{ Pattern='(?i)RX\s*7600'; Gb=8 },
+            @{ Pattern='(?i)RX\s*(6750\s*XT|6700\s*XT)'; Gb=12 }, @{ Pattern='(?i)RX\s*6700'; Gb=10 }, @{ Pattern='(?i)RX\s*(6650\s*XT|6600\s*XT|6600)'; Gb=8 }, @{ Pattern='(?i)RX\s*(6500\s*XT|6400)'; Gb=4 },
+            @{ Pattern='(?i)ARC\s*B580'; Gb=12 }, @{ Pattern='(?i)ARC\s*B570'; Gb=10 }, @{ Pattern='(?i)ARC\s*A770'; Gb=16 }, @{ Pattern='(?i)ARC\s*(A750|A580)'; Gb=8 }, @{ Pattern='(?i)ARC\s*A380'; Gb=6 }
+        )
+        foreach ($model in $vramModels) { if ($gpuName -match $model.Pattern) { $vramGb = [int]$model.Gb; break } }
     }
     $isRtx50 = $gpuName -match '(?i)RTX\s*50\d{2}'
     $isRtx40 = $gpuName -match '(?i)RTX\s*40\d{2}'
     $isRtx30 = $gpuName -match '(?i)RTX\s*30\d{2}'
     $isRtx20 = $gpuName -match '(?i)RTX\s*20\d{2}'
     $isNvidiaRtx = $gpuName -match '(?i)RTX\s*\d{4}'
+    $isRadeon = $gpuName -match '(?i)AMD|Radeon'
+    $isRadeonRdna2Plus = [bool]($isRadeon -and $gpuName -match '(?i)RX\s*(6|7|9)\d{3}')
+    $vodkaVersionParsed = [version]'0.0.0'
+    $vodkaSupportsRadeon = [bool]([version]::TryParse([string]$script:VodkaVersion,[ref]$vodkaVersionParsed) -and $vodkaVersionParsed -ge [version]'0.7.0')
     $target3070Profile = [bool]($gpuName -match '(?i)RTX\s*3070(?:\D|$)' -and $vramGb -eq 8 -and $ramGb -ge 32 -and $cpuName -match '(?i)Ryzen\s+7\s+5800X')
     $hasMfgUnlocker = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll')
     $nativeMfg = [bool]$isRtx50
@@ -343,6 +387,8 @@ function Get-HardwareProfile {
     # Keep third-party MFG opt-in on RTX 30 generally; enable 2x only for the verified 3070 target profile.
     if ($isRtx30) { $useMfgUnlocker = [bool]($target3070Profile -and $mfgUnlockerAvailable) }
     $hasStreamline = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'streamline')
+    $hasFsr = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'fsr')
+    $hasXeSsfG = (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'xess\libxess_fg.dll')) -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'xess\libxell.dll'))
     if ($nativeMfg -and $hasStreamline) { $frameGeneration = '2x' }
     elseif ($hasStreamline -and $isRtx40) { $frameGeneration = '2x' }
     elseif ($hasStreamline -and $useMfgUnlocker) { $frameGeneration = '2x' }
@@ -352,51 +398,32 @@ function Get-HardwareProfile {
     else { $resolution = '1920x1080' }
     $upscalerMode = if ($resolution -eq '3840x2160') { 'performance' } else { 'quality' }
     if ($cpuCores -ge 12) { $workers = 8 } elseif ($cpuCores -ge 8) { $workers = 7 } elseif ($cpuCores -ge 6) { $workers = 5 } else { $workers = 5 }
-    $textureDetail = if ($vramGb -gt 0 -and $vramGb -le 8) { '1 level down' } else { 'default' }
+    $textureDetail = if ($vramGb -eq 0 -or $vramGb -le 8) { '1 level down' } else { 'default' }
     $hasDlss = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss')
     if ($isNvidiaRtx -and $hasDlss) { $preferredUpscaler = 'dlss' }
-    elseif ($gpuName -match '(?i)AMD|Radeon' -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'fsr'))) { $preferredUpscaler = 'fsr' }
-    elseif ($gpuName -match '(?i)Intel.*Arc' -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'xess'))) { $preferredUpscaler = 'xess' }
+    elseif ($isRadeon -and $hasFsr) { $preferredUpscaler = 'fsr' }
+    elseif ($hasFsr) { $preferredUpscaler = 'fsr' }
     else { $preferredUpscaler = 'default' }
     $vramLabel = if ($vramGb -gt 0) { "$vramGb GB" } else { 'VRAM inconnue' }
     $ramLabel = if ($ramGb -gt 0) { "$ramGb GB RAM" } else { 'RAM inconnue' }
     $summary = "$gpuName / $vramLabel • $cpuName • $ramLabel • Frame Generation $frameGeneration"
-    $featureNote = if ($nativeMfg -and $hasStreamline) { 'RTX 50 : génération native DLSS; 2× par défaut pour la latence et la stabilité. Les multiplicateurs supérieurs dépendent du runtime et du pilote.' } elseif ($isRtx30 -and $useMfgUnlocker -and $hasStreamline) { 'RTX 30 : DLSS Super Resolution; Frame Generation tierce limitée aux modes validés par Unlocker et XeMFG.' } elseif ($isRtx30) { 'RTX 30 : DLSS Super Resolution fonctionne; Frame Generation tierce reste désactivée par défaut.' } elseif ($isRtx40 -and $useMfgUnlocker -and $hasStreamline) { 'RTX 40 : DLSS Super Resolution et Frame Generation 2×; XeMFG/Unlocker peut exposer des multiplicateurs additionnels validés.' } elseif ($isRtx40 -and $hasStreamline) { 'RTX 40 : DLSS Super Resolution et Frame Generation native 2×.' } elseif (($isRtx50 -or $isRtx40 -or $isRtx30) -and -not $hasStreamline) { 'Le runtime Streamline manque : Frame Generation reste désactivée; DLSS Super Resolution reste disponible si son runtime est installé.' } else { 'Profil basé sur le matériel détecté; une fonction incompatible est désactivée.' }
+    if ($nativeMfg -and $hasStreamline) { $featureNote = 'RTX 50 : DLSS natif; 2× conseillé par défaut. Les multiplicateurs supérieurs augmentent les images générées, pas le rythme de rendu réel.' }
+    elseif ($isRtx30 -and $useMfgUnlocker -and $hasStreamline) { $featureNote = 'RTX 30 : DLSS SR; Frame Generation 2× via Unlocker uniquement avec XeMFG vérifié. Le modèle K reste le choix léger pour cette génération.' }
+    elseif ($isRtx30) { $featureNote = 'RTX 30 : DLSS SR; M/L peuvent coûter davantage sans FP8. Le modèle K offre un bon équilibre; FG tierce reste désactivée par défaut.' }
+    elseif ($isRtx40 -and $useMfgUnlocker -and $hasStreamline) { $featureNote = 'RTX 40 : DLSS SR et FG 2×; les options Unlocker sont limitées aux runtimes vérifiés.' }
+    elseif ($isRtx40 -and $hasStreamline) { $featureNote = 'RTX 40 : DLSS SR et FG 2×. Auto laisse VODKA et le pilote choisir selon le mode de rendu.' }
+    elseif ($isNvidiaRtx -and ($hasFsr -or $hasXeSsfG)) { $featureNote = 'RTX : FSR/XeSS Frame Generation 2× est disponible en option avec les runtimes; le profil laisse cette génération désactivée par défaut.' }
+    elseif ($isRadeonRdna2Plus -and $vodkaSupportsRadeon) { $featureNote = 'Radeon RDNA 2+ avec VODKA 0.7+ : prise en charge expérimentale. FSR est le profil par défaut; FG FSR/XeSS 2× reste optionnelle et dépend des runtimes.' }
+    elseif ($isRadeon) { $featureNote = 'Support Radeon expérimental dans VODKA 0.7+ pour RX 6000/7000/9000; cette carte ou cette version n’est pas confirmée. Utilise FSR/Auto et garde la Frame Generation désactivée.' }
+    elseif (($isRtx50 -or $isRtx40 -or $isRtx30) -and -not $hasStreamline) { $featureNote = 'Streamline manque : Frame Generation désactivée; DLSS Super Resolution reste disponible si son runtime est installé.' }
+    else { $featureNote = 'Profil prudent basé sur le matériel détecté; les fonctions non confirmées restent désactivées.' }
+    $preferredFrameGenerator = if ($isRadeon -and $hasFsr) { 'fsr' } elseif ($isNvidiaRtx -and $hasStreamline) { 'dlss' } elseif ($isRadeon -and $hasXeSsfG) { 'xess' } elseif ($hasFsr) { 'fsr' } else { 'dlss' }
+    $radeonFrameGeneration = [bool]($isRadeonRdna2Plus -and $vodkaSupportsRadeon -and ($hasFsr -or $hasXeSsfG))
     return [pscustomobject]@{
         GpuName=$gpuName; VramGb=$vramGb; DriverVersion=$driverVersion; CpuName=$cpuName; CpuCores=$cpuCores; LogicalProcessors=$logicalProcessors; CompileJobs=[int][Math]::Max(2,[Math]::Min(24,[Math]::Round($logicalProcessors * 0.75))); RamGb=$ramGb
         Resolution=$resolution; FrameGeneration=$frameGeneration; FrameRate='60'; UpscalerMode=$upscalerMode; TextureDetail=$textureDetail
-        Workers=$workers; RayTracing='hardware'; NativeMfg=$nativeMfg; IsNvidiaRtx=$isNvidiaRtx; IsRtx20=$isRtx20; IsRtx30=$isRtx30; IsRtx40=$isRtx40; IsTarget3070Profile=$target3070Profile; HasDlss=$hasDlss; HasStreamline=$hasStreamline; MfgUnlockerAvailable=$mfgUnlockerAvailable; SupportsFrameGeneration=[bool]($hasStreamline -and ($nativeMfg -or $isRtx40 -or $mfgUnlockerAvailable)); PreferredUpscaler=$preferredUpscaler
-        MaxFrameGeneration=$(if($hasStreamline -and $nativeMfg){'6x'}elseif($hasStreamline -and $mfgUnlockerAvailable){'4x'}elseif($hasStreamline -and $isRtx40){'2x'}else{'off'}); UseMfgUnlocker=$useMfgUnlocker; Summary=$summary; FeatureNote=$featureNote
-    }
-}
-
-function Get-FirstRunHardwareProfileKey {
-    $hw = $script:HardwareProfile
-    if ($hw.IsTarget3070Profile -and $hw.HasDlss -and $hw.MfgUnlockerAvailable -and $hw.HasStreamline -and [string]$script:XeMfgStatus -like 'XeMFG prêt*') {
-        return 'rtx3070-5800x-32gb-v2'
-    }
-    if ($hw.IsNvidiaRtx -and ($hw.IsRtx30 -or $hw.IsRtx40 -or $hw.IsRtx50) -and $hw.HasDlss) {
-        $model = ([string]$hw.GpuName -replace '[^A-Za-z0-9]+','-').Trim('-').ToLowerInvariant()
-        return ('gpu-auto-v1-' + $model)
-    }
-    return ''
-}
-
-function Apply-FirstRunHardwareProfile {
-    $profileKey = Get-FirstRunHardwareProfileKey
-    if ([string]::IsNullOrWhiteSpace($profileKey) -or [string]$script:Config.launch.nebulaAutoProfileKey -eq $profileKey) { return }
-    if ((Get-GameProcess).Count -gt 0) { return }
-    # Keep any existing personal tuning. The automatic preset is only seeded into a fresh/default settings file.
-    if ($profileKey -ne 'rtx3070-5800x-32gb-v2' -and (Test-Path -LiteralPath $script:SettingsPath)) {
-        $existing = Read-Ini $script:SettingsPath
-        foreach ($key in @('upscaler','upscaler_mode','frame_generator','frame_generation','frame_rate','texture_detail','ray_tracing','graphics')) {
-            if ($existing.ContainsKey($key) -and -not [string]::IsNullOrWhiteSpace([string]$existing[$key]) -and [string]$existing[$key] -ne 'default') { return }
-        }
-    }
-    Set-DrivingPreset -Quiet
-    if (Save-CurrentSettings) {
-        $script:Config.launch.nebulaAutoProfileKey = $profileKey
-        Save-Json $script:ConfigPath $script:Config
+        Workers=$workers; RayTracing='hardware'; NativeMfg=$nativeMfg; IsNvidiaRtx=$isNvidiaRtx; IsRadeon=$isRadeon; IsRadeonRdna2Plus=$isRadeonRdna2Plus; SupportsRadeonCore=$vodkaSupportsRadeon; IsRtx20=$isRtx20; IsRtx30=$isRtx30; IsRtx40=$isRtx40; IsRtx50=$isRtx50; IsTarget3070Profile=$target3070Profile; HasDlss=$hasDlss; HasStreamline=$hasStreamline; HasFsr=$hasFsr; HasXeSsfG=$hasXeSsfG; MfgUnlockerAvailable=$mfgUnlockerAvailable; SupportsFrameGeneration=[bool](($hasStreamline -and ($nativeMfg -or $isRtx40 -or $mfgUnlockerAvailable)) -or $radeonFrameGeneration -or $hasFsr); PreferredUpscaler=$preferredUpscaler; PreferredFrameGenerator=$preferredFrameGenerator; DlssPreset=$(if($isRtx20 -or $isRtx30){'K'}else{'default'})
+        MaxFrameGeneration=$(if($hasStreamline -and $nativeMfg){'6x'}elseif($hasStreamline -and $mfgUnlockerAvailable){'4x'}elseif($hasStreamline -and $isRtx40){'2x'}elseif($radeonFrameGeneration -or $hasFsr){'2x'}else{'off'}); UseMfgUnlocker=$useMfgUnlocker; Summary=$summary; FeatureNote=$featureNote
     }
 }
 
@@ -564,9 +591,12 @@ function Get-ComboValue($Combo) {
 
 function Set-DrivingPreset([switch]$Quiet) {
     $hw = $script:HardwareProfile
-    if ($null -eq $script:Config.launch.PSObject.Properties['dlssPreset']) { $script:Config.launch | Add-Member -NotePropertyName dlssPreset -NotePropertyValue 'K' -Force }
-    else { $script:Config.launch.dlssPreset = 'K' }
-    if($script:Controls.ContainsKey('dlssPreset')) { Select-Combo $script:Controls['dlssPreset'] 'K' }
+    $modelPreset = [string]$hw.DlssPreset
+    if ([string]::IsNullOrWhiteSpace($modelPreset)) { $modelPreset = 'default' }
+    if ($null -eq $script:Config.launch.PSObject.Properties['dlssPreset']) { $script:Config.launch | Add-Member -NotePropertyName dlssPreset -NotePropertyValue $modelPreset -Force }
+    else { $script:Config.launch.dlssPreset = $modelPreset }
+    if($script:Controls.ContainsKey('dlssPreset')) { Select-Combo $script:Controls['dlssPreset'] $modelPreset }
+    if($script:Controls.ContainsKey('frame_generator')) { Select-Combo $script:Controls['frame_generator'] ([string]$hw.PreferredFrameGenerator) }
     if($script:Controls.ContainsKey('frame_generation')) { Select-Combo $script:Controls['frame_generation'] ([string]$hw.FrameGeneration) }
     if($hw.IsRtx30 -and $hw.UseMfgUnlocker -and $script:Controls.ContainsKey('frame_generator')) { Select-Combo $script:Controls['frame_generator'] 'dlss' }
     if($script:Controls.ContainsKey('resolution')) { Select-Combo $script:Controls['resolution'] ([string]$hw.Resolution) }
@@ -574,16 +604,19 @@ function Set-DrivingPreset([switch]$Quiet) {
     if($script:Controls.ContainsKey('upscaler_mode')) { Select-Combo $script:Controls['upscaler_mode'] ([string]$hw.UpscalerMode) }
     if($script:Controls.ContainsKey('frame_rate')) { Select-Combo $script:Controls['frame_rate'] ([string]$hw.FrameRate) }
     if($script:Controls.ContainsKey('subrenderWorkers')) { Select-Combo $script:Controls['subrenderWorkers'] ([string]$hw.Workers) }
+    if($script:Controls.ContainsKey('shaderPrepMode')) { Select-Combo $script:Controls['shaderPrepMode'] 'balanced' }
     if($script:Controls.ContainsKey('texture_detail')) { Select-Combo $script:Controls['texture_detail'] ([string]$hw.TextureDetail) }
     if($script:Controls.ContainsKey('memory_saver') -and $hw.RamGb -le 32) { Select-Combo $script:Controls['memory_saver'] 'auto' }
+    if($script:Controls.ContainsKey('ray_tracing') -and ($hw.VramGb -eq 0 -or $hw.VramGb -le 8)) { Select-Combo $script:Controls['ray_tracing'] 'reduced' }
     if($script:Controls.ContainsKey('draw_scale')) { Select-Combo $script:Controls['draw_scale'] '0.9' }
     if($script:Controls.ContainsKey('crowd_density')) { Select-Combo $script:Controls['crowd_density'] '0.75' }
     if($script:Controls.ContainsKey('traffic_density')) { Select-Combo $script:Controls['traffic_density'] '0.75' }
     if($script:Controls.ContainsKey('upscaler_sharpening')) { Select-Combo $script:Controls['upscaler_sharpening'] '0.4' }
-    foreach($key in @('motion_blur','aim_vignette')) { if($script:Controls.ContainsKey($key)) { Select-Combo $script:Controls[$key] 'off' } }
+    foreach($key in @('motion_blur','depth_of_field','aim_vignette')) { if($script:Controls.ContainsKey($key)) { Select-Combo $script:Controls[$key] 'off' } }
+    if(-not $hw.IsNvidiaRtx -and $script:Controls.ContainsKey('reflex')) { Select-Combo $script:Controls['reflex'] 'default' }
     if($script:Controls.ContainsKey('lazyPipelines')) { $script:Controls['lazyPipelines'].IsChecked = $false }
     if($script:Controls.ContainsKey('useMfgUnlocker')) { $script:Controls['useMfgUnlocker'].IsChecked = [bool]$hw.UseMfgUnlocker }
-    if(-not $Quiet) { Message ('Profil adapté à ' + $hw.GpuName + ' : ' + [string]$hw.Resolution + ', ' + [string]$hw.FrameGeneration + ' Frame Generation. La compilation différée est coupée pour réduire les à-coups lors des premières visites; le premier chargement peut être plus long.') 'Profil matériel Nebula' 'Information' }
+    if(-not $Quiet) { Message ('Profil net/stable adapté à ' + $hw.GpuName + ' : ' + [string]$hw.Resolution + ', ' + [string]$hw.PreferredUpscaler + ' ' + [string]$hw.UpscalerMode + ', Frame Generation ' + [string]$hw.FrameGeneration + '. Enregistre-le seulement si tu veux l’utiliser; Nebula crée une copie des réglages actuels lors de l’enregistrement.') 'Profil matériel Nebula' 'Information' }
 }
 function ToggleRow([string]$Key,[string]$Title,[string]$Hint,[bool]$Value) {
     $check = New-Object System.Windows.Controls.CheckBox; $check.IsChecked=$Value; $check.Margin=[System.Windows.Thickness]::new(0,8,0,8)
@@ -737,8 +770,7 @@ function New-CinematicBackdrop {
     [void]$copy.Children.Add((Txt 'La nuit est à vous.' 16 '#FFD18D' 'SemiBold'))
     [void]$copy.Children.Add((Txt 'Vice City, silhouettes de Jason et Lucia, voiture animée et cœur de Lucia.' 11 '#D5E0EA'))
     [void]$copy.Children.Add((Txt ($script:HardwareProfile.GpuName + '  •  ' + [string]$script:HardwareProfile.VramGb + ' GB VRAM  •  ' + [string]$script:HardwareProfile.RamGb + ' GB RAM') 10 '#AFC2D2'))
-    $autoProfileKey = [string]$script:Config.launch.nebulaAutoProfileKey
-    $autoProfileLabel = if ($autoProfileKey -eq 'rtx3070-5800x-32gb-v2') { 'RTX 3070 • DLSS QUALITÉ • MFG 2× • PROFIL APPLIQUÉ' } elseif ($autoProfileKey -like 'gpu-auto-v1-*') { 'PROFIL PC AUTOMATIQUE APPLIQUÉ • ' + [string]$script:HardwareProfile.FrameGeneration + ' FG' } else { 'PROFIL AUTO / ' + [string]$script:HardwareProfile.Resolution + ' / FG ' + [string]$script:HardwareProfile.FrameGeneration }
+    $autoProfileLabel = if ($script:HardwareProfile.IsTarget3070Profile) { 'RTX 3070 • PROFIL NET/STABLE DISPONIBLE' } elseif ($script:HardwareProfile.IsRadeonRdna2Plus -and $script:HardwareProfile.SupportsRadeonCore) { 'RADEON • PROFIL FSR EXPÉRIMENTAL DISPONIBLE' } elseif ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasDlss) { 'RTX • PROFIL DLSS DISPONIBLE' } else { 'PROFIL MANUEL / ' + [string]$script:HardwareProfile.Resolution + ' / FG ' + [string]$script:HardwareProfile.FrameGeneration }
     [void]$copy.Children.Add((Txt $autoProfileLabel 10 '#8AF0DE' 'SemiBold'))
     [void]$layout.Children.Add($copy)
     return $layout
@@ -755,7 +787,7 @@ function Page-Home {
     $mode=Get-ComboValue $script:Controls['upscaler_mode']; if([string]::IsNullOrWhiteSpace($mode)){$mode='Default'}
     $generator=Get-ComboValue $script:Controls['frame_generator']; if([string]::IsNullOrWhiteSpace($generator)){$generator='Default'}
     $frames=Get-ComboValue $script:Controls['frame_generation']; if([string]::IsNullOrWhiteSpace($frames)){$frames='Off'}
-    $data=@(@('IMAGE',($upscaler.ToUpperInvariant() + ' • ' + $mode),'Profil chargé automatiquement'),@('MOUVEMENT',($generator.ToUpperInvariant() + ' Frame Gen • ' + $frames),'Cap de base : ' + (Get-ComboValue $script:Controls['frame_rate']) + ' FPS'),@('PIPELINES',$script:PipelinePrepStatus,'Cache dédié au GPU et au pilote'))
+    $data=@(@('IMAGE',($upscaler.ToUpperInvariant() + ' • ' + $mode),'Réglage actuellement sélectionné'),@('MOUVEMENT',($generator.ToUpperInvariant() + ' Frame Gen • ' + $frames),'Cap de base : ' + (Get-ComboValue $script:Controls['frame_rate']) + ' FPS'),@('PIPELINES',$script:PipelinePrepStatus,'Cache dédié au GPU et au pilote'))
     for($i=0;$i -lt 3;$i++) { $card=Panel 16; $inner=New-Object System.Windows.Controls.StackPanel; [void]$inner.Children.Add((Txt $data[$i][0] 9 '#58DCC8' 'Bold')); [void]$inner.Children.Add((Txt $data[$i][1] 14 '#EDF4FA' 'SemiBold')); [void]$inner.Children.Add((Txt $data[$i][2] 10 '#899BAD')); $card.Child=$inner; [System.Windows.Controls.Grid]::SetColumn($card,$i); [void]$grid.Children.Add($card) }
     [void]$script:Stack.Children.Add($grid)
     $disabled=Panel 18; $d=New-Object System.Windows.Controls.StackPanel
@@ -763,7 +795,7 @@ function Page-Home {
     [void]$d.Children.Add((Txt $script:HardwareProfile.FeatureNote 11 '#A8B7C7'))
     $disabled.Child=$d; [void]$script:Stack.Children.Add($disabled)
     $limit=Panel 18; $limitBody=New-Object System.Windows.Controls.StackPanel
-    [void]$limitBody.Children.Add((Txt ('PROFIL AUTO • ' + $script:HardwareProfile.Resolution + ' • FG ' + $script:HardwareProfile.FrameGeneration) 13 '#F0F5F9' 'SemiBold'))
+    [void]$limitBody.Children.Add((Txt ('PROFIL DISPONIBLE • ' + $script:HardwareProfile.Resolution + ' • FG ' + $script:HardwareProfile.FrameGeneration) 13 '#F0F5F9' 'SemiBold'))
     [void]$limitBody.Children.Add((Txt 'Nebula choisit un profil de lancement adapté au GPU détecté. Le jeu garde ses autres options; les changements sont sauvegardés avec retour arrière.' 11 '#B6C5D2'))
     $limit.Child=$limitBody; [void]$script:Stack.Children.Add($limit)
     $actions=New-Object System.Windows.Controls.WrapPanel
@@ -787,10 +819,10 @@ function Page-Graphics {
     [void]$profileBar.Children.Add($profileCombo); [void]$profileBar.Children.Add((Button 'ENREGISTRER CE PROFIL' { Save-Profile }))
     [void]$script:Stack.Children.Add($profileBar)
     $presetCard=Panel 15; $presetBody=New-Object System.Windows.Controls.StackPanel
-    [void]$presetBody.Children.Add((Txt 'PROFIL AUTOMATIQUE DU PC' 13 '#F0F5F9' 'SemiBold'))
+    [void]$presetBody.Children.Add((Txt 'PROFIL COMPATIBLE DU PC' 13 '#F0F5F9' 'SemiBold'))
     [void]$presetBody.Children.Add((Txt $script:HardwareProfile.Summary 11 '#B9C9D6'))
-    [void]$presetBody.Children.Add((Txt ('PC détecté : ' + $script:HardwareProfile.GpuName + ' / ' + $script:HardwareProfile.CpuName + '. Profil automatique : résolution, upscaler, plafond FPS, threads de rendu et Frame Generation compatibles.') 10 '#91A5B8'))
-    [void]$presetBody.Children.Add((Button 'APPLIQUER LE PROFIL COMPATIBLE' { Set-DrivingPreset } $true))
+    [void]$presetBody.Children.Add((Txt ('PC détecté : ' + $script:HardwareProfile.GpuName + ' / ' + $script:HardwareProfile.CpuName + '. Le profil vise une image plus nette, moins de charge VRAM et une préparation des shaders plus régulière. Il ne s’applique que par une action manuelle.') 10 '#91A5B8'))
+    [void]$presetBody.Children.Add((Button 'APPLIQUER LE PROFIL NET / STABLE' { Set-DrivingPreset } $true))
     $presetCard.Child=$presetBody; [void]$script:Stack.Children.Add($presetCard)
     $memoryCard=Panel 14; $memoryBody=New-Object System.Windows.Controls.StackPanel
     [void]$memoryBody.Children.Add((Txt 'MÉMOIRE VIDÉO / AUTO' 12 '#60DFCE' 'Bold'))
@@ -802,13 +834,24 @@ function Page-Graphics {
     [void]$l.Children.Add((Txt 'RENDU / SORTIE' 15 '#F0F5F9' 'SemiBold'))
     [void]$l.Children.Add((ComboRow 'console' 'Profil console' ('Profil actuellement enregistré : ' + [string]$script:Config.launch.console + '.') @(@('Series S','series-s'),@('Series X','series-x'))))
     [void]$l.Children.Add((ComboRow 'resolution' 'Résolution' '1080p réduit la charge de rendu et de mémoire pendant les trajets rapides.' @(@('Auto / Default','default'),@('1080p  •  1920×1080','1920x1080'),@('1440p  •  2560×1440','2560x1440'),@('4K  •  3840×2160','3840x2160'))))
-    [void]$l.Children.Add((ComboRow 'upscaler' 'Upscaler' ('Choix automatique actuel : ' + [string]$script:HardwareProfile.PreferredUpscaler + '. Le cœur VODKA accepte DLSS ou FSR.') @(@('DLSS','dlss'),@('FSR','fsr'),@('Auto / moteur','default'))))
-    [void]$l.Children.Add((ComboRow 'upscaler_mode' 'Mode qualité DLSS / upscaler' 'Choisis qualité, équilibré, performance, Ultra Performance ou DLAA si le moteur le propose.' @(@('Ultra Quality','ultra quality'),@('Quality','quality'),@('Balanced','balanced'),@('Performance','performance'),@('Ultra Performance','ultra performance'),@('Native / DLAA','native'),@('Default','default'))))
-    [void]$l.Children.Add((ComboRow 'dlssPreset' 'DLSS — modèle' 'Preset transmis au moteur au prochain lancement. K reste ton choix actuel; M/L/J demandent un runtime DLSS compatible.' @(@('Automatique','default'),@('M — récent','M'),@('L','L'),@('K — actuel','K'),@('J','J'),@('E — ancien','E'),@('D — ancien','D'),@('C — ancien','C'),@('B — ancien','B'),@('A — ancien','A'))))
+    $upscalerOptions = @(@('Auto / moteur','default'))
+    if ($script:HardwareProfile.HasFsr) { $upscalerOptions = @(@('FSR','fsr')) + $upscalerOptions }
+    if ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasDlss) { $upscalerOptions = @(@('DLSS','dlss')) + $upscalerOptions }
+    [void]$l.Children.Add((ComboRow 'upscaler' 'Upscaler' ('Profil conseillé : ' + [string]$script:HardwareProfile.PreferredUpscaler + '. DLSS pour RTX, FSR pour Radeon; Auto laisse le moteur choisir.') $upscalerOptions))
+    $upscalerModeOptions = @(@('Ultra Quality','ultra quality'),@('Quality','quality'),@('Balanced','balanced'),@('Performance','performance'),@('Ultra Performance','ultra performance'),@('Default','default'))
+    if ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasDlss) { $upscalerModeOptions = @(@('Native / DLAA','native')) + $upscalerModeOptions }
+    [void]$l.Children.Add((ComboRow 'upscaler_mode' 'Mode qualité DLSS / FSR' 'Qualité garde plus de détails; Balanced/Performance réduisent la charge GPU et VRAM au prix d’un peu de finesse. DLAA utilise la résolution native.' $upscalerModeOptions))
+    [void]$l.Children.Add((ComboRow 'dlssPreset' 'DLSS — modèle' 'Auto laisse VODKA et le pilote choisir selon le mode. K est recommandé sur RTX 20/30; M/L peuvent coûter davantage sans FP8. Garde tes choix actuels sauf si tu appliques le profil.' @(@('Auto / moteur','default'),@('M — récent','M'),@('L — ultra performance','L'),@('K — équilibré RTX 20/30','K'),@('J','J'),@('E — ancien','E'),@('D — ancien','D'),@('C — ancien','C'),@('B — ancien','B'),@('A — ancien','A'))))
+    if (-not $script:HardwareProfile.IsNvidiaRtx) { $script:Controls['dlssPreset'].IsEnabled = $false }
     $left.Child=$l; [System.Windows.Controls.Grid]::SetColumn($left,0); [void]$grid.Children.Add($left)
     $right=Panel 20; $r=New-Object System.Windows.Controls.StackPanel
     [void]$r.Children.Add((Txt 'MOUVEMENT / DÉTAIL' 15 '#F0F5F9' 'SemiBold'))
-    [void]$r.Children.Add((ComboRow 'frame_generator' 'Générateur' 'DLSS utilise Streamline. XeMFG fournit les DLL auxiliaires au MFG Unlocker; ce runtime ne remplace pas un upscaler XeSS.' @(@('DLSS','dlss'),@('FSR','fsr'))))
+    $frameGeneratorOptions = @()
+    if ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasStreamline) { $frameGeneratorOptions += ,@('DLSS','dlss') }
+    if ($script:HardwareProfile.HasFsr) { $frameGeneratorOptions += ,@('FSR','fsr') }
+    if ($script:HardwareProfile.HasXeSsfG -and ($script:HardwareProfile.IsNvidiaRtx -or $script:HardwareProfile.IsRadeonRdna2Plus)) { $frameGeneratorOptions += ,@('XeSS','xess') }
+    if ($frameGeneratorOptions.Count -eq 0) { $frameGeneratorOptions = @(@('FSR — runtime à installer','fsr')) }
+    [void]$r.Children.Add((ComboRow 'frame_generator' 'Générateur' 'DLSS pour RTX; FSR et XeSS 2× sur Radeon RDNA 2+ avec VODKA 0.7+. La génération reste désactivée par défaut sur Radeon.' $frameGeneratorOptions))
     $frameHint = 'Profil auto : ' + [string]$script:HardwareProfile.FrameGeneration + '. Les multiplicateurs élevés peuvent ajouter latence et images fantômes.'
     if ($script:HardwareProfile.IsRtx30) { $frameHint = 'RTX 30 : MFG tiers désactivé par défaut; active-le seulement si Unlocker et runtimes sont validés.' }
     if ($script:HardwareProfile.IsTarget3070Profile) { $frameHint = 'Profil RTX 3070 : DLSS + MFG 2× si XeMFG est validé. Les modes élevés peuvent ajouter latence et images fantômes.' }
@@ -818,7 +861,9 @@ function Page-Graphics {
     if ($script:HardwareProfile.MaxFrameGeneration -eq '6x') { $frameOptions += @(@('5×','5x'),@('6×','6x')) }
     [void]$r.Children.Add((ComboRow 'frame_generation' 'Frame Generation' $frameHint $frameOptions))
     [void]$r.Children.Add((ComboRow 'reflex' 'NVIDIA Reflex' 'Réduit la file de rendu quand disponible.' @(@('Boost','boost'),@('On','on'),@('Off','off'),@('Default','default'))))
-    [void]$r.Children.Add((Txt 'Le profil DLSS utilise le modèle K pour mieux stabiliser les détails en mouvement.' 10 '#75DACA'))
+    if (-not $script:HardwareProfile.IsNvidiaRtx) { $script:Controls['reflex'].IsEnabled = $false }
+    $dlssNote = if ($script:HardwareProfile.IsRtx20 -or $script:HardwareProfile.IsRtx30) { 'RTX 20/30 : le modèle K garde un bon équilibre qualité / temps GPU; les modèles M/L sont plus lourds sur ces cartes.' } else { 'Auto suit le choix du moteur et du pilote; modifie le modèle uniquement si tu compares le rendu sur ta carte.' }
+    [void]$r.Children.Add((Txt $dlssNote 10 '#75DACA'))
     [void]$r.Children.Add((ComboRow 'texture_detail' 'Textures' ('Auto : ' + [string]$script:HardwareProfile.TextureDetail + ' sur ' + [string]$script:HardwareProfile.VramGb + ' Go pour limiter les rechargements en conduite.') @(@('Auto / Default','default'),@('Full','full'),@('1 niveau en moins','1 level down'),@('2 niveaux en moins','2 levels down'))))
     [void]$r.Children.Add((ComboRow 'draw_scale' 'Distance de dessin' '90% réduit légèrement les appels de rendu en déplacement; réglable en direct avec F10.' @(@('100%','1.0'),@('90%','0.9'),@('80%','0.8'),@('70%','0.7'),@('60%','0.6'))))
     [void]$r.Children.Add((ComboRow 'crowd_density' 'Densité de foule' 'Réduit modérément les PNJ et leur charge CPU en ville.' @(@('100%','1.0'),@('85%','0.85'),@('75%','0.75'),@('65%','0.65'),@('50%','0.5'))))
@@ -833,9 +878,10 @@ function Page-Graphics {
     $advanced=Panel 20; $a=New-Object System.Windows.Controls.StackPanel
     [void]$a.Children.Add((Txt 'OPTIONS VODKA' 15 '#F0F5F9' 'SemiBold'))
     [void]$a.Children.Add((ComboRow 'subrenderWorkers' 'Workers de rendu' ('Profil auto : ' + [string]$script:HardwareProfile.Workers + ' workers pour ' + [string]$script:HardwareProfile.CpuName + '.') @(@('5','5'),@('6','6'),@('7','7'),@('8','8'))))
+    [void]$a.Children.Add((ComboRow 'shaderPrepMode' 'Préparation shaders / pipelines' 'Équilibré prépare les compute shaders et les pipelines déjà utilisés; Complet prépare davantage avant de jouer; Rapide traduit sans précompiler les pipelines.' @(@('Équilibré — conseillé','balanced'),@('Complet — plus long','full'),@('Rapide — compilation en jeu','fast'))))
     [void]$a.Children.Add((ComboRow 'ray_tracing' 'Ray tracing' 'Valeurs natives du cœur : défaut, réduit, complet ou désactivé. Le mode complet coûte plus de FPS.' @(@('Défaut du jeu','default'),@('Réduit','reduced'),@('Complet','full'),@('Désactivé','off'))))
     $mfgHint = if($script:HardwareProfile.IsTarget3070Profile) { 'Activé en MFG 2× pour le profil RTX 3070 si XeMFG est vérifié; les autres RTX 30 le gardent désactivé par défaut.' } else { 'Option tierce; RTX 30 la garde désactivée par défaut. XeMFG et ses runtimes doivent être présents.' }
-    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Peuvent réduire le temps de préparation mais créer des saccades quand un nouveau pipeline est demandé; désactivés dans le profil automatique.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Peut réduire la latence sans V-Sync.'),@('perfOverlay','HUD au lancement','Le raccourci VODKA en jeu reste F9.'),@('autoMinimize','Réduire Nebula après lancement','Masquer lʼinterface pendant le jeu pour limiter son activité graphique.'),@('ultrawide','Ultrawide','Activer les correctifs dʼécran large VODKA.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker',$mfgHint))) {
+    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Peuvent réduire le temps de préparation mais créer des saccades quand un nouveau pipeline est demandé; désactivés dans le profil net/stable.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Peut réduire la latence sans V-Sync.'),@('perfOverlay','HUD au lancement','Le raccourci VODKA en jeu reste F9.'),@('autoMinimize','Réduire Nebula après lancement','Masquer lʼinterface pendant le jeu pour limiter son activité graphique.'),@('ultrawide','Ultrawide','Activer les correctifs dʼécran large VODKA.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker',$mfgHint))) {
         $toggleKey=[string]$entry[0]
         [void]$a.Children.Add((ToggleRow $toggleKey $entry[1] $entry[2] ([bool]$script:Config.launch.$toggleKey)))
     }
@@ -870,7 +916,7 @@ function Save-Profile {
     $profiles=@(); if(Test-Path $script:ProfilePath){try{$profiles=@(Get-Content $script:ProfilePath -Raw | ConvertFrom-Json)}catch{}}
     $profiles=@($profiles | Where-Object {$_.name -ne $name})
     $values=[ordered]@{}
-    foreach($key in @('console','resolution','upscaler','upscaler_mode','dlssPreset','ray_tracing','perfOverlayMode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','memory_saver','draw_scale','crowd_density','traffic_density','frame_rate','hdr','subrenderWorkers','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')) {
+    foreach($key in @('console','resolution','upscaler','upscaler_mode','dlssPreset','shaderPrepMode','ray_tracing','perfOverlayMode','upscaler_sharpening','frame_generator','frame_generation','reflex','texture_detail','memory_saver','draw_scale','crowd_density','traffic_density','frame_rate','hdr','subrenderWorkers','motion_blur','depth_of_field','vignette','aim_vignette','dark_edges','heat_haze')) {
         if($script:Controls.ContainsKey($key)){ $values[$key]=[string]$script:Controls[$key].SelectedItem.Tag }
     }
     foreach($key in @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','autoMinimize','ultrawide','weatherFix','skipIntro','useMfgUnlocker')) { $values[$key]=[bool]$script:Controls[$key].IsChecked }
@@ -897,6 +943,7 @@ function Save-CurrentSettings {
         $script:Config.launch.resolution=([string]$script:Controls.resolution.SelectedItem.Tag)
         $script:Config.launch.subrenderWorkers=[int]$script:Controls.subrenderWorkers.SelectedItem.Tag
         $script:Config.launch.dlssPreset=[string]$script:Controls.dlssPreset.SelectedItem.Tag
+        $script:Config.launch.shaderPrepMode=[string]$script:Controls.shaderPrepMode.SelectedItem.Tag
         $script:Config.launch.perfOverlayMode=[string]$script:Controls.perfOverlayMode.SelectedItem.Tag
         foreach($key in @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','autoMinimize','ultrawide','weatherFix','skipIntro','useMfgUnlocker')){$script:Config.launch.$key=[bool]$script:Controls[$key].IsChecked}
         $script:Config.launch.perfOverlay=[bool]($script:Controls.perfOverlay.IsChecked -and $script:Config.launch.perfOverlayMode -ne 'off')
@@ -940,7 +987,12 @@ function Invoke-PipelinePrewarm {
     try { $gameStamp = [string](Get-Item -LiteralPath $script:GameExe).LastWriteTimeUtc.Ticks } catch { }
     $coreStamp = 'unknown'
     try { $coreStamp = [string](Get-Item -LiteralPath $script:CorePath).LastWriteTimeUtc.Ticks } catch { }
-    $signature = $script:HardwareProfile.GpuName + '|' + $script:HardwareProfile.DriverVersion + '|' + $gameStamp + '|' + $coreStamp
+    $mode = [string]$script:Config.launch.shaderPrepMode
+    if ($mode -notin @('full','balanced','fast')) { $mode = 'balanced' }
+    $vodkaPrepVersion = [version]'0.0.0'
+    [void][version]::TryParse([string]$script:VodkaVersion,[ref]$vodkaPrepVersion)
+    $effectiveMode = if ($vodkaPrepVersion -ge [version]'0.7.0') { $mode } else { 'full' }
+    $signature = $script:HardwareProfile.GpuName + '|' + $script:HardwareProfile.DriverVersion + '|' + $gameStamp + '|' + $coreStamp + '|' + $effectiveMode
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try { $key = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature)))).Replace('-','').Substring(0,16) } finally { $sha.Dispose() }
     $marker = Join-Path $cacheDir ('.nebula-pipelines-' + $key + '.ready')
@@ -948,7 +1000,7 @@ function Invoke-PipelinePrewarm {
     if ((Get-GameProcess).Count -gt 0) { $script:PipelinePrepStatus = 'Préparation ignorée car le jeu tourne déjà; compilation à la demande.'; return }
     $prepInfo = [pscustomobject]@{
         CorePath=$script:CorePath; CoreRoot=$script:CoreRoot; GameDir=[string]$script:Config.paths.gameDir
-        DataDir=[string]$script:Config.paths.dataDir; CacheDir=$cacheDir; Jobs=[int]$script:HardwareProfile.CompileJobs
+        DataDir=[string]$script:Config.paths.dataDir; CacheDir=$cacheDir; Jobs=[int]$script:HardwareProfile.CompileJobs; Mode=$effectiveMode; Version=[string]$vodkaPrepVersion
         LogDir=$script:LogPath; Marker=$marker
     }
     New-Item -ItemType Directory -Path $script:LogPath -Force | Out-Null
@@ -960,7 +1012,7 @@ function Invoke-PipelinePrewarm {
     $form.Width = 560; $form.Height = 170; $form.StartPosition = 'CenterScreen'; $form.FormBorderStyle = 'FixedDialog'
     $form.ControlBox = $false; $form.MaximizeBox = $false; $form.MinimizeBox = $false; $form.TopMost = $true
     $label = New-Object System.Windows.Forms.Label
-    $label.Text = 'Première préparation du cache shaders / pipelines VODKA. Cela peut dépasser deux minutes; le cache sera réutilisé ensuite.'
+    $label.Text = 'Préparation VODKA ' + $effectiveMode + ' du cache shaders/pipelines. Le premier passage peut être long; le cache sera réutilisé ensuite.'
     $label.AutoSize = $false; $label.Left = 22; $label.Top = 20; $label.Width = 500; $label.Height = 54
     $bar = New-Object System.Windows.Forms.ProgressBar
     $bar.Style = 'Marquee'; $bar.MarqueeAnimationSpeed = 24; $bar.Left = 22; $bar.Top = 88; $bar.Width = 500; $bar.Height = 22
@@ -969,7 +1021,11 @@ function Invoke-PipelinePrewarm {
     $doWork = {
         param($sender,$eventArgs)
         try {
-            $argsText = 'prepare-shaders --pipelines --jobs ' + [string]$prepInfo.Jobs + ' "' + $prepInfo.GameDir + '"'
+            if ($prepInfo.Mode -in @('full','balanced','fast') -and [version]$prepInfo.Version -ge [version]'0.7.0') {
+                $argsText = 'prepare-shaders "' + $prepInfo.GameDir + '" --prepare-mode ' + $prepInfo.Mode
+            } else {
+                $argsText = 'prepare-shaders --pipelines --jobs ' + [string]$prepInfo.Jobs + ' "' + $prepInfo.GameDir + '"'
+            }
             $psi = New-Object System.Diagnostics.ProcessStartInfo
             $psi.FileName = $prepInfo.CorePath; $psi.Arguments = $argsText; $psi.WorkingDirectory = $prepInfo.CoreRoot
             $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
@@ -990,7 +1046,7 @@ function Invoke-PipelinePrewarm {
         [IO.File]::WriteAllText($errLog,([string]$result.Error + [Environment]::NewLine + [string]$result.Stderr),[Text.UTF8Encoding]::new($false))
         if ($result.ExitCode -eq 0) {
             [IO.File]::WriteAllText($prepInfo.Marker,((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + [Environment]::NewLine),[Text.UTF8Encoding]::new($false))
-            $script:PipelinePrepStatus = 'Pipelines précompilés; cache spécifique au GPU et au pilote.'
+            $script:PipelinePrepStatus = if ($prepInfo.Mode -eq 'fast') { 'Shaders traduits; les pipelines non préparés seront compilés à la demande.' } else { 'Préparation ' + $prepInfo.Mode + ' terminée; cache spécifique au GPU et au pilote.' }
         } else {
             $script:PipelinePrepStatus = 'Précompilation indisponible; VODKA compilera les pipelines à la demande.'
         }
@@ -1014,18 +1070,23 @@ function Start-GameDirect {
     if($script:Controls.ContainsKey('upscaler') -and (Get-ComboValue $script:Controls.upscaler) -eq 'dlss' -and -not (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss'))){Message 'Runtime DLSS absent du dossier VODKA. Vérifie les runtimes avant de lancer.' 'Runtime DLSS manquant' 'Error';return}
     if($script:Controls.ContainsKey('frame_generator') -and (Get-ComboValue $script:Controls.frame_generator) -eq 'dlss' -and (Get-ComboValue $script:Controls.frame_generation) -ne 'off' -and -not (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'streamline'))){Message 'Streamline est absent. Installe ce runtime ou désactive Frame Generation avant de lancer.' 'Streamline manquant' 'Error';return}
     $frameSelection = if($script:Controls.ContainsKey('frame_generation')){Get-ComboValue $script:Controls.frame_generation}else{'off'}
+    $frameGenerator = if($script:Controls.ContainsKey('frame_generator')){Get-ComboValue $script:Controls.frame_generator}else{'dlss'}
     $mfgPath = Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll'
     $mfgEnabled = $script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgPath)
     $xeMfgReady = [string]$script:XeMfgStatus -like 'XeMFG prêt*'
-    $frameGenSupported = [bool]($script:HardwareProfile.IsRtx40 -or $script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.MfgUnlockerAvailable -and $mfgEnabled -and $xeMfgReady))
+    $frameGenSupported = $false
+    if ($frameGenerator -eq 'dlss') { $frameGenSupported = [bool]($script:HardwareProfile.IsRtx40 -or $script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.MfgUnlockerAvailable -and $mfgEnabled -and $xeMfgReady)) }
+    elseif ($frameGenerator -eq 'fsr') { $frameGenSupported = [bool]$script:HardwareProfile.HasFsr }
+    elseif ($frameGenerator -eq 'xess') { $frameGenSupported = [bool]($script:HardwareProfile.HasXeSsfG -and ($script:HardwareProfile.IsNvidiaRtx -or ($script:HardwareProfile.IsRadeonRdna2Plus -and $script:HardwareProfile.SupportsRadeonCore))) }
     if($frameSelection -ne 'off' -and -not $frameGenSupported) {
         Select-Combo $script:Controls.frame_generation 'off'
-        Message 'Cette carte ne prend pas en charge le générateur choisi avec les composants détectés. Nebula le désactive pour éviter un échec au démarrage.' 'Mode graphique compatible' 'Warning'
-    } elseif($frameSelection -in @('3x','4x','5x','6x') -and -not ($script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.MfgUnlockerAvailable -and $mfgEnabled -and $xeMfgReady))) {
+        Message 'Ce générateur ou ses runtimes ne sont pas confirmés pour cette carte et cette version de VODKA. Nebula le désactive pour éviter un échec au démarrage.' 'Mode graphique compatible' 'Warning'
+    } elseif($frameGenerator -eq 'dlss' -and $frameSelection -in @('3x','4x','5x','6x') -and -not ($script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.MfgUnlockerAvailable -and $mfgEnabled -and $xeMfgReady))) {
         Select-Combo $script:Controls.frame_generation '2x'
         Message 'Le mode multi-images choisi nécessite le MFG-Unlocker compatible ou une RTX 50 native. Nebula limite ce PC à 2×.' 'Frame Generation limitée' 'Warning'
     }
     if(-not (Save-CurrentSettings)){return}
+    Invoke-PipelinePrewarm
     if($script:Controls.ContainsKey('modsEnabled')) {
         $script:LocalSettings.modsEnabled=[bool]$script:Controls.modsEnabled.IsChecked
         $script:LocalSettings.modsDirectory=[string]$script:Controls.modsDirectory.Text
@@ -1057,9 +1118,7 @@ function Start-GameDirect {
         LARP_DLSS_PRESET=$(if($launch.dlssPreset -and $launch.dlssPreset -ne 'default'){[string]$launch.dlssPreset}else{$null})
         LARP_TEXTURE_DETAIL=[string]$ini.texture_detail
         LARP_SUBRENDER_WORKERS=[string]$launch.subrenderWorkers
-        LARP_IN_WORLD_PIPELINE_WORKERS='2'
-        # VODKA documents that retaining extra base pipelines can lengthen startup and raise RAM use.
-        # Keep its adaptive/selective default so cold startup does not do optional extra work.
+        # Leave VODKA's adaptive background worker scheduling in control of RAM/VRAM pressure.
         LARP_KEEP_GRAPHICS_PIPELINES=$null
         LARP_ASYNC_COMPUTE=$(if($launch.asyncCompute){'1'}else{'0'})
         LARP_LAZY_PIPELINES=$(if($launch.lazyPipelines){'1'}else{$null})
@@ -1227,27 +1286,32 @@ function Page-Mods {
 }
 
 function Page-Tools {
-    [void]$script:Stack.Children.Add((Header 'TOOLS / RUNTIME' 'Outils & chemins' 'Nebula prépare son moteur automatiquement; son interface séparée nʼest pas nécessaire.'))
+    [void]$script:Stack.Children.Add((Header 'TOOLS / RUNTIME' 'Outils & chemins' 'Nebula utilise VODKA directement; tu peux installer manuellement la dernière version vérifiée.'))
     $paths=Panel 20; $p=New-Object System.Windows.Controls.StackPanel
     [void]$p.Children.Add((Txt 'FICHIERS ACTIFS' 15 '#F0F5F9' 'SemiBold'))
     [void]$p.Children.Add((Txt ('MOTEUR VODKA ' + $script:VodkaVersion + ' • ' + $script:CorePath) 10 '#BBC8D6'))
     [void]$p.Children.Add((Txt ('JEU : ' + [string]$script:Config.paths.gameDir) 10 '#BBC8D6'))
     [void]$p.Children.Add((Txt ('PARAMÈTRES : ' + $script:SettingsPath) 10 '#BBC8D6'))
     [void]$p.Children.Add((Txt ('SAUVEGARDES : ' + $script:SaveRoot) 10 '#BBC8D6'))
+    [void]$p.Children.Add((Button 'INSTALLER LA DERNIÈRE VERSION VODKA' { Update-NebulaEngine } $true))
     $paths.Child=$p; [void]$script:Stack.Children.Add($paths)
     $health=Panel 20; $h=New-Object System.Windows.Controls.StackPanel
     [void]$h.Children.Add((Txt 'PRÉ-VÉRIFICATION DE LANCEMENT' 14 '#F0F5F9' 'SemiBold'))
-    foreach($check in @(
-        @('Cœur VODKA', $script:CorePath),
-        @('Exécutable du jeu', $script:GameExe),
-        @('Direct3D 12 runtime', (Join-Path $script:CoreRoot 'D3D12')),
-        @('Shader replacements', (Join-Path $script:CoreRoot 'shader-replace')),
-        @('DLSS runtime', (Join-Path $script:CoreRoot 'dlss')),
-        @('Streamline', (Join-Path $script:CoreRoot 'streamline')),
-        @('MFG-Unlocker', (Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll')),
-        @('XeMFG (libxess_fg + libxell)', (Join-Path $script:CoreRoot 'mfg\RTXMFG-XeSS\libxess_fg.dll')),
-        @('Dossier de progression', $script:SaveRoot)
-    )) {
+    $runtimeChecks = New-Object 'System.Collections.Generic.List[object]'
+    [void]$runtimeChecks.Add(@('Cœur VODKA', $script:CorePath))
+    [void]$runtimeChecks.Add(@('Exécutable du jeu', $script:GameExe))
+    [void]$runtimeChecks.Add(@('Direct3D 12 runtime', (Join-Path $script:CoreRoot 'D3D12')))
+    [void]$runtimeChecks.Add(@('Shader replacements', (Join-Path $script:CoreRoot 'shader-replace')))
+    if ($script:HardwareProfile.IsNvidiaRtx) {
+        [void]$runtimeChecks.Add(@('DLSS runtime', (Join-Path $script:CoreRoot 'dlss')))
+        [void]$runtimeChecks.Add(@('Streamline', (Join-Path $script:CoreRoot 'streamline')))
+        [void]$runtimeChecks.Add(@('MFG-Unlocker', (Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll')))
+        [void]$runtimeChecks.Add(@('XeMFG (libxess_fg + libxell)', (Join-Path $script:CoreRoot 'mfg\RTXMFG-XeSS\libxess_fg.dll')))
+    }
+    if ($script:HardwareProfile.HasFsr) { [void]$runtimeChecks.Add(@('FSR runtime', (Join-Path $script:CoreRoot 'fsr'))) }
+    if ($script:HardwareProfile.HasXeSsfG -and ($script:HardwareProfile.IsNvidiaRtx -or $script:HardwareProfile.IsRadeonRdna2Plus)) { [void]$runtimeChecks.Add(@('XeSS Frame Generation', (Join-Path $script:CoreRoot 'xess\libxess_fg.dll'))) }
+    [void]$runtimeChecks.Add(@('Dossier de progression', $script:SaveRoot))
+    foreach($check in $runtimeChecks) {
         $ok=Test-Path -LiteralPath $check[1]
         $state=if($ok){'PRÉSENT'}else{'ABSENT'}
         $color=if($ok){'#6FE0C8'}else{'#FF9D8F'}
@@ -1263,7 +1327,8 @@ function Page-Tools {
     $runtime=Panel 20; $r=New-Object System.Windows.Controls.StackPanel
     [void]$r.Children.Add((Txt 'TOUCHES EN JEU' 14 '#F0F5F9' 'SemiBold'))
     [void]$r.Children.Add((Txt 'F9  HUD Nebula FPS / VRAM  •  F10  réglages en jeu  •  Alt+Entrée  plein écran fenêtré' 11 '#C1CEDA'))
-    [void]$r.Children.Add((Txt 'Nebula prépare le moteur vérifié si besoin, puis démarre le jeu directement. Aucune interface de launcher séparée nʼest requise.' 11 '#A8B7C6'))
+    [void]$r.Children.Add((Txt 'Nebula utilise le moteur VODKA installé, conserve les caches, prépare les shaders selon le mode choisi et démarre le jeu directement.' 11 '#A8B7C6'))
+    if ($script:HardwareProfile.IsRadeon) { [void]$r.Children.Add((Txt 'AMD Radeon RDNA 2+ : support expérimental dans VODKA 0.7+. Profil FSR, Frame Generation FSR/XeSS 2× facultative; DLSS et Reflex restent indisponibles.' 11 '#FFBD96' 'SemiBold')) }
     $dlss5Note = if ($script:HardwareProfile.IsRtx50) { 'DLSS 5 exige une RTX 50 et une intégration explicite du jeu; un simple ajout de DLL ne suffit pas.' } else { 'DLSS 5 nécessite une RTX 50; sur ce GPU, Nebula utilise les options DLSS réellement disponibles.' }
     [void]$r.Children.Add((Txt $dlss5Note 11 '#FFBD96' 'SemiBold'))
     [void]$r.Children.Add((Button 'LANCER LE JEU DIRECT' { Start-GameDirect } $true))
@@ -1278,7 +1343,7 @@ try {
     New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
     $parsedVodkaVersion = [version]'0.0.0'
     if ([version]::TryParse([string]$script:VodkaVersion,[ref]$parsedVodkaVersion) -and $parsedVodkaVersion -lt [version]'0.6.3') { Invoke-PipelinePrewarm }
-    else { $script:PipelinePrepStatus = 'Cache conservé; VODKA ' + $script:VodkaVersion + ' gère la préparation des pipelines au démarrage.' }
+    else { $script:PipelinePrepStatus = 'Cache conservé; Nebula préparera les shaders en mode ' + [string]$script:Config.launch.shaderPrepMode + ' avant la première session.' }
     [xml]$xaml=@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -1411,7 +1476,6 @@ try {
         $script:NavButtons[$name]=$button; [void]$navStack.Children.Add($button)
     }
     Set-Page 'graphics'
-    Apply-FirstRunHardwareProfile
     Set-Page 'home'
     [void]$script:Window.ShowDialog()
 } catch {

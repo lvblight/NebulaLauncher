@@ -6,7 +6,7 @@ Lanceur Windows avec détection matérielle, réglages et profils Nebula locaux,
 
 Téléchargez `NebulaLauncher.exe` depuis la dernière publication GitHub et placez-le dans un dossier utilisateur. Au premier lancement, Nebula réutilise la configuration VODKA existante si elle est présente. Sinon, il demande le dossier de jeu une seule fois, puis télécharge l'archive officielle du moteur VODKA et les runtimes nécessaires depuis leurs éditeurs. Nebula vérifie le SHA-256 du moteur et utilise le script de vérification officiel pour les runtimes. Le moteur est conservé dans `%LOCALAPPDATA%\NebulaLauncher\engine`; l'interface `vodka-launcher.exe` n'est pas installée. Une connexion Internet est nécessaire pour cette préparation initiale. Les fichiers du jeu restent fournis par l'utilisateur.
 
-Le profil RTX 30/40/50 s'applique automatiquement une fois sur une installation neuve ou des réglages encore par défaut. Les paramètres déjà personnalisés sont conservés, puis archivés avant chaque écriture. L'ancien profil ciblé RTX 3070 / Ryzen 7 5800X garde sa règle spécifique lorsqu'il détecte une configuration correspondante. Les options de la page Graphiques et les profils Nebula sont sauvegardés localement.
+Le profil « net / stable » est proposé pour la carte détectée, mais ne s'applique qu'après une action manuelle. Nebula ne réécrit jamais un `settings.ini` déjà présent au démarrage. Quand tu enregistres des options, Nebula archive d'abord la configuration et les réglages actuels. Les choix graphiques et profils restent locaux.
 
 ## Mises à jour
 
@@ -14,34 +14,36 @@ Nebula vérifie le manifeste HTTPS de la dernière publication à chaque démarr
 
 Pour publier une version, créez une publication GitHub avec un tag `vX.Y.Z`; GitHub Actions compile l'exécutable, calcule le SHA-256 et ajoute le manifeste et le binaire à la publication.
 
+Dans Outils, **Installer la dernière version VODKA** récupère l'archive de la publication officielle, vérifie son SHA-256, installe le moteur à côté de l'ancien puis bascule Nebula vers celui-ci. Cette action est manuelle; elle conserve les dossiers de réglages, sauvegardes et cache.
+
 ## Limites
 
-Le profil choisit les options disponibles dans le moteur récupéré par Nebula et selon le matériel détecté. Le frame generation peut augmenter le compteur affiché sans augmenter au même niveau les images rendues; il ne garantit pas l'absence de saccades, de flou ou de latence. Les performances dépendent du jeu, du pilote, des caches et de la scène.
+Le profil choisit les options disponibles dans le moteur récupéré par Nebula et selon le matériel détecté. Une préparation des shaders peut réduire les saccades de première visite, mais ne peut pas éliminer chaque freeze; pilotes, mods, stockage et scènes chargées comptent aussi. Frame Generation augmente les images affichées sans accélérer au même niveau le rendu du jeu et peut ajouter latence ou artefacts.
 
-## Profil conduite urbaine
+## Profil net / stable
 
-Sur les cartes de 8 Go, le profil vise au plus 1440p lorsque l’écran le permet, avec DLSS Qualité, le modèle K, une limite de rendu de 60 FPS et les textures un cran plus bas. Il réduit légèrement la distance de dessin (90 %) et la densité de foule/trafic (75 %) pour limiter les pics pendant les trajets. Les réglages restent modifiables dans Nebula et dans le panneau F10 du moteur.
+Le profil manuel vise une image nette avec une charge plus régulière : DLSS Qualité sur RTX, FSR Qualité sur Radeon, limite de rendu à 60 FPS, netteté modérée, flou de mouvement et profondeur de champ désactivés. Sur une carte de 8 Go, il plafonne la sortie à 1440p, baisse les textures d'un niveau et réduit le ray tracing. Il réduit aussi légèrement la distance de dessin (90 %) et la densité de foule/trafic (75 %). Chaque réglage reste modifiable dans Nebula et dans le panneau F10 du moteur.
 
-Sur RTX 30, DLSS Super Resolution reste disponible, mais la génération d’images NVIDIA n’est pas prise en charge nativement. Nebula laisse le MFG tiers désactivé sur ces cartes, sauf pour le profil ciblé RTX 3070 / Ryzen 7 5800X / 32 Go : il sélectionne DLSS et MFG 2× si l’Unlocker et les runtimes XeMFG sont vérifiés. Les images générées ne remplacent pas les images rendues et peuvent ajouter latence, contours ou saccades; aucun multiplicateur ne garantit un FPS fixe.
+Sur RTX 20/30, le modèle DLSS K garde un bon équilibre de qualité et de coût GPU; M/L restent proposés pour comparaison, mais peuvent coûter davantage sans FP8. Sur RTX 40/50, Auto laisse le moteur et le pilote choisir un modèle selon le mode. DLSS propose Ultra Quality, Quality, Balanced, Performance, Ultra Performance et DLAA quand le runtime le permet. Le profil RTX 3070 / Ryzen 7 5800X / 32 Go garde MFG 2× en option seulement si Unlocker et XeMFG sont vérifiés.
 
-Le cœur VODKA actuellement pris en charge accepte DLSS ou FSR pour l'upscaling. XeSS n'est pas un choix d'upscaler dans ce cœur; les runtimes Intel téléchargés par Nebula sont des composants auxiliaires de XeMFG/Unlocker. Le HUD F9 est intégré au cœur et affiche les mesures du jeu sans installer d'overlay séparé.
+Avec VODKA 0.7+, les Radeon RDNA 2 et ultérieures sont prises en charge à titre expérimental. Nebula choisit FSR; FSR et XeSS Frame Generation 2× restent des options séparées, désactivées par défaut. Les GPU Intel restent non confirmés par VODKA. XeSS n'est pas un choix d'upscaler ici; son runtime sert à la génération d'images. Le HUD F9 intégré affiche FPS et mesures sans installer d'overlay tiers.
 
-Sur une RTX 3070 8 Go avec Ryzen 7 5800X et au moins 32 Go de RAM, Nebula détecte cette configuration et applique le profil conduite une fois par version de profil : DLSS Qualité à 1440p au plus, modèle K, MFG 2× quand XeMFG est validé, plafond de rendu 60 FPS, textures un cran plus bas, distance 90 %, foule et trafic 75 %. Avant l’écriture, il archive l’ancienne configuration et le fichier de réglages du jeu dans `%LOCALAPPDATA%\NebulaLauncher\config-backups`. Les prochains démarrages ne réécrivent pas les choix faits ensuite par le joueur.
+Sur une RTX 3070 8 Go avec Ryzen 7 5800X et au moins 32 Go de RAM, le profil manuel garde DLSS Quality à 1440p au plus, modèle K, textures un cran plus bas, ray tracing réduit, plafond 60 FPS, distance 90 %, foule/trafic 75 %, et MFG 2× seulement si XeMFG est validé. Il désactive le flou de mouvement et la profondeur de champ, règle une netteté modérée et utilise une préparation de shaders équilibrée. Rien n'est appliqué à une configuration existante sans action manuelle; un enregistrement crée d'abord une copie de sauvegarde.
 
 ## Pipelines
 
-Avec VODKA 0.6.3 ou ultérieur, le moteur prépare les pipelines au démarrage et affiche sa progression. Nebula conserve le cache existant, laisse le moteur gérer ses workers adaptatifs selon le CPU et la RAM, et ne force pas la rétention de pipelines supplémentaires qui peut augmenter l’usage mémoire. La RAM système ne remplace pas la VRAM dédiée. Attends la fin de la bannière avant de charger une partie pour réduire les saccades. Une compilation complète à froid ne peut pas être garantie en 1–2 minutes : le temps dépend du cache, du jeu, du pilote et du PC. Ne supprime pas le cache pour accélérer une mise à jour.
+Avec VODKA 0.7+, Nebula peut préparer les shaders avant de lancer le jeu : **Équilibré** prépare les compute shaders et les pipelines déjà utilisés; **Complet** fait plus de travail en amont; **Rapide** traduit sans précompiler les pipelines. Le cache est conservé et les marqueurs sont propres au GPU, pilote, moteur et mode choisi. Nebula laisse VODKA adapter le travail de fond à la mémoire disponible et ne force aucun budget VRAM ni rétention supplémentaire.
 
 ## XeMFG
 
-Sur les GPU RTX 20 à 50, Nebula vérifie les runtimes Intel XeSS requis par XeMFG. S’ils manquent, il les télécharge depuis la publication officielle Intel, vérifie les SHA-256 de l’archive et des fichiers, puis place `libxess_fg.dll` et `libxell.dll` dans le dossier XeMFG attendu par MFG Unlocker. Les DLL ne sont pas redistribuées depuis GitHub Nebula. Le téléchargement initial peut prendre quelques minutes selon la connexion.
+Sur les GPU RTX, Nebula vérifie les runtimes Intel XeSS requis par XeMFG. Sur Radeon, l'installation initiale récupère les runtimes officiels FSR et XeSS pour les options de VODKA 0.7+. Les téléchargements et composants sont vérifiés par le script officiel; Nebula ne redistribue pas ces DLL sur GitHub.
 
 ## Compilation locale
 
 Sur Windows avec le compilateur .NET Framework fourni avec le système:
 
 ```powershell
-    .\Build-Release.ps1 -Version 1.0.6 -Repository lvblight/NebulaLauncher
+    .\Build-Release.ps1 -Version 1.1.0 -Repository lvblight/NebulaLauncher
 ```
 
 La compilation crée `dist\NebulaLauncher.exe` et `dist\NebulaUpdate.json`.
