@@ -386,6 +386,14 @@ int buildMenu() {
               "(falling snow, string lights, holly and icicles) and a "
               "candy-cane title bar. Custom themes: drop a .ini file in Zenix\\themes and it's "
               "listed here (see themes\\README.txt). A theme file you're editing is re-read as soon as you save it.", persist)
+        .action("Apply Modern Look", "Use Zenix Pulse, the standard readable font and no seasonal snow. Changes menu appearance only.", [] {
+            s.accent = 6;
+            s.pricedown = false;
+            s.snow = false;
+            save();
+            ui::refresh();
+            util::notify(i18n::tr("Modern Zenix appearance applied"));
+        })
         .action("Reload Themes", "Re-scan Zenix\\themes for theme files (also done every time the menu opens).", [] {
             int n = ui::reloadThemes();
             util::notify("%d custom theme%s found", n, i18n::plural(n));

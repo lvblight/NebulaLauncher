@@ -872,7 +872,7 @@ int buildSpawner() {
     ui::get(funnyMenu).rebuild = [](ui::Menu& m) {
         struct Pick { const char* model; };
         static const Pick picks[] = {
-            {"golfcarthotrod"}, {"bulldozer"}, {"forklift"}, {"tractor2"}, {"taco"}, {"bus2"}, {"rhino"}
+            {"golfcarthotrod"}, {"dominatorbuggy"}, {"bulldozer"}, {"forklift"}, {"tractor2"}, {"taco"}, {"bus2"}, {"rhino"}
         };
         for (const Pick& pick : picks) {
             const uint64_t key = util::modelKey(pick.model);

@@ -30,6 +30,12 @@
 
 #include <algorithm>
 #include <map>
+#if defined(_WIN32)
+#include <dxgi1_4.h>
+#include <psapi.h>
+#pragma comment(lib, "dxgi.lib")
+#pragma comment(lib, "psapi.lib")
+#endif
 
 namespace visuals {
 namespace {
@@ -423,6 +429,168 @@ void scan() {
 int g_frames = 0;
 double g_fpsSince = 0;
 float g_fps = 0;
+
+// Nebula's own F10 performance panel. Samples only while open; the overlay does no work in the background.
+bool g_performancePanel = false;
+double g_perfLastFrame = 0, g_perfNextRefresh = 0;
+double g_perfFrameTimes[120] = {};
+size_t g_perfFrameNext = 0, g_perfFrameCount = 0;
+double g_perfLatestMs = 0, g_perfAverageFps = 0, g_perfOneLow = 0, g_perfCpu = 0;
+uint64_t g_perfRamBytes = 0, g_perfVramBytes = 0, g_perfVramBudget = 0;
+std::string g_perfGpu = "GPU / VRAM unavailable";
+std::string g_perfLines[7];
+
+uint32_t alpha(uint32_t colour, float amount);
+
+#if defined(_WIN32)
+uint64_t fileTimeValue(const FILETIME& time) {
+    ULARGE_INTEGER value{};
+    value.LowPart = time.dwLowDateTime;
+    value.HighPart = time.dwHighDateTime;
+    return value.QuadPart;
+}
+
+void refreshProcessMetrics() {
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    memory.cb = sizeof(memory);
+    if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory)))
+        g_perfRamBytes = uint64_t(memory.WorkingSetSize);
+
+    static uint64_t lastCpu = 0;
+    static double lastCpuAt = 0;
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
+        const uint64_t cpu = fileTimeValue(kernel) + fileTimeValue(user);
+        const double now = util::now();
+        if (lastCpuAt > 0 && cpu >= lastCpu) {
+            SYSTEM_INFO info{};
+            GetSystemInfo(&info);
+            const double wall = now - lastCpuAt;
+            const double processors = double(std::max<DWORD>(1, info.dwNumberOfProcessors));
+            if (wall > 0) g_perfCpu = std::min(100.0, double(cpu - lastCpu) / 10000000.0 / (wall * processors) * 100.0);
+        }
+        lastCpu = cpu;
+        lastCpuAt = now;
+    }
+}
+
+void refreshVideoMemory() {
+    g_perfVramBytes = g_perfVramBudget = 0;
+    g_perfGpu = "GPU / VRAM unavailable";
+    IDXGIFactory1* factory = nullptr;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) || !factory) return;
+
+    IDXGIAdapter1* best = nullptr;
+    DXGI_ADAPTER_DESC1 bestDesc{};
+    SIZE_T bestMemory = 0;
+    uint64_t bestUsage = 0, bestBudget = 0;
+    bool bestHasUsage = false;
+    for (UINT index = 0;; ++index) {
+        IDXGIAdapter1* adapter = nullptr;
+        const HRESULT result = factory->EnumAdapters1(index, &adapter);
+        if (result == DXGI_ERROR_NOT_FOUND) break;
+        if (FAILED(result) || !adapter) continue;
+        DXGI_ADAPTER_DESC1 desc{};
+        if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
+            adapter->Release();
+            continue;
+        }
+        uint64_t usage = 0, budget = 0;
+        bool hasUsage = false;
+        IDXGIAdapter3* adapter3 = nullptr;
+        if (SUCCEEDED(adapter->QueryInterface(__uuidof(IDXGIAdapter3), reinterpret_cast<void**>(&adapter3))) && adapter3) {
+            DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+            if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info))) {
+                usage = info.CurrentUsage;
+                budget = info.Budget;
+                hasUsage = true;
+            }
+            adapter3->Release();
+        }
+        // Prefer the adapter this game process is actually using. If DXGI cannot attribute usage,
+        // keep the largest physical adapter's name but report VRAM as unavailable.
+        const bool better = usage > bestUsage || (!best && desc.DedicatedVideoMemory > 0) ||
+            (bestUsage == 0 && usage == 0 && desc.DedicatedVideoMemory > bestMemory);
+        if (better) {
+            if (best) best->Release();
+            best = adapter;
+            bestDesc = desc;
+            bestMemory = desc.DedicatedVideoMemory;
+            bestUsage = usage;
+            bestBudget = budget;
+            bestHasUsage = hasUsage;
+        } else {
+            adapter->Release();
+        }
+    }
+    factory->Release();
+    if (!best) return;
+
+    g_perfGpu = util::toUtf8(std::wstring(bestDesc.Description));
+    if (bestHasUsage && bestUsage > 0) {
+        g_perfVramBytes = bestUsage;
+        g_perfVramBudget = bestBudget;
+    }
+    best->Release();
+}
+#else
+void refreshProcessMetrics() {}
+void refreshVideoMemory() {}
+#endif
+
+void refreshPerformancePanel(double now) {
+    if (!g_performancePanel || now < g_perfNextRefresh) return;
+    g_perfNextRefresh = now + 1.0;
+
+    double samples[120]{};
+    const size_t count = g_perfFrameCount;
+    double sum = 0;
+    for (size_t i = 0; i < count; ++i) {
+        samples[i] = g_perfFrameTimes[i];
+        sum += samples[i];
+    }
+    if (count) {
+        g_perfLatestMs = g_perfFrameTimes[(g_perfFrameNext + 119) % 120] * 1000.0;
+        if (sum > 0) g_perfAverageFps = double(count) / sum;
+        std::sort(samples, samples + count);
+        const size_t slow = std::max<size_t>(1, (count + 99) / 100);
+        double slowSum = 0;
+        for (size_t i = 0; i < slow; ++i) slowSum += samples[count - 1 - i];
+        if (slowSum > 0) g_perfOneLow = double(slow) / slowSum;
+    }
+
+    refreshProcessMetrics();
+    refreshVideoMemory();
+    if (!count) {
+        g_perfLines[0] = i18n::tr("Waiting for frame samples");
+        g_perfLines[1].clear();
+    } else {
+        g_perfLines[0] = util::fmt("%s  %.0f  |  %.1f ms", i18n::tr("FPS").c_str(), g_perfAverageFps, g_perfLatestMs);
+        g_perfLines[1] = util::fmt("%s  %.0f FPS", i18n::tr("1% low").c_str(), g_perfOneLow);
+    }
+    g_perfLines[2] = util::fmt("%s  %.1f%%", i18n::tr("Game CPU").c_str(), g_perfCpu);
+    g_perfLines[3] = util::fmt("%s  %.1f GB", i18n::tr("Game RAM").c_str(), double(g_perfRamBytes) / 1073741824.0);
+    const std::string gpuName = g_perfGpu == "GPU / VRAM unavailable"
+        ? i18n::tr("GPU / VRAM unavailable") : g_perfGpu;
+    g_perfLines[4] = "GPU  " + gpuName;
+    g_perfLines[5] = g_perfVramBudget ? util::fmt("%s  %.1f / %.1f GB", i18n::tr("Game VRAM").c_str(),
+        double(g_perfVramBytes) / 1073741824.0, double(g_perfVramBudget) / 1073741824.0) : i18n::tr("Game VRAM unavailable");
+    g_perfLines[6] = i18n::tr("F10 toggles this Zenix panel");
+}
+
+void drawPerformancePanel() {
+    if (!g_performancePanel || (ui::hidden() && !S.showInClean)) return;
+    const float w = 0.33f, x = 1.0f - w - 0.022f / ui::winAspect(), y = 0.045f;
+    const float line = 0.022f, pad = 0.012f, h = pad * 2.0f + line * 8.0f;
+    ui::rect(x, y, w, h, alpha(0x090D16FF, 0.92f));
+    ui::rect(x, y, ui::PX(2.0f), h, alpha(ui::accent(), 0.95f));
+    ui::text("ZENIX  /  PERFORMANCE", x + 0.012f / ui::winAspect(), y + pad + line * 0.5f,
+             0.014f, alpha(ui::accent(), 1.0f), 0);
+    for (size_t i = 0; i < 7; ++i)
+        if (!g_perfLines[i].empty())
+            ui::text(g_perfLines[i], x + 0.012f / ui::winAspect(), y + pad + line * (float(i) + 1.5f),
+                     0.0125f, alpha(0xE9EEF7FF, 1.0f), 0);
+}
 
 // ---- drawing helpers --------------------------------------------------------------------------
 uint32_t colour(int idx) {
@@ -1053,6 +1221,15 @@ void drawInfo(Vec3 me, const Handle& player) {
 }
 
 bool anyOn() { return S.ped || S.veh || S.wp || S.ch || S.radar || S.info || S.mm; }
+bool performancePanel() { return g_performancePanel; }
+void togglePerformancePanel() {
+    g_performancePanel = !g_performancePanel;
+    g_perfLastFrame = 0;
+    g_perfNextRefresh = 0;
+    g_perfFrameCount = g_perfFrameNext = 0;
+    if (g_performancePanel) util::notify(i18n::tr("Zenix performance panel on"));
+    else util::notify(i18n::tr("Zenix performance panel off"));
+}
 std::vector<std::string> names(const char* const* a, int n) { return std::vector<std::string>(a, a + n); }
 }  // namespace
 
@@ -1099,6 +1276,9 @@ void dumpMinimap() {
 
 void reset() {
     const bool had = anyOn() || S.hideCapture;
+    g_performancePanel = false;
+    g_perfFrameCount = g_perfFrameNext = 0;
+    g_perfLastFrame = 0;
     S.ped = S.veh = S.wp = S.ch = S.radar = S.info = S.mm = false;
     mmClear();
     if (S.hideCapture) { S.hideCapture = false; ui::hideFromCapture(false); }
@@ -1115,6 +1295,17 @@ void tick(double now) {
         g_fps = g_fpsSince > 0 ? float(g_frames / (now - g_fpsSince)) : 0.f;
         g_frames = 0;
         g_fpsSince = now;
+    }
+    if (g_performancePanel) {
+        if (g_perfLastFrame > 0 && now > g_perfLastFrame) {
+            g_perfFrameTimes[g_perfFrameNext] = now - g_perfLastFrame;
+            g_perfFrameNext = (g_perfFrameNext + 1) % 120;
+            g_perfFrameCount = std::min<size_t>(120, g_perfFrameCount + 1);
+        }
+        g_perfLastFrame = now;
+        refreshPerformancePanel(now);
+    } else {
+        g_perfLastFrame = 0;
     }
     if (!S.mm && !g_mm.empty()) mmClear();
     // Once per load, 10 s in (in game, past loading): blips a copy unloaded by a hot reload left on the map.
@@ -1150,6 +1341,7 @@ void tick(double now) {
 }
 
 void draw() {
+    drawPerformancePanel();
     if (!anyOn() || g_readySince < 0 || util::now() - g_readySince < kSettle) return;
     if (ui::hidden() && !S.showInClean) return;
     const Handle me = engine::world::player();
@@ -1299,6 +1491,9 @@ int buildMenu() {
     const int infoM = ui::create("Info Panel");
     ui::get(infoM)
         .toggle("Show Info Panel", &S.info, "A small panel with the lines below.", sv)
+        .toggle("Show Performance Panel", &g_performancePanel,
+                "F10 toggles this independent panel: game FPS and frame time, process CPU/RAM, and per-process GPU memory when Windows DXGI exposes it.")
+        .noSave()
         .list("Position", &S.infoPlace, names(kInfoPlaceNames, 4), "Where it sits. In the radar's corner it stacks with the radar.", sv)
         .toggle("Coordinates", &S.infoCoords, "X, Y, Z.", sv)
         .toggle("Heading", &S.infoHeading, "Degrees and compass direction.", sv)

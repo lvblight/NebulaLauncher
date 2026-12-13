@@ -10,7 +10,7 @@ Le profil « net / stable » est proposé pour la carte détectée, mais ne s'ap
 
 ## Profils graphiques
 
-La page **Configuration** propose **Économie**, **Équilibré**, **Qualité** et **Performances**. Ils adaptent résolution, DLSS/FSR disponible, détails de textures, reflets, ray tracing, densités et plafond natif de 30/40/60 FPS à la VRAM détectée. Ils changent d'abord les contrôles à l'écran; le bouton **Appliquer au prochain lancement** sauvegarde réellement les valeurs après avoir créé une copie de sécurité. **Restaurer les défauts graphiques** remet les valeurs neutres dans l'interface sans écrire les fichiers.
+La page **Configuration** propose **Économie**, **Équilibré**, **Qualité**, **Qualité maximale** et **Performances**. Ils adaptent résolution, DLSS/FSR disponible, détails de textures, reflets, ray tracing, densités et plafond natif de 30/40/60 FPS à la VRAM détectée. Ils changent d'abord les contrôles à l'écran; le bouton **Appliquer au prochain lancement** sauvegarde réellement les valeurs après avoir créé une copie de sécurité. **Restaurer les défauts graphiques** remet les valeurs neutres dans l'interface sans écrire les fichiers.
 
 Les profils laissent Frame Generation désactivée pour une base stable. Le réglage manuel reste possible quand le runtime et le GPU le prennent en charge; les images générées ne valent pas autant d'images calculées par le jeu. VODKA 0.7+ permet aussi de régler la qualité des reflets (Low, Medium, High ou Ultra), qui s'applique au prochain lancement.
 
@@ -30,7 +30,7 @@ Le profil choisit les options disponibles dans le moteur récupéré par Nebula 
 
 ## Profil net / stable
 
-Le profil manuel vise une image nette avec une charge plus régulière : DLSS Qualité sur RTX, FSR Qualité sur Radeon, limite de rendu à 60 FPS, netteté modérée, flou de mouvement et profondeur de champ désactivés. Sur une carte de 8 Go, il plafonne la sortie à 1440p, baisse les textures d'un niveau et réduit le ray tracing. Il réduit aussi légèrement la distance de dessin (90 %) et la densité de foule/trafic (75 %). Chaque réglage reste modifiable dans Nebula et dans le panneau F10 du moteur.
+Le profil manuel vise une image nette avec une charge plus régulière : DLSS Qualité sur RTX, FSR Qualité sur Radeon, limite de rendu à 60 FPS, netteté modérée, flou de mouvement et profondeur de champ désactivés. Sur une carte de 8 Go, il plafonne la sortie à 1440p, baisse les textures d'un niveau et réduit le ray tracing. Il réduit aussi légèrement la distance de dessin (90 %) et la densité de foule/trafic (75 %). Chaque réglage reste modifiable dans Nebula. F10 ouvre le panneau Zenix lorsqu'il est installé; utilise Nebula pour modifier les réglages moteur dans ce cas.
 
 Sur RTX 20/30, le modèle DLSS K garde un bon équilibre de qualité et de coût GPU; M/L restent proposés pour comparaison, mais peuvent coûter davantage sans FP8. Sur RTX 40/50, Auto laisse le moteur et le pilote choisir un modèle selon le mode. DLSS propose Ultra Quality, Quality, Balanced, Performance, Ultra Performance et DLAA quand le runtime le permet. Le profil RTX 3070 / Ryzen 7 5800X / 32 Go garde MFG 2× en option seulement si Unlocker et XeMFG sont vérifiés.
 
@@ -50,18 +50,18 @@ Sur les GPU RTX, Nebula vérifie les runtimes Intel XeSS requis par XeMFG. Sur R
 
 L'onglet **Mods** propose **Installer / mettre à jour Zenix**. Nebula vérifie les empreintes du paquet, de `Zenix.asi` et de `ViceHook.dll`, vérifie que VODKA et le jeu sont fermés, puis installe le menu et ses données dans le dossier `mods` du moteur sélectionné. Les réglages du jeu, de VODKA et de Menyoo restent intacts. Le vieux `Zenix.dll` Menyoo installé par une version précédente n'est déplacé vers `Nebula-Zenix-backups` que si son empreinte correspond exactement à cette ancienne version.
 
-Zenix est sa propre interface de menu en jeu, indépendante de Menyoo. Pour l'ouvrir sous VODKA : **F4** au clavier ou **R1 + flèche gauche** sur une manette PlayStation. Les raccourcis se changent dans **Zenix > Settings > Hotkeys**. La touche Insert reste réservée au rechargement de ViceHook par défaut.
+Zenix est sa propre interface de menu en jeu, indépendante de Menyoo. Pour l'ouvrir sous VODKA : **F4** au clavier ou **R1 + flèche gauche** sur une manette PlayStation. Le panneau de performances Zenix s'ouvre ou se ferme avec **F10** et affiche FPS, temps par image, 1 % faible, CPU/RAM du processus, ainsi que l'utilisation VRAM attribuée au jeu lorsque Windows DXGI la fournit. Si le runtime ne permet pas de réserver cette touche, Zenix l'indique et ses propres commandes F10 peuvent aussi s'ouvrir. Les raccourcis se changent dans **Zenix > Settings > Hotkeys**. La touche Insert reste réservée au rechargement de ViceHook par défaut.
 
 Zenix est un menu de mode histoire hors ligne basé sur Kerosene (MIT), avec ViceHook (MIT). Les crédits et licences tierces sont inclus dans le code source et `ZenixPackage.zip`. Il ne permet pas de tricher en ligne. Les options de graphismes/DLSS de Nebula restent liées aux fonctions que VODKA expose réellement; Zenix n'invente pas de réglages du moteur.
 
-La version actuelle ajoute une palette **Zenix Pulse**, une recherche de PNJ rapide, un accès direct au modèle d'histoire Mandy, des véhicules insolites tirés du catalogue du jeu et un téléporteur automatique vers les marqueurs de carte (option temporaire, désactivée au démarrage). Les skins Batman, Bob l'éponge ou d'autres personnages personnalisés ne sont pas inclus : ils nécessitent des fichiers de modèle et de texture compatibles.
+La version actuelle ajoute aussi une action facultative **Appliquer le style moderne** (elle ne remplace pas l'apparence enregistrée avant sélection), un accès direct à la recherche de PNJ et au modèle Mandy, un Dominator Buggy présent dans les données du jeu, et une bascule rapide des balles explosives. Les véhicules et skins personnalisés nécessitent leurs propres fichiers de modèle et de texture compatibles.
 ## Compilation locale
 
 Sur Windows avec les assemblages de référence .NET Framework 4.8 (présents dans Visual Studio/Build Tools):
 
 ```powershell
     cmd /c "cd /d Zenix && build.bat < nul"
-    .\Build-Release.ps1 -Version 1.3.3 -Repository lvblight/NebulaLauncher -ViceHookPath Zenix\build\ViceHook.dll
+    .\Build-Release.ps1 -Version 1.3.4 -Repository lvblight/NebulaLauncher -ViceHookPath Zenix\build\ViceHook.dll
 ```
 
 La compilation crée `dist\NebulaLauncher.exe`, `dist\ZenixPackage.zip` et `dist\NebulaUpdate.json`. `ViceHook.dll` doit provenir du paquet VODKA compatible publié et être vérifié par SHA-256; le workflow GitHub épingle sa source et contrôle l'empreinte.

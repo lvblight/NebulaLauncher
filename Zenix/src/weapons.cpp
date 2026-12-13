@@ -747,6 +747,10 @@ int buildMenu() {
         .link("Give Weapons", giveM, "Every weapon in the game by category, with its real name.")
         .link("Ammo", ammo, "Refill, infinite ammo, no reload.")
         .link("Bullets & Gun Modes", gun, "Explosive and incendiary rounds, teleport / delete / force guns, one-hit kills.")
+        .action("Toggle Explosive Rounds", "Switch between normal bullets and explosive impact rounds.", [] {
+            g_impact = g_impact == 1 ? 0 : 1;
+            util::notify(i18n::tr(g_impact == 1 ? "Explosive rounds on" : "Explosive rounds off"));
+        }).val([] { return g_impact == 1 ? i18n::tr("On") : i18n::tr("Off"); })
         .action("Drop Current Weapon", "Drops the weapon in your hands.", [] {
             WEAPON::MAKE_PED_DROP_WEAPON(game::me(), TRUE, 0, FALSE, FALSE);
         })

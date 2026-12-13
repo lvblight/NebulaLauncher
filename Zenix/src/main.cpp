@@ -201,6 +201,11 @@ void uiMain() {
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
             PERF("ui::tick", ui::tick(now, dt));  // input first: features below read this frame's keys
+            if (ui::keyPressed(VK_F10) && !ui::textInputActive() && !ui::capturingKey()) {
+                const bool swallowed = pads::blockKey(VK_F10);
+                visuals::togglePerformancePanel();
+                if (!swallowed) util::notify(i18n::tr("Zenix could not capture F10 from this runtime; its own F10 panel may also open"));
+            }
             if (ui::hotkeyPressed(ui::Hotkey::CleanMode)) {
                 ui::settings.cleanMode = !ui::settings.cleanMode;
                 if (!ui::settings.cleanMode) util::notify("Clean recording mode off");

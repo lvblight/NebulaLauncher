@@ -439,5 +439,7 @@ int buildMenu();
 void tick(double now);
 void draw();
 void reset();      // Turn Everything Off / Unload: every visual off, Hide From Capture off
+void togglePerformancePanel();  // F10 in Nebula: independent game-performance panel
+bool performancePanel();
 void dumpMinimap();  // lab mmdump: what Game Minimap Blips sees (every police ped, and the counts) to ViceHook.log
 }  // namespace visuals

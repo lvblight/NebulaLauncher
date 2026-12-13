@@ -696,6 +696,13 @@ function Get-GraphicsPresetValues([string]$Preset) {
             $values.reflection_quality=if($vram -gt 8){'ultra'}else{'high'}
             $values.draw_scale='1.0'; $values.crowd_density='1.0'; $values.traffic_density='1.0'
         }
+        'Qualité maximale' {
+            $values.texture_detail='full'; $values.ray_tracing='full'; $values.reflection_quality='ultra'
+            $values.upscaler_mode='quality'; $values.frame_rate='60'; $values.reflex=if($hw.IsNvidiaRtx){'on'}else{'default'}
+            $values.draw_scale='1.0'; $values.crowd_density='1.0'; $values.traffic_density='1.0'; $values.upscaler_sharpening='0.4'
+            $values.frame_generator=[string]$hw.PreferredFrameGenerator; $values.frame_generation=[string]$hw.FrameGeneration
+            $values.motion_blur='off'; $values.depth_of_field='off'; $values.aim_vignette='off'
+        }
         'Performances' {
             if ($vram -gt 8 -and $screenIs1440p) { $values.resolution='2560x1440' } else { $values.resolution='1920x1080' }
             $values.upscaler_mode=if($values.resolution -eq '1920x1080'){'performance'}else{'balanced'}
@@ -713,7 +720,11 @@ function Apply-GraphicsPreset([string]$Preset) {
         }
     }
     if ($script:Controls.ContainsKey('presetStatus')) {
-        $script:Controls.presetStatus.Text = "Profil $Preset sélectionné pour $($script:HardwareProfile.GpuName). Lʼimage reste au rendu natif du jeu; la génération dʼimages est laissée désactivée pour éviter dʼajouter de la latence ou un chemin MFG non validé."
+        if ($Preset -eq 'Qualité maximale') {
+            $script:Controls.presetStatus.Text = "Qualité maximale sélectionnée pour $($script:HardwareProfile.GpuName). Ray tracing, textures et reflets au maximum : VRAM et FPS peuvent fortement varier; Frame Generation dépend des runtimes détectés et ne donne pas 120 FPS natifs."
+        } else {
+            $script:Controls.presetStatus.Text = "Profil $Preset sélectionné pour $($script:HardwareProfile.GpuName). La génération dʼimages reste désactivée afin dʼéviter latence et flou généré."
+        }
     }
 }
 
@@ -859,6 +870,7 @@ function Page-Graphics {
     [void]$quickButtons.Children.Add((Button 'ÉCONOMIE' { Apply-GraphicsPreset 'Économie' }))
     [void]$quickButtons.Children.Add((Button 'ÉQUILIBRÉ' { Apply-GraphicsPreset 'Équilibré' } $true))
     [void]$quickButtons.Children.Add((Button 'QUALITÉ' { Apply-GraphicsPreset 'Qualité' }))
+    [void]$quickButtons.Children.Add((Button 'QUALITÉ MAX' { Apply-GraphicsPreset 'Qualité maximale' }))
     [void]$quickButtons.Children.Add((Button 'PERFORMANCES' { Apply-GraphicsPreset 'Performances' }))
     [void]$quickBody.Children.Add($quickButtons)
     $script:Controls['presetStatus']=Txt 'Les profils ne modifient pas tes fichiers tant que tu ne choisis pas « Appliquer au prochain lancement ».' 10 '#91A5B8'

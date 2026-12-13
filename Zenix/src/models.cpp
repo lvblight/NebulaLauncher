@@ -9,6 +9,7 @@
 #include "kerosene.h"
 
 #include <algorithm>
+#include <unordered_map>
 
 #include "models_default.inc"
 
@@ -16,6 +17,7 @@ namespace models {
 namespace {
 std::vector<Model> g_list[2];
 std::vector<Category> g_cats[2];
+std::unordered_map<uint64_t, std::vector<size_t>> g_byKey[2];  // duplicate categories share a model verdict without rescanning the catalogue
 size_t g_next[2] = {0, 0};
 int g_checked[2] = {0, 0}, g_accepted[2] = {0, 0};
 bool g_calibrated[2] = {false, false};
@@ -67,6 +69,7 @@ template <size_t N>
 void loadKind(Kind k, const wchar_t* file, const char* const (&fallback)[N]) {
     g_list[k].clear();
     g_cats[k].clear();
+    g_byKey[k].clear();
     std::wstring path = util::dataDir() + file;
     std::vector<std::string> lines = util::readLines(path);
     if (k == PEDS && !lines.empty()) {
@@ -99,6 +102,9 @@ void loadKind(Kind k, const wchar_t* file, const char* const (&fallback)[N]) {
         util::log("%s missing or empty: using the built-in list (%zu models)", util::toUtf8(path).c_str(), g_list[k].size());
     }
     for (const std::string& l : addons::dataLines(int(k))) addLine(k, l);  // categories of addons are "Addon: Category"
+    // Build duplicate groups once: model validation runs incrementally in the game thread.
+    g_byKey[k].reserve(g_list[k].size());
+    for (size_t i = 0; i < g_list[k].size(); ++i) g_byKey[k][g_list[k][i].key].push_back(i);
     g_next[k] = 0;
     g_checked[k] = g_accepted[k] = 0;
     g_calibrated[k] = false;
@@ -138,16 +144,19 @@ void validateSome(int budget) {
             --budget;
             if (m.state != 0) continue;
             bool ok = kind == VEHICLES ? game::modelIsVehicle(m.key) : game::modelIsPed(m.key);
-            // Duplicates (same model in two categories) share the verdict.
-            for (Model& o : lst)
-                if (o.key == m.key) o.state = ok ? 1 : -1;
+            // Duplicate catalogue rows share one verdict; touch only their pre-indexed entries.
+            const uint64_t modelKey = m.key;
+            const auto group = g_byKey[k].find(modelKey);
+            if (group != g_byKey[k].end())
+                for (size_t index : group->second) if (index < lst.size()) lst[index].state = ok ? 1 : -1;
             ++g_checked[k];
             if (ok) ++g_accepted[k];
-            if (ok && kind == VEHICLES && m.category != "Boats" && game::modelIsBoat(m.key)) {
+            if (ok && kind == VEHICLES && m.category != "Boats" && game::modelIsBoat(modelKey)) {
                 // The game says it's a boat: list it under Boats too.
                 Model copy = m;
                 copy.category = "Boats";
                 lst.push_back(copy);
+                g_byKey[k][modelKey].push_back(lst.size() - 1);
                 g_cats[k][size_t(categoryIndex(kind, "Boats"))].items.push_back(int(lst.size() - 1));
             }
         }

@@ -1,5 +1,14 @@
 # Notes de version
 
+## 1.3.4
+
+- Ajoute à Zenix un panneau de performances en jeu propre au projet, activé par F10, avec FPS, temps par image, 1 % faible, CPU/RAM du processus et VRAM attribuée au processus quand DXGI peut la mesurer.
+- Évite le travail du panneau quand il est fermé; les mesures se rafraîchissent une fois par seconde et le panneau peut aussi être activé depuis Visuals > Info Panel.
+- Ajoute un profil graphique Qualité maximale, sélectionnable manuellement, sans écriture de paramètres avant l'action d'application.
+- Ajoute une action facultative pour appliquer l'apparence moderne Zenix et un raccourci de bascule des balles explosives.
+- Accélère la validation incrémentale des modèles PNJ et véhicules avec un index par modèle; ajoute le Dominator Buggy du jeu au choix de véhicules insolites.
+- Le panneau Zenix réserve F10 au menu si le filtre clavier du runtime le permet; sinon, Zenix affiche un avertissement et le menu du runtime peut aussi s'ouvrir.
+
 ## 1.3.3
 
 - Corrige l'installation et la mise à jour de Zenix lorsque `Zenix.asi` ou `ViceHook.dll` existe déjà : le remplacement atomique conserve l'ancien fichier dans la sauvegarde au lieu de transmettre un chemin de sauvegarde vide à Windows.
