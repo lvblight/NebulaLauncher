@@ -28,11 +28,11 @@ Sur RTX 20/30, le modèle DLSS K garde un bon équilibre de qualité et de coût
 
 Avec VODKA 0.7+, les Radeon RDNA 2 et ultérieures sont prises en charge à titre expérimental. Nebula choisit FSR; FSR et XeSS Frame Generation 2× restent des options séparées, désactivées par défaut. Les GPU Intel restent non confirmés par VODKA. XeSS n'est pas un choix d'upscaler ici; son runtime sert à la génération d'images. Le HUD F9 intégré affiche FPS et mesures sans installer d'overlay tiers.
 
-Sur une RTX 3070 8 Go avec Ryzen 7 5800X et au moins 32 Go de RAM, le profil manuel garde DLSS Quality à 1440p au plus, modèle K, textures un cran plus bas, ray tracing réduit, plafond 60 FPS, distance 90 %, foule/trafic 75 %, et MFG 2× seulement si XeMFG est validé. Il désactive le flou de mouvement et la profondeur de champ, règle une netteté modérée et utilise une préparation de shaders équilibrée. Rien n'est appliqué à une configuration existante sans action manuelle; un enregistrement crée d'abord une copie de sauvegarde.
+Sur une RTX 3070 8 Go avec Ryzen 7 5800X et au moins 32 Go de RAM, le profil manuel garde DLSS Quality à 1440p au plus, modèle K, textures un cran plus bas, ray tracing réduit, plafond 60 FPS, distance 90 %, foule/trafic 75 %, et MFG 2× seulement si XeMFG est validé. Cela peut afficher jusqu'à 120 FPS si le jeu maintient 60 FPS natifs; les images générées n'apportent pas la réactivité d'un rendu natif à 120. Il désactive le flou de mouvement et la profondeur de champ, règle une netteté modérée et utilise une préparation de shaders équilibrée. Rien n'est appliqué à une configuration existante sans action manuelle; un enregistrement crée d'abord une copie de sauvegarde.
 
 ## Pipelines
 
-Avec VODKA 0.7+, Nebula peut préparer les shaders avant de lancer le jeu : **Équilibré** prépare les compute shaders et les pipelines déjà utilisés; **Complet** fait plus de travail en amont; **Rapide** traduit sans précompiler les pipelines. Le cache est conservé et les marqueurs sont propres au GPU, pilote, moteur et mode choisi. Nebula laisse VODKA adapter le travail de fond à la mémoire disponible et ne force aucun budget VRAM ni rétention supplémentaire.
+Avec VODKA 0.7+, Nebula peut préparer les shaders avant de lancer le jeu : **Équilibré** prépare les compute shaders et les pipelines déjà utilisés; **Complet** fait plus de travail en amont; **Rapide** traduit sans précompiler les pipelines. Le cache est conservé et les marqueurs sont propres au GPU, pilote, moteur et mode choisi. Nebula reconnaît maintenant le manifeste VODKA déjà présent et le réutilise; VODKA complète les shaders manquants si nécessaire. Nebula laisse VODKA adapter le travail de fond à la mémoire disponible et ne force aucun budget VRAM ni rétention supplémentaire.
 
 ## XeMFG
 
@@ -43,7 +43,7 @@ Sur les GPU RTX, Nebula vérifie les runtimes Intel XeSS requis par XeMFG. Sur R
 Sur Windows avec le compilateur .NET Framework fourni avec le système:
 
 ```powershell
-    .\Build-Release.ps1 -Version 1.1.1 -Repository lvblight/NebulaLauncher
+    .\Build-Release.ps1 -Version 1.1.2 -Repository lvblight/NebulaLauncher
 ```
 
 La compilation crée `dist\NebulaLauncher.exe` et `dist\NebulaUpdate.json`.

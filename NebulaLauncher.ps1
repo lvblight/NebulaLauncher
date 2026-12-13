@@ -408,7 +408,7 @@ function Get-HardwareProfile {
     $ramLabel = if ($ramGb -gt 0) { "$ramGb GB RAM" } else { 'RAM inconnue' }
     $summary = "$gpuName / $vramLabel • $cpuName • $ramLabel • Frame Generation $frameGeneration"
     if ($nativeMfg -and $hasStreamline) { $featureNote = 'RTX 50 : DLSS natif; 2× conseillé par défaut. Les multiplicateurs supérieurs augmentent les images générées, pas le rythme de rendu réel.' }
-    elseif ($isRtx30 -and $useMfgUnlocker -and $hasStreamline) { $featureNote = 'RTX 30 : DLSS SR; Frame Generation 2× via Unlocker uniquement avec XeMFG vérifié. Le modèle K reste le choix léger pour cette génération.' }
+    elseif ($isRtx30 -and $useMfgUnlocker -and $hasStreamline) { $featureNote = 'RTX 30 : DLSS SR; Frame Generation 2× via Unlocker uniquement avec XeMFG vérifié. Le modèle K reste le choix léger; le profil RTX 3070 vise 60 FPS natifs et FG 2×, soit 120 affichés au mieux si 60 natifs sont tenus, pas 120 FPS calculés.' }
     elseif ($isRtx30) { $featureNote = 'RTX 30 : DLSS SR; M/L peuvent coûter davantage sans FP8. Le modèle K offre un bon équilibre; FG tierce reste désactivée par défaut.' }
     elseif ($isRtx40 -and $useMfgUnlocker -and $hasStreamline) { $featureNote = 'RTX 40 : DLSS SR et FG 2×; les options Unlocker sont limitées aux runtimes vérifiés.' }
     elseif ($isRtx40 -and $hasStreamline) { $featureNote = 'RTX 40 : DLSS SR et FG 2×. Auto laisse VODKA et le pilote choisir selon le mode de rendu.' }
@@ -977,6 +977,13 @@ function Save-LocalSettings {
     Save-Json $script:LocalConfigPath $script:LocalSettings
 }
 
+function Test-ExistingVodkaPipelineCache([string]$CacheDir) {
+    if ([string]::IsNullOrWhiteSpace($CacheDir)) { return $false }
+    $pipelineIndex = Join-Path $CacheDir 'pipelines\created-pipelines.bin'
+    if (-not (Test-Path -LiteralPath $pipelineIndex -PathType Leaf)) { return $false }
+    try { return [bool]((Get-Item -LiteralPath $pipelineIndex).Length -gt 0) } catch { return $false }
+}
+
 function Invoke-PipelinePrewarm {
     $script:PipelinePrepStatus = 'Préparation VODKA des pipelines prête.'
     if (-not (Test-Path -LiteralPath $script:CorePath) -or -not (Test-Path -LiteralPath $script:GameExe)) { $script:PipelinePrepStatus = 'VODKA ou jeu non configuré; préparation ignorée.'; return }
@@ -997,6 +1004,11 @@ function Invoke-PipelinePrewarm {
     try { $key = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature)))).Replace('-','').Substring(0,16) } finally { $sha.Dispose() }
     $marker = Join-Path $cacheDir ('.nebula-pipelines-' + $key + '.ready')
     if (Test-Path -LiteralPath $marker) { $script:PipelinePrepStatus = 'Pipelines déjà préparés pour ce GPU, ce pilote et cette version du jeu.'; return }
+    if (Test-ExistingVodkaPipelineCache -CacheDir $cacheDir) {
+        try { [IO.File]::WriteAllText($marker,('Cache VODKA existant détecté le ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + [Environment]::NewLine),[Text.UTF8Encoding]::new($false)) } catch { }
+        $script:PipelinePrepStatus = 'Cache VODKA existant réutilisé; seuls les éléments manquants seront compilés.'
+        return
+    }
     if ((Get-GameProcess).Count -gt 0) { $script:PipelinePrepStatus = 'Préparation ignorée car le jeu tourne déjà; compilation à la demande.'; return }
     $prepInfo = [pscustomobject]@{
         CorePath=$script:CorePath; CoreRoot=$script:CoreRoot; GameDir=[string]$script:Config.paths.gameDir
@@ -1343,7 +1355,8 @@ try {
     New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
     $parsedVodkaVersion = [version]'0.0.0'
     if ([version]::TryParse([string]$script:VodkaVersion,[ref]$parsedVodkaVersion) -and $parsedVodkaVersion -lt [version]'0.6.3') { Invoke-PipelinePrewarm }
-    else { $script:PipelinePrepStatus = 'Cache conservé; Nebula préparera les shaders en mode ' + [string]$script:Config.launch.shaderPrepMode + ' avant la première session.' }
+    elseif (Test-ExistingVodkaPipelineCache -CacheDir ([string]$script:Config.paths.cacheDir)) { $script:PipelinePrepStatus = 'Cache VODKA existant détecté; réutilisation active.' }
+    else { $script:PipelinePrepStatus = 'Cache VODKA vide; préparation des shaders avant la première session.' }
     [xml]$xaml=@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"

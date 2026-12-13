@@ -1,5 +1,10 @@
 ﻿# Notes de version
 
+## 1.1.2
+
+- Détecte le manifeste de pipelines VODKA déjà compilé et réutilise le cache au lieu de relancer la préparation à chaque session.
+- Précise que le profil RTX 3070 vise 60 FPS natifs avec Frame Generation 2×; 120 affichés dépendent du maintien de 60 FPS natifs.
+
 ## 1.1.1
 
 - Corrige une erreur de syntaxe PowerShell au démarrage causée par les apostrophes typographiques dans les textes de l’interface.
