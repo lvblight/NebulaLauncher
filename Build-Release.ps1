@@ -59,9 +59,65 @@ $resourceArgs = @(
 $heroArt = Join-Path $root 'assets\jason-lucia-robbery.jpg'
 if (-not (Test-Path -LiteralPath $heroArt -PathType Leaf)) { throw "Visuel de fond introuvable : $heroArt" }
 $resourceArgs += "/resource:$heroArt,NebulaHeroArt"
-$csc = Join-Path $env:WINDIR 'Microsoft\NET\Framework64\v4.0.30319\csc.exe'
-if (-not (Test-Path -LiteralPath $csc)) { throw "C# compiler introuvable : $csc" }
-& $csc /nologo /target:winexe /platform:anycpu /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll $resourceArgs "/out:$exe" $hostPath
+$compiler = $null
+$compilerIsDotnet = $false
+$legacyCsc = Join-Path $env:WINDIR 'Microsoft\NET\Framework64\v4.0.30319\csc.exe'
+if (Test-Path -LiteralPath $legacyCsc -PathType Leaf) { $compiler = $legacyCsc }
+
+# Current hosted Windows runners no longer include the legacy .NET Framework csc.exe.
+# Prefer the Roslyn compiler shipped with Visual Studio, then the installed .NET SDK.
+if (-not $compiler) {
+    $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
+    $vswhere = Join-Path $programFilesX86 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+        $vsInstall = & $vswhere -latest -products '*' -property installationPath 2>$null
+        if ($vsInstall) {
+            $vsCsc = Join-Path ([string]$vsInstall) 'MSBuild\Current\Bin\Roslyn\csc.exe'
+            if (Test-Path -LiteralPath $vsCsc -PathType Leaf) { $compiler = $vsCsc }
+        }
+    }
+}
+if (-not $compiler) {
+    $dotnetRoot = Join-Path $env:ProgramFiles 'dotnet'
+    $sdkRoot = Join-Path $dotnetRoot 'sdk'
+    $sdkCompilers = @(Get-ChildItem -LiteralPath $sdkRoot -Directory -ErrorAction SilentlyContinue |
+        Sort-Object { try { [version]$_.Name } catch { [version]'0.0' } } -Descending |
+        ForEach-Object { Join-Path $_.FullName 'Roslyn\bincore\csc.dll' } |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+    if ($sdkCompilers.Count -gt 0) {
+        $compiler = $sdkCompilers[0]
+        $compilerIsDotnet = $true
+    }
+}
+if (-not $compiler) { throw 'Compilateur C# introuvable : .NET Framework csc.exe, Roslyn de Visual Studio ou SDK .NET requis.' }
+
+$formsAssembly = Join-Path $env:WINDIR 'Microsoft\NET\Framework64\v4.0.30319\System.Windows.Forms.dll'
+$webAssembly = Join-Path $env:WINDIR 'Microsoft\NET\Framework64\v4.0.30319\System.Web.Extensions.dll'
+if (-not (Test-Path -LiteralPath $formsAssembly -PathType Leaf) -or -not (Test-Path -LiteralPath $webAssembly -PathType Leaf)) {
+    $referenceRoots = @(
+        (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'),
+        (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2')
+    )
+    foreach ($referenceRoot in $referenceRoots) {
+        $candidateForms = Join-Path $referenceRoot 'System.Windows.Forms.dll'
+        $candidateWeb = Join-Path $referenceRoot 'System.Web.Extensions.dll'
+        if ((Test-Path -LiteralPath $candidateForms -PathType Leaf) -and (Test-Path -LiteralPath $candidateWeb -PathType Leaf)) {
+            $formsAssembly = $candidateForms
+            $webAssembly = $candidateWeb
+            break
+        }
+    }
+}
+if (-not (Test-Path -LiteralPath $formsAssembly -PathType Leaf) -or -not (Test-Path -LiteralPath $webAssembly -PathType Leaf)) {
+    throw 'Assemblies de référence .NET Framework introuvables : System.Windows.Forms et System.Web.Extensions sont requis.'
+}
+$compilerArgs = @('/nologo', '/target:winexe', '/platform:anycpu', "/reference:$formsAssembly", "/reference:$webAssembly") + $resourceArgs + @("/out:$exe", $hostPath)
+if ($compilerIsDotnet) {
+    $dotnet = Get-Command dotnet -ErrorAction Stop
+    & $dotnet.Source $compiler @compilerArgs
+} else {
+    & $compiler @compilerArgs
+}
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) { throw 'Échec de compilation du lanceur.' }
 
 $manifest = [ordered]@{

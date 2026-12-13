@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.3.1
+
+- Rend la compilation de Nebula compatible avec les runners Windows récents en détectant Roslyn dans Visual Studio ou le SDK .NET quand le compilateur .NET Framework classique est absent.
+- Vérifie explicitement la présence des assemblages .NET Framework requis avant de construire l'exécutable.
+
 ## 1.3.0
 
 - Remplace l'extension Menyoo `Zenix.dll` par un menu Zenix autonome en jeu, chargé par ViceHook sous VODKA.

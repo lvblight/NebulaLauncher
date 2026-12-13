@@ -55,11 +55,12 @@ Zenix est sa propre interface de menu en jeu, indépendante de Menyoo. Pour l'ou
 Zenix est un menu de mode histoire hors ligne basé sur Kerosene (MIT), avec ViceHook (MIT). Les crédits et licences tierces sont inclus dans le code source et `ZenixPackage.zip`. Il ne permet pas de tricher en ligne. Les options de graphismes/DLSS de Nebula restent liées aux fonctions que VODKA expose réellement; Zenix n'invente pas de réglages du moteur.
 ## Compilation locale
 
-Sur Windows avec le compilateur .NET Framework fourni avec le système:
+Sur Windows avec les assemblages de référence .NET Framework 4.8 (présents dans Visual Studio/Build Tools):
 
 ```powershell
     cmd /c "cd /d Zenix && build.bat < nul"
-    .\Build-Release.ps1 -Version 1.3.0 -Repository lvblight/NebulaLauncher -ViceHookPath Zenix\build\ViceHook.dll
+    .\Build-Release.ps1 -Version 1.3.1 -Repository lvblight/NebulaLauncher -ViceHookPath Zenix\build\ViceHook.dll
 ```
 
 La compilation crée `dist\NebulaLauncher.exe`, `dist\ZenixPackage.zip` et `dist\NebulaUpdate.json`. `ViceHook.dll` doit provenir du paquet VODKA compatible publié et être vérifié par SHA-256; le workflow GitHub épingle sa source et contrôle l'empreinte.
+Le script repère le compilateur .NET Framework classique, Roslyn dans Visual Studio ou le compilateur Roslyn du SDK .NET.
