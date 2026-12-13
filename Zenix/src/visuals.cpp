@@ -1221,6 +1221,10 @@ void drawInfo(Vec3 me, const Handle& player) {
 }
 
 bool anyOn() { return S.ped || S.veh || S.wp || S.ch || S.radar || S.info || S.mm; }
+std::vector<std::string> names(const char* const* a, int n) { return std::vector<std::string>(a, a + n); }
+}  // namespace
+
+// ---- public -------------------------------------------------------------------------------------
 bool performancePanel() { return g_performancePanel; }
 void togglePerformancePanel() {
     g_performancePanel = !g_performancePanel;
@@ -1230,10 +1234,7 @@ void togglePerformancePanel() {
     if (g_performancePanel) util::notify("%s", i18n::tr("Zenix performance panel on").c_str());
     else util::notify("%s", i18n::tr("Zenix performance panel off").c_str());
 }
-std::vector<std::string> names(const char* const* a, int n) { return std::vector<std::string>(a, a + n); }
-}  // namespace
 
-// ---- public -------------------------------------------------------------------------------------
 void load() {
     util::Ini ini;
     if (ini.load(iniPath())) {
