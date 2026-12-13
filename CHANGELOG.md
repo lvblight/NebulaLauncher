@@ -1,5 +1,9 @@
 # Notes de version
 
+## 1.3.6
+
+- Aligne la version affichée par le menu Zenix sur celle de la publication Nebula afin que son vérificateur de mises à jour ne signale plus une version déjà installée comme obsolète.
+
 ## 1.3.5
 
 - Déplace le panneau de performances Zenix sur Insert sous VODKA et laisse F10 au panneau de réglages du runtime.

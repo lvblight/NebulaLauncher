@@ -1,4 +1,4 @@
-# Zenix 1.3.2
+# Zenix 1.3.6
 
 Zenix est un menu autonome pour le mode histoire de GTA VI sous VODKA. Il possède sa propre interface à l'écran et ne s'ouvre pas dans **Menyoo > Plugins**.
 

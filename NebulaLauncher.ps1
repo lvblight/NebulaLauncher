@@ -1405,7 +1405,7 @@ function Update-ZenixStatus {
     if((Test-Path -LiteralPath $asi -PathType Leaf) -and (Test-Path -LiteralPath $hook -PathType Leaf) -and (Test-Path -LiteralPath $data -PathType Container)) {
         try {
             if((Get-FileSha256 $asi) -ieq $asiExpected -and (Get-FileSha256 $hook) -ieq $hookExpected) {
-                $script:ZenixStatusText.Text='Installé • Zenix 1.3.2 • Zenix.asi et ViceHook vérifiés.'
+                $script:ZenixStatusText.Text='Installé • Zenix 1.3.6 • Zenix.asi et ViceHook vérifiés.'
                 return
             }
             $script:ZenixStatusText.Text='Une version différente de Zenix ou ViceHook est présente; Nebula en fera une sauvegarde.'
