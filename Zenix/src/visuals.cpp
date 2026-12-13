@@ -1227,8 +1227,8 @@ void togglePerformancePanel() {
     g_perfLastFrame = 0;
     g_perfNextRefresh = 0;
     g_perfFrameCount = g_perfFrameNext = 0;
-    if (g_performancePanel) util::notify(i18n::tr("Zenix performance panel on"));
-    else util::notify(i18n::tr("Zenix performance panel off"));
+    if (g_performancePanel) util::notify("%s", i18n::tr("Zenix performance panel on").c_str());
+    else util::notify("%s", i18n::tr("Zenix performance panel off").c_str());
 }
 std::vector<std::string> names(const char* const* a, int n) { return std::vector<std::string>(a, a + n); }
 }  // namespace

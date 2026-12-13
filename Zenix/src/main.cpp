@@ -204,7 +204,7 @@ void uiMain() {
             if (ui::keyPressed(VK_F10) && !ui::textInputActive() && !ui::capturingKey()) {
                 const bool swallowed = pads::blockKey(VK_F10);
                 visuals::togglePerformancePanel();
-                if (!swallowed) util::notify(i18n::tr("Zenix could not capture F10 from this runtime; its own F10 panel may also open"));
+                if (!swallowed) util::notify("%s", i18n::tr("Zenix could not capture F10 from this runtime; its own F10 panel may also open").c_str());
             }
             if (ui::hotkeyPressed(ui::Hotkey::CleanMode)) {
                 ui::settings.cleanMode = !ui::settings.cleanMode;
