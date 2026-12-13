@@ -37,7 +37,7 @@ $resourceArgs += "/resource:$heroArt,NebulaHeroArt"
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) { throw 'Échec de compilation du lanceur.' }
 $manifest = [ordered]@{
     version = "$Version.0"
-    exeUrl = "https://github.com/$Repository/releases/latest/download/NebulaUpdate.json"
+    exeUrl = "https://github.com/$Repository/releases/latest/download/NebulaLauncher.exe"
     sha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 $manifestPath = Join-Path $dist 'NebulaUpdate.json'

@@ -1,5 +1,9 @@
 # Notes de version
 
+## 1.2.1
+
+- Corrige l'URL de téléchargement de l'exécutable dans le manifeste de mise à jour automatique.
+
 ## 1.2.0
 
 - Ajoute Zenix, un plugin séparé pour le menu Plugins de Menyoo DX12, compilé par GitHub Actions et distribué avec Nebula.
