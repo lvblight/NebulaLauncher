@@ -43,7 +43,7 @@ Sur les GPU RTX, Nebula vérifie les runtimes Intel XeSS requis par XeMFG. Sur R
 Sur Windows avec le compilateur .NET Framework fourni avec le système:
 
 ```powershell
-    .\Build-Release.ps1 -Version 1.1.0 -Repository lvblight/NebulaLauncher
+    .\Build-Release.ps1 -Version 1.1.1 -Repository lvblight/NebulaLauncher
 ```
 
 La compilation crée `dist\NebulaLauncher.exe` et `dist\NebulaUpdate.json`.

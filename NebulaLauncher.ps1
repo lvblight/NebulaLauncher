@@ -191,7 +191,7 @@ function Update-NebulaEngine {
             $first = Get-Content -LiteralPath $versionFile -TotalCount 8 | Where-Object { $_ -match '^##\s+\d+\.\d+\.\d+' } | Select-Object -First 1
             if ($first -match '^##\s+(\d+\.\d+\.\d+)') { $newVersion = $Matches[1] }
         }
-        Message ('VODKA ' + $newVersion + ' est installé à côté de l’ancien moteur. Redémarre Nebula pour recharger ses fonctions. Les réglages du jeu, les sauvegardes et le cache restent dans leurs dossiers actuels.') 'Moteur VODKA mis à jour' 'Information'
+        Message ('VODKA ' + $newVersion + ' est installé à côté du moteur précédent. Redémarre Nebula pour recharger ses fonctions. Les réglages du jeu, les sauvegardes et le cache restent dans leurs dossiers actuels.') 'Moteur VODKA mis à jour' 'Information'
     } catch { Message ('Mise à jour VODKA impossible : ' + $_.Exception.Message) 'Mise à jour VODKA' 'Error' }
 }
 
@@ -414,7 +414,7 @@ function Get-HardwareProfile {
     elseif ($isRtx40 -and $hasStreamline) { $featureNote = 'RTX 40 : DLSS SR et FG 2×. Auto laisse VODKA et le pilote choisir selon le mode de rendu.' }
     elseif ($isNvidiaRtx -and ($hasFsr -or $hasXeSsfG)) { $featureNote = 'RTX : FSR/XeSS Frame Generation 2× est disponible en option avec les runtimes; le profil laisse cette génération désactivée par défaut.' }
     elseif ($isRadeonRdna2Plus -and $vodkaSupportsRadeon) { $featureNote = 'Radeon RDNA 2+ avec VODKA 0.7+ : prise en charge expérimentale. FSR est le profil par défaut; FG FSR/XeSS 2× reste optionnelle et dépend des runtimes.' }
-    elseif ($isRadeon) { $featureNote = 'Support Radeon expérimental dans VODKA 0.7+ pour RX 6000/7000/9000; cette carte ou cette version n’est pas confirmée. Utilise FSR/Auto et garde la Frame Generation désactivée.' }
+    elseif ($isRadeon) { $featureNote = 'Support Radeon expérimental dans VODKA 0.7+ pour RX 6000/7000/9000; cette carte ou cette version n''est pas confirmée. Utilise FSR/Auto et garde la Frame Generation désactivée.' }
     elseif (($isRtx50 -or $isRtx40 -or $isRtx30) -and -not $hasStreamline) { $featureNote = 'Streamline manque : Frame Generation désactivée; DLSS Super Resolution reste disponible si son runtime est installé.' }
     else { $featureNote = 'Profil prudent basé sur le matériel détecté; les fonctions non confirmées restent désactivées.' }
     $preferredFrameGenerator = if ($isRadeon -and $hasFsr) { 'fsr' } elseif ($isNvidiaRtx -and $hasStreamline) { 'dlss' } elseif ($isRadeon -and $hasXeSsfG) { 'xess' } elseif ($hasFsr) { 'fsr' } else { 'dlss' }
@@ -616,7 +616,7 @@ function Set-DrivingPreset([switch]$Quiet) {
     if(-not $hw.IsNvidiaRtx -and $script:Controls.ContainsKey('reflex')) { Select-Combo $script:Controls['reflex'] 'default' }
     if($script:Controls.ContainsKey('lazyPipelines')) { $script:Controls['lazyPipelines'].IsChecked = $false }
     if($script:Controls.ContainsKey('useMfgUnlocker')) { $script:Controls['useMfgUnlocker'].IsChecked = [bool]$hw.UseMfgUnlocker }
-    if(-not $Quiet) { Message ('Profil net/stable adapté à ' + $hw.GpuName + ' : ' + [string]$hw.Resolution + ', ' + [string]$hw.PreferredUpscaler + ' ' + [string]$hw.UpscalerMode + ', Frame Generation ' + [string]$hw.FrameGeneration + '. Enregistre-le seulement si tu veux l’utiliser; Nebula crée une copie des réglages actuels lors de l’enregistrement.') 'Profil matériel Nebula' 'Information' }
+    if(-not $Quiet) { Message ('Profil net/stable adapté à ' + $hw.GpuName + ' : ' + [string]$hw.Resolution + ', ' + [string]$hw.PreferredUpscaler + ' ' + [string]$hw.UpscalerMode + ', Frame Generation ' + [string]$hw.FrameGeneration + '. Enregistre-le seulement si tu veux activer ce profil; Nebula crée une copie des réglages actuels lors de la sauvegarde.') 'Profil matériel Nebula' 'Information' }
 }
 function ToggleRow([string]$Key,[string]$Title,[string]$Hint,[bool]$Value) {
     $check = New-Object System.Windows.Controls.CheckBox; $check.IsChecked=$Value; $check.Margin=[System.Windows.Thickness]::new(0,8,0,8)
@@ -821,7 +821,7 @@ function Page-Graphics {
     $presetCard=Panel 15; $presetBody=New-Object System.Windows.Controls.StackPanel
     [void]$presetBody.Children.Add((Txt 'PROFIL COMPATIBLE DU PC' 13 '#F0F5F9' 'SemiBold'))
     [void]$presetBody.Children.Add((Txt $script:HardwareProfile.Summary 11 '#B9C9D6'))
-    [void]$presetBody.Children.Add((Txt ('PC détecté : ' + $script:HardwareProfile.GpuName + ' / ' + $script:HardwareProfile.CpuName + '. Le profil vise une image plus nette, moins de charge VRAM et une préparation des shaders plus régulière. Il ne s’applique que par une action manuelle.') 10 '#91A5B8'))
+    [void]$presetBody.Children.Add((Txt ('PC détecté : ' + $script:HardwareProfile.GpuName + ' / ' + $script:HardwareProfile.CpuName + '. Le profil vise une image plus nette, moins de charge VRAM et une préparation des shaders plus régulière. Son application reste manuelle.') 10 '#91A5B8'))
     [void]$presetBody.Children.Add((Button 'APPLIQUER LE PROFIL NET / STABLE' { Set-DrivingPreset } $true))
     $presetCard.Child=$presetBody; [void]$script:Stack.Children.Add($presetCard)
     $memoryCard=Panel 14; $memoryBody=New-Object System.Windows.Controls.StackPanel
@@ -840,7 +840,7 @@ function Page-Graphics {
     [void]$l.Children.Add((ComboRow 'upscaler' 'Upscaler' ('Profil conseillé : ' + [string]$script:HardwareProfile.PreferredUpscaler + '. DLSS pour RTX, FSR pour Radeon; Auto laisse le moteur choisir.') $upscalerOptions))
     $upscalerModeOptions = @(@('Ultra Quality','ultra quality'),@('Quality','quality'),@('Balanced','balanced'),@('Performance','performance'),@('Ultra Performance','ultra performance'),@('Default','default'))
     if ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasDlss) { $upscalerModeOptions = @(@('Native / DLAA','native')) + $upscalerModeOptions }
-    [void]$l.Children.Add((ComboRow 'upscaler_mode' 'Mode qualité DLSS / FSR' 'Qualité garde plus de détails; Balanced/Performance réduisent la charge GPU et VRAM au prix d’un peu de finesse. DLAA utilise la résolution native.' $upscalerModeOptions))
+    [void]$l.Children.Add((ComboRow 'upscaler_mode' 'Mode qualité DLSS / FSR' 'Qualité garde plus de détails; Balanced/Performance réduisent la charge GPU et VRAM avec une légère perte de finesse. DLAA utilise la résolution native.' $upscalerModeOptions))
     [void]$l.Children.Add((ComboRow 'dlssPreset' 'DLSS — modèle' 'Auto laisse VODKA et le pilote choisir selon le mode. K est recommandé sur RTX 20/30; M/L peuvent coûter davantage sans FP8. Garde tes choix actuels sauf si tu appliques le profil.' @(@('Auto / moteur','default'),@('M — récent','M'),@('L — ultra performance','L'),@('K — équilibré RTX 20/30','K'),@('J','J'),@('E — ancien','E'),@('D — ancien','D'),@('C — ancien','C'),@('B — ancien','B'),@('A — ancien','A'))))
     if (-not $script:HardwareProfile.IsNvidiaRtx) { $script:Controls['dlssPreset'].IsEnabled = $false }
     $left.Child=$l; [System.Windows.Controls.Grid]::SetColumn($left,0); [void]$grid.Children.Add($left)

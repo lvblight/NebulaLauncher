@@ -1,5 +1,9 @@
 ﻿# Notes de version
 
+## 1.1.1
+
+- Corrige une erreur de syntaxe PowerShell au démarrage causée par les apostrophes typographiques dans les textes de l’interface.
+
 ## 1.1.0
 
 - Ajoute une mise à jour VODKA manuelle, vérifiée par SHA-256 et installée à côté de l'ancien moteur; les réglages, sauvegardes et caches gardent leurs chemins.
