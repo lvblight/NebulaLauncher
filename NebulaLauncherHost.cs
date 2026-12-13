@@ -14,6 +14,7 @@ using System.Web.Script.Serialization;
 internal static class NebulaLauncherHost
 {
     private const string DefaultManifestUrl = "__MANIFEST_URL__";
+    private const string ExpectedZenixSha256 = "__ZENIX_SHA256__";
 
     [STAThread]
     private static int Main()
@@ -33,6 +34,7 @@ internal static class NebulaLauncherHost
             }
 
             ExtractEmbeddedArt(appRoot);
+            ExtractEmbeddedZenixPlugin(appRoot);
 
             byte[] scriptBytes;
             using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("NebulaLauncherScript"))
@@ -137,6 +139,53 @@ internal static class NebulaLauncherHost
         }
     }
 
+    private static void ExtractEmbeddedZenixPlugin(string appRoot)
+    {
+        try
+        {
+            using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("NebulaZenixPlugin"))
+            {
+                if (resource == null) return;
+                using (MemoryStream buffer = new MemoryStream())
+                {
+                    resource.CopyTo(buffer);
+                    byte[] plugin = buffer.ToArray();
+                    string actualHash;
+                    using (SHA256 sha = SHA256.Create())
+                        actualHash = BitConverter.ToString(sha.ComputeHash(plugin)).Replace("-", "").ToLowerInvariant();
+                    if (plugin.Length < 4096 || !String.Equals(actualHash, ExpectedZenixSha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Le contrôle SHA-256 du plugin Zenix intégré a échoué.");
+
+                    string assetDir = Path.Combine(appRoot, "mods");
+                    string assetPath = Path.Combine(assetDir, "Zenix.dll");
+                    string hashPath = Path.Combine(assetDir, "Zenix.sha256");
+                    bool write = !File.Exists(assetPath);
+                    if (!write)
+                    {
+                        using (FileStream current = File.OpenRead(assetPath))
+                        using (SHA256 sha = SHA256.Create())
+                        {
+                            string currentHash = BitConverter.ToString(sha.ComputeHash(current)).Replace("-", "");
+                            write = !String.Equals(currentHash, actualHash, StringComparison.OrdinalIgnoreCase);
+                        }
+                    }
+                    if (write)
+                    {
+                        Directory.CreateDirectory(assetDir);
+                        string staged = assetPath + ".new";
+                        File.WriteAllBytes(staged, plugin);
+                        if (File.Exists(assetPath)) File.Replace(staged, assetPath, null);
+                        else File.Move(staged, assetPath);
+                    }
+                    File.WriteAllText(hashPath, actualHash + Environment.NewLine, new UTF8Encoding(false));
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppendLog(appRoot, "Extraction locale de Zenix ignorée : " + ex.Message);
+        }
+    }
     private static bool TryInstallUpdate()
     {
         string localRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NebulaLauncher");

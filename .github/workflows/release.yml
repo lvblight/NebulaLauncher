@@ -10,7 +10,17 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build signed-manifest release
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Test Zenix
+        shell: pwsh
+        run: cargo test --locked --manifest-path Zenix/Cargo.toml
+      - name: Build Zenix plugin
+        shell: pwsh
+        run: cargo build --locked --release --target x86_64-pc-windows-msvc --manifest-path Zenix/Cargo.toml
+      - name: Build Nebula release
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME.Substring(1)
@@ -21,4 +31,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = $env:GITHUB_REF_NAME.Substring(1)
-          gh release create $env:GITHUB_REF_NAME ./dist/NebulaLauncher.exe ./dist/NebulaUpdate.json --title "Nebula $version" --generate-notes
+          gh release create $env:GITHUB_REF_NAME ./dist/NebulaLauncher.exe ./dist/Zenix.dll ./dist/NebulaUpdate.json --title "Nebula $version" --generate-notes

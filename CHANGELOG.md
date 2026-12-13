@@ -1,4 +1,11 @@
-﻿# Notes de version
+# Notes de version
+
+## 1.2.0
+
+- Ajoute Zenix, un plugin séparé pour le menu Plugins de Menyoo DX12, compilé par GitHub Actions et distribué avec Nebula.
+- Ajoute dans Mods l'installation et la mise à jour manuelles de Zenix vers Menyoo Trainer; contrôle version, mode histoire, chargeur activé, SHA-256 et fermeture du jeu.
+- Construit les catégories à partir des capacités SDK v5 réellement déclarées; aucune option DLSS, argent ou vêtement n'est inventée.
+- Bloque les commandes hors du mode Trainer/histoire; garde les raccourcis Menyoo existants et ne modifie aucun fichier de configuration du jeu ou de Menyoo.
 
 ## 1.1.3
 

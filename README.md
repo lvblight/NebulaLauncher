@@ -46,12 +46,20 @@ Avec VODKA 0.7+, Nebula peut préparer les shaders avant de lancer le jeu : **É
 
 Sur les GPU RTX, Nebula vérifie les runtimes Intel XeSS requis par XeMFG. Sur Radeon, l'installation initiale récupère les runtimes officiels FSR et XeSS pour les options de VODKA 0.7+. Les téléchargements et composants sont vérifiés par le script officiel; Nebula ne redistribue pas ces DLL sur GitHub.
 
+## Zenix — menu Menyoo en mode histoire
+
+L'onglet **Mods** propose **Installer / mettre à jour Zenix**. Nebula vérifie que le jeu est fermé, que Menyoo Trainer 4.1.0+ est installé (cette version apporte le SDK plugin v5, que Zenix revérifie au chargement), que le mode trainer est actif et que les plugins Menyoo sont déjà autorisés. Il vérifie le SHA-256, conserve une copie d'un ancien Zenix.dll, puis installe uniquement menyooStuff\plugins\Zenix.dll. **Aucun réglage VODKA, jeu ou menyooConfig.ini n'est écrit.**
+
+Ouvre la navigation existante de Menyoo puis **Plugins > Zenix**. Zenix reprend les raccourcis déjà configurés dans Menyoo (Inser ou R1 + flèche gauche); il n'ajoute pas un second système d'entrée. Le menu présente les toggles et actions que le catalogue local du SDK v5 déclare disponibles, regroupés par joueur, véhicules, apparence, monde et combat. Il lit menyooStuff\names.json pour proposer des personnages, véhicules et armes du catalogue.
+
+Zenix vérifie le mode trainer avant chaque commande. Un build online, both ou une version sans le SDK v5 n'expose aucune commande de trainer. L'argent, le changement de tenue ou toute autre fonction ne s'affichent que si Menyoo publie une action compatible; le SDK ne fournit pas une API universelle pour ces systèmes. Le menu Zenix apparaît dans l'interface de Menyoo, il ne remplace pas son moteur d'affichage.
 ## Compilation locale
 
 Sur Windows avec le compilateur .NET Framework fourni avec le système:
 
 ```powershell
-    .\Build-Release.ps1 -Version 1.1.2 -Repository lvblight/NebulaLauncher
+    cargo build --locked --release --target x86_64-pc-windows-msvc --manifest-path Zenix/Cargo.toml
+.\Build-Release.ps1 -Version 1.2.0 -Repository lvblight/NebulaLauncher
 ```
 
 La compilation crée `dist\NebulaLauncher.exe` et `dist\NebulaUpdate.json`.
