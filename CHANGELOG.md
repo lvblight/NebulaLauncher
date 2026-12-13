@@ -1,5 +1,15 @@
 # Notes de version
 
+## 1.3.0
+
+- Remplace l'extension Menyoo `Zenix.dll` par un menu Zenix autonome en jeu, chargé par ViceHook sous VODKA.
+- Fournit son interface, les réglages de joueur, véhicules, apparence, monde et raccourcis sans ouvrir Menyoo.
+- Accès par F4 sur le clavier ou R1 + flèche gauche sur manette; les commandes restent configurables dans Zenix.
+- Installe les fichiers du menu et du moteur de hook après contrôle SHA-256; sauvegarde les DLL remplacées et migre uniquement l'ancien `Zenix.dll` vérifié.
+- Préserve les paramètres existants du jeu, de VODKA et de Menyoo; la configuration de Zenix vit dans son propre dossier.
+- Conserve les avis MIT de Kerosene et de ViceHook, ainsi que les crédits et licences tierces dans le dépôt et l'archive.
+- Le workflow Windows compile le menu natif, exécute les validations disponibles puis publie l'archive Zenix avec Nebula.
+
 ## 1.2.1
 
 - Corrige l'URL de téléchargement de l'exécutable dans le manifeste de mise à jour automatique.

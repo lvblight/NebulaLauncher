@@ -1,0 +1,19 @@
+ZENIX 1.3.0 — installation manuelle sous VODKA
+
+1. Ferme GTA VI et VODKA.
+2. Ouvre le dossier où se trouve vodka.exe.
+3. Depuis l'archive ZenixPackage.zip, copie le dossier mods dans ce dossier. Le contenu attendu est :
+     mods\Zenix.asi
+     mods\ViceHook.dll
+     mods\Zenix\ (données du menu)
+4. Lance VODKA et le jeu en mode histoire.
+5. Ouvre Zenix avec F4, ou avec R1 + flèche gauche sur une manette PlayStation.
+
+VODKA charge ses mods depuis le dossier mods à côté de vodka.exe. ViceHook doit rester dans le même dossier que Zenix.asi.
+N'installe pas deux menus basés sur Kerosene simultanément : garde une seule copie dans mods.
+
+Le menu est hors ligne / mode histoire uniquement et vise le build Xbox Series 1.0.2.1. Insert reste la touche de rechargement de ViceHook par défaut; réaffecte d'abord ce raccourci dans Zenix > Settings > Hotkeys si tu veux l'utiliser pour le menu.
+
+Nebula installe automatiquement Zenix.asi, ViceHook.dll et ses données dans le dossier mods du moteur VODKA sélectionné. Il vérifie les empreintes des fichiers et ne modifie aucun fichier de configuration du jeu, de VODKA ou de Menyoo.
+
+Les crédits, licences et attributions de la base Kerosene et de ViceHook sont dans le dossier licenses de cette archive et dans le dépôt source. La licence du menu Kerosene est incluse et doit être conservée avec les copies et distributions.

@@ -1,4 +1,4 @@
-name: Publish Nebula release
+name: Publish Nebula with standalone Zenix
 on:
   push:
     tags:
@@ -10,25 +10,32 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-      - name: Test Zenix
+      - name: Fetch pinned ViceHook for VODKA
         shell: pwsh
-        run: cargo test --locked --manifest-path Zenix/Cargo.toml
-      - name: Build Zenix plugin
-        shell: pwsh
-        run: cargo build --locked --release --target x86_64-pc-windows-msvc --manifest-path Zenix/Cargo.toml
-      - name: Build Nebula release
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'Kerosene-0.11.1-alpha-larp.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'Zenix-ViceHook'
+          Invoke-WebRequest -Headers @{ 'User-Agent' = 'NebulaLauncher-build' } -Uri 'https://github.com/ACDevkit/Kerosene/releases/download/v0.11.1-alpha/Kerosene-0.11.1-alpha-larp.zip' -OutFile $zip
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne '8e30717aecf466633bc9ca058170e75a6cb30553d0585643ba00c863b0623d9c') { throw "Pinned Kerosene package checksum mismatch: $actual" }
+          Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
+          $viceHook = Join-Path $extract 'mods\ViceHook.dll'
+          if (-not (Test-Path -LiteralPath $viceHook -PathType Leaf)) { throw 'ViceHook.dll is missing from the pinned VODKA package.' }
+          New-Item -ItemType Directory -Force -Path 'Zenix\build' | Out-Null
+          Copy-Item -LiteralPath $viceHook -Destination 'Zenix\build\ViceHook.dll' -Force
+      - name: Build standalone Zenix
+        shell: cmd
+        run: cd /d Zenix && build.bat < nul
+      - name: Build Nebula package
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME.Substring(1)
-          ./Build-Release.ps1 -Version $version -Repository $env:GITHUB_REPOSITORY
+          ./Build-Release.ps1 -Version $version -Repository $env:GITHUB_REPOSITORY -ViceHookPath (Resolve-Path 'Zenix\build\ViceHook.dll').Path
       - name: Create GitHub release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = $env:GITHUB_REF_NAME.Substring(1)
-          gh release create $env:GITHUB_REF_NAME ./dist/NebulaLauncher.exe ./dist/Zenix.dll ./dist/NebulaUpdate.json --title "Nebula $version" --generate-notes
+          gh release create $env:GITHUB_REF_NAME ./dist/NebulaLauncher.exe ./dist/ZenixPackage.zip ./dist/NebulaUpdate.json --title "Nebula $version — Zenix autonome" --generate-notes

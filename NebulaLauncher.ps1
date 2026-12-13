@@ -32,7 +32,9 @@ $script:SaveBackupPath = Join-Path $script:AppDataPath 'save-backups'
 $script:LogPath = Join-Path $script:AppDataPath 'logs'
 $script:Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $script:Controls = @{}
-$script:ZenixPluginSha256 = '__ZENIX_PLUGIN_SHA256__'
+$script:ZenixPackageSha256 = '__ZENIX_PACKAGE_SHA256__'
+$script:ZenixAsiSha256 = '__ZENIX_ASI_SHA256__'
+$script:ViceHookSha256 = '__VICEHOOK_SHA256__'
 $script:NavButtons = @{}
 
 function Read-VodkaConfig {
@@ -1348,114 +1350,127 @@ function Refresh-ModFiles {
 
 function Update-ZenixStatus {
     if($null -eq $script:ZenixStatusText){return}
-    $target=Join-Path $script:CoreRoot 'menyooStuff\plugins\Zenix.dll'
-    $expected=[string]$script:ZenixPluginSha256
-    if($expected -notmatch '^[0-9a-fA-F]{64}$') {
-        $script:ZenixStatusText.Text='Zenix absent de cette compilation Nebula.'
+    $asi=Join-Path $script:ModsRoot 'Zenix.asi'
+    $hook=Join-Path $script:ModsRoot 'ViceHook.dll'
+    $data=Join-Path $script:ModsRoot 'Zenix'
+    $asiExpected=[string]$script:ZenixAsiSha256
+    $hookExpected=[string]$script:ViceHookSha256
+    if($asiExpected -notmatch '^[0-9a-fA-F]{64}$' -or $hookExpected -notmatch '^[0-9a-fA-F]{64}$') {
+        $script:ZenixStatusText.Text='Le paquet autonome n''est pas inclus dans cette version de Nebula.'
         return
     }
-    if(Test-Path -LiteralPath $target -PathType Leaf) {
+    if((Test-Path -LiteralPath $asi -PathType Leaf) -and (Test-Path -LiteralPath $hook -PathType Leaf) -and (Test-Path -LiteralPath $data -PathType Container)) {
         try {
-            if((Get-FileSha256 $target) -ieq $expected) {
-                $script:ZenixStatusText.Text='Installé • Zenix 1.0.0 • empreinte vérifiée.'
+            if((Get-FileSha256 $asi) -ieq $asiExpected -and (Get-FileSha256 $hook) -ieq $hookExpected) {
+                $script:ZenixStatusText.Text='Installé • Zenix 1.3.0 • Zenix.asi et ViceHook vérifiés.'
                 return
             }
-            $script:ZenixStatusText.Text='Un Zenix différent est déjà présent; Nebula en gardera une copie avant remplacement.'
+            $script:ZenixStatusText.Text='Une version différente de Zenix ou ViceHook est présente; Nebula en fera une sauvegarde.'
             return
-        } catch { $script:ZenixStatusText.Text='Zenix présent; vérification impossible.'; return }
+        } catch { $script:ZenixStatusText.Text='Zenix est présent; la vérification SHA-256 a échoué.'; return }
     }
-    $script:ZenixStatusText.Text='Non installé dans le dossier Menyoo de VODKA.'
+    $script:ZenixStatusText.Text='Pas encore installé dans le dossier mods de VODKA.'
 }
 
-function Install-ZenixPlugin {
-    $expected=[string]$script:ZenixPluginSha256
-    if($expected -notmatch '^[0-9a-fA-F]{64}$') {
-        Message 'Cette compilation Nebula ne contient pas encore le module Zenix.' 'Zenix indisponible' 'Warning'; return
+function Install-ZenixStandalone {
+    $packageHash=[string]$script:ZenixPackageSha256
+    $asiExpected=[string]$script:ZenixAsiSha256
+    $hookExpected=[string]$script:ViceHookSha256
+    if($packageHash -notmatch '^[0-9a-fA-F]{64}$' -or $asiExpected -notmatch '^[0-9a-fA-F]{64}$' -or $hookExpected -notmatch '^[0-9a-fA-F]{64}$') {
+        Message 'Cette compilation Nebula ne contient pas le paquet Zenix autonome.' 'Zenix indisponible' 'Warning'; return
     }
     if(-not [bool]$script:LocalSettings.modsEnabled) {
-        Message 'Le chargement des mods est désactivé dans les réglages actuels. Aucun fichier n''a été installé; réactive le chargeur puis réessaie.' 'Mods désactivés' 'Warning'; return
+        Message 'Le chargement des mods est désactivé dans Nebula. Aucun fichier n''a été installé; active-le puis réessaie.' 'Mods désactivés' 'Warning'; return
     }
-
-    $menyooRoot=Join-Path $script:CoreRoot 'menyooStuff'
-    $modePath=Join-Path $menyooRoot 'install_mode.txt'
-    $versionPath=Join-Path $menyooRoot 'version.txt'
-    $configPath=Join-Path $menyooRoot 'menyooConfig.ini'
-    $loaderPaths=@((Join-Path $script:CoreRoot 'mods\MenyooDX12.dll'),(Join-Path $script:CoreRoot 'dxgi.dll'),(Join-Path $script:CoreRoot 'MenyooDX12.dll'))
-    if(-not (Test-Path -LiteralPath $menyooRoot -PathType Container) -or -not (@($loaderPaths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }).Count -gt 0)) {
-        Message 'Menyoo n''est pas détecté dans le dossier moteur VODKA sélectionné par Nebula.' 'Menyoo introuvable' 'Warning'; return
-    }
-    if(-not (Test-Path -LiteralPath $modePath -PathType Leaf) -or (Get-Content -LiteralPath $modePath -Raw).Trim() -ine 'trainer') {
-        Message 'Zenix est réservé à l''installation Menyoo Trainer du mode histoire. Le mode détecté n''est pas Trainer.' 'Mode incompatible' 'Warning'; return
-    }
-    $versionText=if(Test-Path -LiteralPath $versionPath -PathType Leaf){(Get-Content -LiteralPath $versionPath -Raw).Trim()}else{''}
-    $parsedVersion=$null
-    if($versionText -notmatch '^v?(\d+\.\d+\.\d+)' -or -not [Version]::TryParse($Matches[1],[ref]$parsedVersion) -or $parsedVersion -lt [Version]'4.1.0') {
-        Message 'Zenix requiert Menyoo 4.1.0 ou plus récent avec le SDK plugin v5.' 'Menyoo trop ancien' 'Warning'; return
-    }
-    if(-not (Test-Path -LiteralPath $configPath -PathType Leaf)) {
-        Message 'Le fichier de configuration Menyoo est absent. Nebula ne le crée ni ne le modifie.' 'Configuration absente' 'Warning'; return
-    }
-    $configText=Get-Content -LiteralPath $configPath -Raw
-    $pluginSection=[regex]::Match($configText,'(?ims)^\s*\[plugins\]\s*(?<body>.*?)(?=^\s*\[|\z)')
-    $pluginEnabled=[regex]::Match($pluginSection.Groups['body'].Value,'(?im)^\s*enabled\s*=\s*(?<value>true|false)\s*$')
-    if(-not $pluginSection.Success -or -not $pluginEnabled.Success -or $pluginEnabled.Groups['value'].Value -ine 'true') {
-        Message 'Le chargement des plugins Menyoo est désactivé ou non configuré. Zenix n''a rien modifié; active-le dans Menyoo puis réessaie.' 'Plugins Menyoo désactivés' 'Warning'; return
-    }
-
     $processNames=@([IO.Path]::GetFileNameWithoutExtension($script:CorePath),[IO.Path]::GetFileNameWithoutExtension($script:GameExe)) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
     foreach($processName in $processNames) {
         if(Get-Process -Name $processName -ErrorAction SilentlyContinue) {
             Message 'Ferme le jeu et VODKA avant d''installer Zenix. Aucun fichier n''a été modifié.' 'Jeu en cours' 'Warning'; return
         }
     }
-
-    $source=Join-Path $script:AppDataPath 'mods\Zenix.dll'
-    $hashPath=Join-Path $script:AppDataPath 'mods\Zenix.sha256'
-    if(-not (Test-Path -LiteralPath $source -PathType Leaf) -or -not (Test-Path -LiteralPath $hashPath -PathType Leaf)) {
-        Message 'Le module Zenix intégré est incomplet. Mets à jour Nebula puis réessaie.' 'Fichier Zenix absent' 'Error'; return
+    if(-not (Test-Path -LiteralPath $script:CoreRoot -PathType Container)) {
+        Message 'Le dossier du moteur VODKA sélectionné par Nebula est introuvable.' 'VODKA introuvable' 'Warning'; return
     }
-    $sourceHash=Get-FileSha256 $source
-    $declaredHash=(Get-Content -LiteralPath $hashPath -Raw).Trim()
-    if($sourceHash -ine $expected -or $declaredHash -ine $expected) {
-        Message 'Le contrôle SHA-256 du module Zenix a échoué. Aucun fichier du jeu n''a été modifié.' 'Vérification Zenix' 'Error'; return
+    $package=Join-Path $script:AppDataPath 'mods\ZenixPackage.zip'
+    $packageHashFile=Join-Path $script:AppDataPath 'mods\ZenixPackage.sha256'
+    if(-not (Test-Path -LiteralPath $package -PathType Leaf) -or -not (Test-Path -LiteralPath $packageHashFile -PathType Leaf)) {
+        Message 'Le paquet Zenix intégré est incomplet. Mets à jour Nebula puis réessaie.' 'Paquet Zenix absent' 'Error'; return
+    }
+    if((Get-FileSha256 $package) -ine $packageHash -or (Get-Content -LiteralPath $packageHashFile -Raw).Trim() -ine $packageHash) {
+        Message 'Le contrôle SHA-256 du paquet Zenix a échoué. Aucun fichier du jeu n''a été modifié.' 'Vérification Zenix' 'Error'; return
     }
 
-    $pluginDir=Join-Path $menyooRoot 'plugins'
-    $destination=Join-Path $pluginDir 'Zenix.dll'
-    New-Item -ItemType Directory -Path $pluginDir -Force | Out-Null
-    if((Test-Path -LiteralPath $destination -PathType Leaf) -and (Get-FileSha256 $destination) -ieq $expected) {
+    $staging=Join-Path $script:AppDataPath ('zenix-staging-' + [guid]::NewGuid().ToString('N'))
+    try { Expand-Archive -LiteralPath $package -DestinationPath $staging -Force } catch {
+        Message ('Impossible d''ouvrir le paquet Zenix : ' + $_.Exception.Message) 'Paquet Zenix invalide' 'Error'; return
+    }
+    try {
+        $sourceAsi=Join-Path $staging 'mods\Zenix.asi'
+        $sourceHook=Join-Path $staging 'mods\ViceHook.dll'
+        $sourceData=Join-Path $staging 'mods\Zenix'
+        if(-not (Test-Path -LiteralPath $sourceAsi -PathType Leaf) -or -not (Test-Path -LiteralPath $sourceHook -PathType Leaf) -or -not (Test-Path -LiteralPath $sourceData -PathType Container) -or
+           (Get-FileSha256 $sourceAsi) -ine $asiExpected -or (Get-FileSha256 $sourceHook) -ine $hookExpected) {
+            Message 'Le contenu du paquet Zenix ne correspond pas à ses empreintes. Aucun fichier du jeu n''a été modifié.' 'Paquet Zenix invalide' 'Error'; return
+        }
+        if(Test-Path -LiteralPath (Join-Path $script:ModsRoot 'Kerosene.asi') -PathType Leaf) {
+            Message 'Un ancien Kerosene.asi est encore dans le dossier mods. Mets ce fichier de côté avant installation de Zenix, pour éviter deux menus basés sur la même base.' 'Menu en double' 'Warning'; return
+        }
+
+        New-Item -ItemType Directory -Path $script:ModsRoot -Force | Out-Null
+        $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
+        $backupRoot=Join-Path $script:CoreRoot ('Nebula-Zenix-backups\' + $stamp)
+        $destAsi=Join-Path $script:ModsRoot 'Zenix.asi'
+        $destHook=Join-Path $script:ModsRoot 'ViceHook.dll'
+        foreach($file in @(@{Source=$sourceAsi;Destination=$destAsi},@{Source=$sourceHook;Destination=$destHook})) {
+            if(Test-Path -LiteralPath $file.Destination -PathType Leaf) {
+                if((Get-FileSha256 $file.Destination) -ieq (Get-FileSha256 $file.Source)){continue}
+                New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
+                Copy-Item -LiteralPath $file.Destination -Destination (Join-Path $backupRoot ([IO.Path]::GetFileName($file.Destination))) -Force
+            }
+            $stagedFile=$file.Destination + '.new'
+            Copy-Item -LiteralPath $file.Source -Destination $stagedFile -Force
+            if(Test-Path -LiteralPath $file.Destination -PathType Leaf){[IO.File]::Replace($stagedFile,$file.Destination,$null)}else{[IO.File]::Move($stagedFile,$file.Destination)}
+        }
+
+        $destData=Join-Path $script:ModsRoot 'Zenix'
+        foreach($file in Get-ChildItem -LiteralPath $sourceData -File -Recurse) {
+            $relative=$file.FullName.Substring($sourceData.Length).TrimStart('\')
+            $target=Join-Path $destData $relative
+            if(-not (Test-Path -LiteralPath $target -PathType Leaf)) {
+                $parent=[IO.Path]::GetDirectoryName($target)
+                New-Item -ItemType Directory -Path $parent -Force | Out-Null
+                Copy-Item -LiteralPath $file.FullName -Destination $target
+            }
+        }
+
+        $legacyPlugin=Join-Path $script:CoreRoot 'menyooStuff\plugins\Zenix.dll'
+        $legacyHash='5ef42f50e104ad8843e07ac769c0c4628f29c7c92d8e3bc3d325d5ea36788818'
+        if((Test-Path -LiteralPath $legacyPlugin -PathType Leaf) -and (Get-FileSha256 $legacyPlugin) -ieq $legacyHash) {
+            New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
+            Move-Item -LiteralPath $legacyPlugin -Destination (Join-Path $backupRoot 'Zenix-Menyoo-plugin.dll')
+        }
+
+        if((Get-FileSha256 $destAsi) -ine $asiExpected -or (Get-FileSha256 $destHook) -ine $hookExpected) {
+            Message 'La vérification après copie a échoué. Les sauvegardes sont conservées.' 'Installation Zenix' 'Error'; return
+        }
         Update-ZenixStatus
-        Message 'Zenix 1.0.0 est déjà installé et vérifié. Dans Menyoo, recharge les plugins ou redémarre VODKA.' 'Zenix déjà installé' 'Information'; return
+        Message 'Zenix autonome est installé dans le dossier mods de VODKA. En jeu : F4 au clavier ou R1 + flèche gauche sur la manette. Les raccourcis se règlent dans Settings / Hotkeys. Aucun fichier de réglages du jeu, de VODKA ou de Menyoo n''a été modifié.' 'Zenix installé' 'Information'
+    } finally {
+        if(Test-Path -LiteralPath $staging){Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue}
     }
-
-    $staged=Join-Path $pluginDir 'Zenix.dll.new'
-    Copy-Item -LiteralPath $source -Destination $staged -Force
-    if(Test-Path -LiteralPath $destination -PathType Leaf) {
-        $backup=$destination + '.backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
-        Copy-Item -LiteralPath $destination -Destination $backup
-        [System.IO.File]::Replace($staged,$destination,$null)
-    } else {
-        [System.IO.File]::Move($staged,$destination)
-    }
-    if((Get-FileSha256 $destination) -ine $expected) {
-        Message 'La vérification après copie a échoué. La sauvegarde éventuelle est conservée.' 'Installation Zenix' 'Error'; return
-    }
-    Update-ZenixStatus
-    Message 'Zenix est installé dans Menyoo\Plugins pour le mode histoire. Ouvre Menyoo avec Inser ou R1 + flèche gauche, puis Menyoo > Plugins > Zenix. Aucun réglage Menyoo ou jeu n''a été changé.' 'Zenix installé' 'Information'
 }
 function Page-Mods {
-    [void]$script:Stack.Children.Add((Header 'MODS / VODKA MOD LOADER' 'Tes mods, sous contrôle.' 'Nebula gère le chargement VODKA et propose Zenix pour Menyoo en mode histoire.'))
+    [void]$script:Stack.Children.Add((Header 'MODS / VODKA MOD LOADER' 'Tes mods, sous contrôle.' 'Nebula installe Zenix comme menu autonome en jeu, indépendant de Menyoo.'))
     $card=Panel 22; $body=New-Object System.Windows.Controls.StackPanel
     [void]$body.Children.Add((Txt 'ZENIX · MODE HISTOIRE' 15 '#EEF4FA' 'SemiBold'))
     $script:ZenixStatusText=Txt '' 11 '#A9B8C6'
     [void]$body.Children.Add($script:ZenixStatusText)
-    [void]$body.Children.Add((Txt 'Menu Zenix indépendant dans Menyoo > Plugins. Accès avec Inser ou R1 + flèche gauche selon ta configuration actuelle. Nebula ne modifie pas menyooConfig.ini.' 10 '#A9B8C6'))
+    [void]$body.Children.Add((Txt 'Zenix est un menu de jeu autonome pour le mode histoire, sans Menyoo. Il se charge depuis VODKA\mods. Touche par défaut : F4; manette : R1 + flèche gauche. Les paramètres du jeu restent intacts.' 10 '#A9B8C6'))
     $zenixButtons=New-Object System.Windows.Controls.WrapPanel
-    [void]$zenixButtons.Children.Add((Button 'INSTALLER / METTRE À JOUR ZENIX' { Install-ZenixPlugin } $true))
-    [void]$zenixButtons.Children.Add((Button 'OUVRIR LE DOSSIER DES PLUGINS' {
-        $pluginDir=Join-Path (Join-Path $script:CoreRoot 'menyooStuff') 'plugins'
-        New-Item -ItemType Directory -Path $pluginDir -Force | Out-Null
-        Start-Process explorer.exe $pluginDir
+    [void]$zenixButtons.Children.Add((Button 'INSTALLER / METTRE À JOUR ZENIX' { Install-ZenixStandalone } $true))
+    [void]$zenixButtons.Children.Add((Button 'OUVRIR LE DOSSIER MODS VODKA' {
+        New-Item -ItemType Directory -Path $script:ModsRoot -Force | Out-Null
+        Start-Process explorer.exe $script:ModsRoot
     }))
     [void]$body.Children.Add($zenixButtons)
 
@@ -1496,7 +1511,7 @@ function Page-Mods {
         Save-LocalSettings; Message 'Options des mods enregistrées pour le prochain lancement.'
     } $true))
     [void]$body.Children.Add($buttons)
-    [void]$body.Children.Add((Txt 'Les .dll et .asi exécutent du code avec les droits de ton compte. Zenix reste limité au trainer Menyoo et au mode histoire.' 11 '#D1A889'))
+    [void]$body.Children.Add((Txt 'Zenix agit uniquement en mode histoire. La DLL Menyoo installée par une ancienne version de Nebula sera sauvegardée uniquement si son empreinte correspond exactement; tes configurations restent intactes.' 11 '#D1A889'))
     $card.Child=$body; [void]$script:Stack.Children.Add($card); Refresh-ModFiles; Update-ZenixStatus
 }
 function Page-Tools {
