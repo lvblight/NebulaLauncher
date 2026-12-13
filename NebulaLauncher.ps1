@@ -1379,14 +1379,20 @@ function Install-ZenixStandalone {
         $destAsi=Join-Path $script:ModsRoot 'Zenix.asi'
         $destHook=Join-Path $script:ModsRoot 'ViceHook.dll'
         foreach($file in @(@{Source=$sourceAsi;Destination=$destAsi},@{Source=$sourceHook;Destination=$destHook})) {
+            $replaceBackup=$null
             if(Test-Path -LiteralPath $file.Destination -PathType Leaf) {
                 if((Get-FileSha256 $file.Destination) -ieq (Get-FileSha256 $file.Source)){continue}
                 New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
-                Copy-Item -LiteralPath $file.Destination -Destination (Join-Path $backupRoot ([IO.Path]::GetFileName($file.Destination))) -Force
+                $replaceBackup=Join-Path $backupRoot ([IO.Path]::GetFileName($file.Destination))
             }
             $stagedFile=$file.Destination + '.new'
-            Copy-Item -LiteralPath $file.Source -Destination $stagedFile -Force
-            if(Test-Path -LiteralPath $file.Destination -PathType Leaf){[IO.File]::Replace($stagedFile,$file.Destination,$null)}else{[IO.File]::Move($stagedFile,$file.Destination)}
+            try {
+                Copy-Item -LiteralPath $file.Source -Destination $stagedFile -Force
+                if($replaceBackup){[IO.File]::Replace($stagedFile,$file.Destination,$replaceBackup)}else{[IO.File]::Move($stagedFile,$file.Destination)}
+            } catch {
+                if(Test-Path -LiteralPath $stagedFile -PathType Leaf){Remove-Item -LiteralPath $stagedFile -Force -ErrorAction SilentlyContinue}
+                throw
+            }
         }
 
         $destData=Join-Path $script:ModsRoot 'Zenix'

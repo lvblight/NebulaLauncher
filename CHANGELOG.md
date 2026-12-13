@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.3.3
+
+- Corrige l'installation et la mise à jour de Zenix lorsque `Zenix.asi` ou `ViceHook.dll` existe déjà : le remplacement atomique conserve l'ancien fichier dans la sauvegarde au lieu de transmettre un chemin de sauvegarde vide à Windows.
+- Nettoie le fichier temporaire `.new` si le remplacement échoue, sans écraser l'ancien module.
+
 ## 1.3.2
 
 - Modernise l'interface Nebula avec une palette graphite, cyan et indigo, des panneaux plus sobres et une fenêtre WPF opaque pour un rendu plus fluide.
