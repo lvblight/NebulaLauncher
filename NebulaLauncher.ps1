@@ -885,6 +885,43 @@ function Save-Json([string]$Path,$Object) {
     [System.IO.File]::WriteAllText($Path,($Object | ConvertTo-Json -Depth 60),$script:Utf8NoBom)
 }
 
+# The output size sent to VODKA. With Ultrawide on, never more than the screen: VODKA still set the title to a saved
+# 4K on a 1440p screen (logs: "resolution 3840x2160 from LARP_RESOLUTION"), which cost GPU time and showed nothing more.
+function Get-LaunchResolution($Launch) {
+    $res = [string]$Launch.resolution
+    if ([string]::IsNullOrWhiteSpace($res) -or $res -eq 'default') { return $null }
+    $hw = $script:HardwareProfile
+    if ($Launch.ultrawide -and $null -ne $hw -and [int]$hw.DisplayWidth -gt 0 -and $res -match '^(\d+)x(\d+)$') {
+        if ([int]$Matches[1] -gt [int]$hw.DisplayWidth -or [int]$Matches[2] -gt [int]$hw.DisplayHeight) { return ('{0}x{1}' -f [int]$hw.DisplayWidth,[int]$hw.DisplayHeight) }
+    }
+    return $res
+}
+
+# Starts vodka.exe with no console window and copies its two streams into the log files, as the old redirect did.
+function Start-HiddenCore([string]$FilePath,[string]$Arguments,[string]$WorkingDirectory,[string]$OutLog,[string]$ErrLog) {
+    if (-not ('NebulaHiddenProcess' -as [type])) {
+        Add-Type -TypeDefinition @"
+using System; using System.Diagnostics; using System.IO;
+public static class NebulaHiddenProcess {
+    static void Pump(Stream source, string path) {
+        var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+        source.CopyToAsync(output).ContinueWith(t => { output.Dispose(); });
+    }
+    public static Process Start(string file, string arguments, string directory, string outLog, string errLog) {
+        var info = new ProcessStartInfo(file, arguments);
+        info.WorkingDirectory = directory; info.UseShellExecute = false; info.CreateNoWindow = true;
+        info.RedirectStandardOutput = true; info.RedirectStandardError = true;
+        var process = Process.Start(info);
+        Pump(process.StandardOutput.BaseStream, outLog);
+        Pump(process.StandardError.BaseStream, errLog);
+        return process;
+    }
+}
+"@
+    }
+    return [NebulaHiddenProcess]::Start($FilePath,$Arguments,$WorkingDirectory,$OutLog,$ErrLog)
+}
+
 function Get-GameProcess {
     @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(vodka|game_scarlett_master|gta6)$' })
 }
@@ -1181,14 +1218,14 @@ function Get-GraphicsPresetValues([string]$Preset) {
             if ($resolution -eq '3840x2160') { $values.upscaler_mode='balanced' }
             $values.reflection_quality=if($small){'high'}else{'ultra'}
             $values.draw_scale='1.0'; $values.crowd_density='1.0'; $values.traffic_density='1.0'
-            if ($hw.IsNvidiaRtx -and $upscaler -eq 'dlss') { $values.ray_reconstruction='on' }
+            $values.ray_reconstruction='off'
         }
         'Qualité maximale' {
             $values.texture_detail=if($small){'1 level down'}else{'full'}
             $values.reflection_quality=if($small){'high'}else{'ultra'}
             $values.upscaler_mode=if($resolution -eq '3840x2160'){'quality'}elseif($small){'quality'}else{'native'}
             $values.draw_scale='1.0'; $values.crowd_density='1.0'; $values.traffic_density='1.0'
-            if ($hw.IsNvidiaRtx -and $upscaler -eq 'dlss') { $values.ray_reconstruction='on' }
+            $values.ray_reconstruction='off'
             $values.aim_vignette='off'
             if ($vram -eq 0 -or $vram -le 6) {
                 $values.resolution='1920x1080'; $values.texture_detail='2 levels down'; $values.rt='off'
@@ -1223,7 +1260,8 @@ function Get-VramGuard {
     $res = if ($script:Controls.ContainsKey('resolution')) { Get-ComboValue $script:Controls.resolution } else { [string]$script:Config.launch.resolution }
     $ultra = if ($script:Controls.ContainsKey('ultrawide')) { [bool]$script:Controls.ultrawide.IsChecked } else { [bool]$script:Config.launch.ultrawide }
     $outW = [int]$hw.DisplayWidth; $outH = [int]$hw.DisplayHeight
-    if (-not $ultra -and $res -match '^(\d+)x(\d+)$') { $outW = [int]$Matches[1]; $outH = [int]$Matches[2] }
+    $sent = Get-LaunchResolution ([pscustomobject]@{ resolution=$res; ultrawide=$ultra })
+    if ($sent -match '^(\d+)x(\d+)$') { $outW = [int]$Matches[1]; $outH = [int]$Matches[2] }
     $get = { param($k,$d) if ($script:Controls.ContainsKey($k)) { $v = Get-ComboValue $script:Controls[$k]; if ([string]::IsNullOrWhiteSpace($v)) { $d } else { $v } } else { $d } }
     $upscaler = & $get 'upscaler' 'default'; $mode = & $get 'upscaler_mode' 'default'; $tex = & $get 'texture_detail' 'default'
     $rt = & $get 'rt' ([string]$script:Config.launch.rt); $fg = & $get 'frame_generation' 'off'; $rr = & $get 'ray_reconstruction' 'default'
@@ -1244,6 +1282,7 @@ function Get-VramGuard {
     if ($rr -eq 'on') { $points += 1; [void]$notes.Add('Ray Reconstruction : modèle DLSS-RR chargé en plus du DLSS.') }
     if ($refl -eq 'ultra') { $points += 1 }
     $nr = & $get 'neural_rendering' 'default'
+    if ((& $get 'ray_reconstruction' 'default') -eq 'on') { [void]$notes.Add('Ray Reconstruction activée : carrés noirs constatés sur le sol éclairé avec VODKA 0.7.2. À désactiver si tu les vois.') }
     if ($nr -eq 'on') { $points += 2; [void]$notes.Add('DLSS 5 Neural Rendering : modèle neuronal en plus, VODKA prévient qu''il coûte FPS et VRAM.') }
     $draw = & $get 'draw_scale' 'default'; $drawN = 0.0
     if ([double]::TryParse(([string]$draw).TrimEnd('%'),[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$drawN)) { if (([string]$draw).EndsWith('%')) { $drawN = $drawN / 100 }; if ($drawN -gt 1.0) { $points += 1; [void]$notes.Add('Distance de dessin au-dessus de 100 % : plus d''objets et de textures chargés au loin.') } }
@@ -1579,6 +1618,7 @@ function Page-Graphics {
     [void]$l.Children.Add((ComboRow 'upscaler_sharpener' 'Filtre de netteté DLSS' 'RCAS : anti-halo et débruitage (conseillé). CAS : micro-contraste plus marqué.' @(@('Défaut (RCAS)','default'),@('RCAS','rcas'),@('CAS','cas'))))
     [void]$l.Children.Add((ComboRow 'mipBias' 'Netteté des textures sous DLSS / FSR' 'LARP_MIP_BIAS de VODKA. Auto applique la formule NVIDIA log2(rendu/sortie) − 1 : les textures restent aussi fines qu''en natif malgré le rendu interne réduit. Auto doux : log2(rendu/sortie). Sans upscaler, aucun effet. Peut ajouter un léger scintillement sur les grilles fines.' @(@('Défaut VODKA','default'),@('Auto — formule NVIDIA (plus net)','auto'),@('Auto doux','auto-soft'),@('Désactivé (0)','0'))))
     $rrHint = if (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlssd.dll')) { 'DLSS Ray Reconstruction remplace les débruiteurs du jeu pour les reflets et ombres RT : plus de détails, coût GPU en plus. Utile seulement avec le ray tracing matériel.' } else { 'nvngx_dlssd.dll absent du dossier dlss : Ray Reconstruction indisponible.' }
+    $rrHint = 'Déconseillé pour l''instant : avec VODKA 0.7.2 il a produit des carrés noirs sur le sol éclairé (rapport du 14/12) et coûte des FPS. Nebula ne l''active plus dans ses profils. ' + $rrHint
     [void]$l.Children.Add((ComboRow 'ray_reconstruction' 'Ray Reconstruction (DLSS-RR)' $rrHint @(@('Défaut','default'),@('Activé','on'),@('Désactivé','off'))))
     if (-not ($script:HardwareProfile.IsNvidiaRtx -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlssd.dll')))) { $script:Controls['ray_reconstruction'].IsEnabled = $false }
     $nrDll = Join-Path $script:CoreRoot 'dlss\nvngx_dlssnr.dll'
@@ -1823,7 +1863,7 @@ function Get-VodkaSharedEnvironment {
         LARP_STREAMLINE_DIR=$(if(Test-Path -LiteralPath $streamline){$streamline}else{$null})
         # XeSS frame generation replaces the DLSS multi-frame unlocker, as in the official launcher.
         LARP_MFG_UNLOCKER=$(if(-not $xessFg -and $launch.useMfgUnlocker -and (Test-Path -LiteralPath $mfgPath)){$mfgPath}else{$null})
-        LARP_RESOLUTION=$(if($launch.resolution -and $launch.resolution -ne 'default'){[string]$launch.resolution}else{$null})
+        LARP_RESOLUTION=$(Get-LaunchResolution $launch)
         LARP_RT=$(if([string]$launch.rt -eq 'off'){'off'}else{'hardware'})
         LARP_ULTRAWIDE=$(if($launch.ultrawide){'1'}else{'0'})
         LARP_MODS_DIR=$(if(-not [string]::IsNullOrWhiteSpace($modsDir)){$modsDir}else{$null})
@@ -2033,7 +2073,7 @@ function Start-GameDirect {
         elseif($reserve -gt 0 -and [int]$script:HardwareProfile.VramGb -gt 0){ $arguments += ' --card-budget ' + ([int]$script:HardwareProfile.VramGb * 1024 - $reserve) }
         $arguments += ' --'
         if($launch.skipIntro){$arguments += ' -skipToIIS'}
-        $process=Start-Process -FilePath $script:CorePath -ArgumentList $arguments -WorkingDirectory $script:CoreRoot -PassThru -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+        $process=Start-HiddenCore $script:CorePath $arguments $script:CoreRoot $outLog $errLog
         $priorityNote=''
         $priority=[string]$launch.gamePriority
         if($priority -in @('abovenormal','high')) {
@@ -2044,8 +2084,9 @@ function Start-GameDirect {
             } catch { $priorityNote=[Environment]::NewLine + 'Priorité processeur non appliquée : ' + $_.Exception.Message }
         }
         Write-NebulaLog ("Lancement VODKA PID {0} console={1} rt={2} priorité={3} upscaler={4} mode={5} fg={6}" -f $process.Id,[string]$launch.console,$environment.LARP_RT,$priority,[string]$ini.upscaler,[string]$ini.upscaler_mode,[string]$ini.frame_generation)
-        Message ("Nebula a démarré le jeu directement avec le cœur VODKA. PID " + $process.Id + $priorityNote + [Environment]::NewLine + "Journaux : " + $script:LogPath) 'Lancement direct' 'Information'
+        if($priorityNote){ Write-NebulaLog ($priorityNote.Trim()) }
         if($launch.autoMinimize){$script:Window.WindowState='Minimized'}
+        else { Message ("Nebula a démarré le jeu directement avec le cœur VODKA. PID " + $process.Id + $priorityNote + [Environment]::NewLine + "Journaux : " + $script:LogPath) 'Lancement direct' 'Information' }
     } catch {
         Message ("Échec du lancement direct : " + $_.Exception.Message) 'Lancement échoué' 'Error'
     } finally {

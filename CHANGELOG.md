@@ -1,5 +1,12 @@
 # Notes de version
 
+## 1.3.9
+
+- **F10, la touche Suppr de MFG-Unlocker et les touches de Zenix fonctionnent de nouveau** : Nebula lançait `vodka.exe` avec une fenêtre console. Sous Windows 11, elle s'ouvrait dans Windows Terminal, devant le jeu, et prenait le clavier (ViceHook notait « another program covers the game »). Le cœur VODKA démarre maintenant sans fenêtre, et ses journaux sont toujours écrits. La boîte « Lancement direct », qui s'ouvrait par-dessus le jeu, n'apparaît plus quand Nebula se réduit.
+- **Moins de charge GPU avec Ultrawide** : une résolution enregistrée plus grande que l'écran (4K sur un écran 1440p) était quand même envoyée au jeu, qui préparait ses images en 4K. Avec Ultrawide, Nebula envoie maintenant la taille de l'écran, comme l'indique la page. L'estimation VRAM compte la taille réellement envoyée.
+- **Carrés noirs sur le sol éclairé** : ils sont apparus lors de la première session avec Ray Reconstruction activé. Les profils Qualité et Qualité max ne l'activent plus, et sa ligne ainsi que le garde-fou VRAM le déconseillent.
+- Zenix passe en 1.3.9 pour rester aligné avec Nebula ; son menu n'a pas changé.
+
 ## 1.3.8
 
 - **VODKA 0.7.2** : tables de réglages reprises de sa source (`v0.7.2`). Ajoute DLSS 5 Neural Rendering et sa résolution (bloqués avec explication hors RTX 50 ou sans `dlss\nvngx_dlssnr.dll`), Frame Warp, gamma, intervalle de synchro, échelle de rendu, TAA et réglages du flou de mouvement.
