@@ -1,5 +1,22 @@
 # Notes de version
 
+## 1.3.7
+
+- Corrige la liste « Upscaler » de la page Graphismes : un aplatissement de tableau PowerShell écrivait `upscaler = S` dans `settings.ini`, valeur que VODKA refuse; le DLSS n'était donc jamais appliqué depuis Nebula.
+- N'envoie plus au lancement des variables que VODKA 0.7.1 ne lit pas (`LARP_RAY_TRACING`, `LARP_MEMORY_SAVER`, `LARP_ALLOW_TEARING`) ni de valeurs refusées (`LARP_UPSCALER_SCALE=quality`). Les réglages d'image viennent de `settings.ini`, ce qui laisse F10 les modifier en jeu. Le ray tracing passe par `LARP_RT` et l'anti-déchirement par `LARP_NO_TEARING`, comme dans le launcher VODKA officiel.
+- Valide chaque valeur avant écriture d'après la table de réglages de VODKA 0.7.1; lit `settings.ini` comme VODKA (la dernière ligne d'une clé l'emporte) et remplace la bonne ligne. Les clés inconnues de VODKA sont commentées, pas supprimées.
+- Nouvelle page Graphismes : état des valeurs ignorées, profils matériels, préréglage « Image nette (sans flou) », Ray Reconstruction, netteté, filtre de netteté, qualité des reflets, ombres, volumétrie, eau, particules, LOD, priorité processeur du jeu.
+- Garde-fou VRAM transparent : estimation par points expliquée (sortie, rendu interne, DLAA, RT, textures, Frame Generation), mise à jour en direct et confirmation avant d'enregistrer un ensemble à risque. Il prévient sans rien modifier.
+- Page Outils : affiche le dossier de données de Nebula et celui du launcher VODKA officiel, avec un bouton pour utiliser le même (aucune sauvegarde déplacée, retour possible). Remplace le texte erroné sur « DLSS 5 » : le SDK DLSS public le plus récent est 310.9.16.
+- `Build-Release.ps1` vérifie que `Zenix\src\version.h`, le marqueur du binaire `Zenix.asi` et la version Nebula concordent, pour qu'une publication ne déclenche plus le message « mise à jour disponible » de Zenix.
+- Reprend les options du launcher VODKA 0.7.1 déjà présentes dans la configuration : langue du jeu (`LARP_GAME_LANGUAGE`), éditions possédées (`LARP_OWNED`), vibrations et gâchettes DualSense, budgets de streaming. Nebula les ignorait jusque-là.
+- N'envoie plus `LARP_DS_TRIGGERS=1`, qui forçait la courbe de vibration PS5 sur les manettes Xbox; comme le launcher officiel, la variable n'est posée que pour désactiver.
+- Corrige la Frame Generation XeSS lancée depuis Nebula : `LARP_XESS_PATH` et `LARP_XESS_FG` sont transmis, et le MFG-Unlocker DLSS n'est plus chargé en même temps.
+- La préparation des shaders et le jeu utilisent le même environnement et les mêmes options que le launcher officiel (`--pipelines`, `--prepare-mode balanced`), pour que le mode Équilibré retrouve les pipelines du jeu.
+- Nouvelles options : netteté des textures sous DLSS/FSR (`LARP_MIP_BIAS` auto, formule NVIDIA), champ de vision 1re personne, taille du HUD F9, illumination globale et éclairage, réserve VRAM pour les autres programmes (`--card-budget`), garde-fou de la mission parachute, diagnostics de crash GPU, deux options CPU expérimentales de VODKA 0.7.1. Toutes restent sur leur valeur par défaut tant qu'on ne les choisit pas.
+- Le garde-fou VRAM donne des conseils précis pour les cartes de 8 Go ou moins. Une valeur réglée ailleurs (F10, launcher VODKA) que la liste ne propose pas reste affichée telle quelle au lieu d'être remplacée.
+- Journal `logs\nebula.log` (enregistrements, lancements, changement de dossier) avec le profil utilisateur masqué.
+
 ## 1.3.6
 
 - Aligne la version affichée par le menu Zenix sur celle de la publication Nebula afin que son vérificateur de mises à jour ne signale plus une version déjà installée comme obsolète.

@@ -1,7 +1,10 @@
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
     [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')][string]$Repository,
-    [Parameter(Mandatory=$true)][string]$ViceHookPath
+    [Parameter(Mandatory=$true)][string]$ViceHookPath,
+    # Local builds only: allow packaging a Zenix whose version.h is older than -Version.
+    # CI never passes it, so a release cannot ship a Zenix that reports itself out of date.
+    [switch]$AllowZenixVersionLag
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -15,6 +18,22 @@ $asiCandidates = @(
 $asiSource = $asiCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
 if (-not $asiSource) { throw 'Zenix.asi introuvable. Compile Zenix avec Zenix\build.bat.' }
 if (-not (Test-Path -LiteralPath $ViceHookPath -PathType Leaf)) { throw "ViceHook.dll introuvable : $ViceHookPath" }
+
+# Zenix compares its own version with the latest Nebula release tag and shows "update available"
+# when it is lower. Keep the source version, the binary and the Nebula release in step.
+$versionHeader = Get-Content -LiteralPath (Join-Path $root 'Zenix\src\version.h') -Raw
+$versionMatch = [regex]::Match($versionHeader, 'KEROSENE_VERSION_STRING\s+"([0-9]+\.[0-9]+\.[0-9]+)"')
+if (-not $versionMatch.Success) { throw 'KEROSENE_VERSION_STRING introuvable dans Zenix\src\version.h.' }
+$zenixVersion = $versionMatch.Groups[1].Value
+$asiText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($asiSource))
+$asiMarker = [regex]::Match($asiText, 'KEROSENE-VERSION:([0-9]+\.[0-9]+\.[0-9]+):')
+if (-not $asiMarker.Success) { throw "Zenix.asi ne contient pas de marqueur KEROSENE-VERSION : $asiSource" }
+if ($asiMarker.Groups[1].Value -ne $zenixVersion) { throw ("Zenix.asi annonce {0} mais version.h vaut {1} : recompile Zenix." -f $asiMarker.Groups[1].Value, $zenixVersion) }
+if ([version]$zenixVersion -gt [version]$Version) { throw "Zenix $zenixVersion est plus récent que Nebula $Version." }
+if ([version]$zenixVersion -lt [version]$Version) {
+    if (-not $AllowZenixVersionLag) { throw "Zenix $zenixVersion est plus ancien que Nebula $Version : il afficherait une mise à jour disponible après publication. Mets à jour Zenix\src\version.h et recompile." }
+    Write-Warning "Build local : Zenix $zenixVersion empaqueté dans Nebula $Version (-AllowZenixVersionLag)."
+}
 
 $packageRoot = Join-Path $dist 'Zenix-package'
 $packageZip = Join-Path $dist 'ZenixPackage.zip'
@@ -50,7 +69,7 @@ Set-Content -LiteralPath $hostPath -Value $hostText -Encoding UTF8
 $exe = Join-Path $dist 'NebulaLauncher.exe'
 $ps1 = Join-Path $root 'NebulaLauncher.ps1'
 $scriptResource = Join-Path $dist 'NebulaLauncherScript.build.ps1'
-$scriptText = [System.IO.File]::ReadAllText($ps1).Replace('__VERSION__', $Version).Replace('__ZENIX_PACKAGE_SHA256__', $packageHash).Replace('__ZENIX_ASI_SHA256__', $asiHash).Replace('__VICEHOOK_SHA256__', $viceHookHash)
+$scriptText = [System.IO.File]::ReadAllText($ps1).Replace('__VERSION__', $Version).Replace('__ZENIX_PACKAGE_SHA256__', $packageHash).Replace('__ZENIX_ASI_SHA256__', $asiHash).Replace('__VICEHOOK_SHA256__', $viceHookHash).Replace('__ZENIX_VERSION__', $zenixVersion)
 [System.IO.File]::WriteAllText($scriptResource, $scriptText, [System.Text.UTF8Encoding]::new($true))
 $resourceArgs = @(
     "/resource:$scriptResource,NebulaLauncherScript",
@@ -61,7 +80,7 @@ if (-not (Test-Path -LiteralPath $heroArt -PathType Leaf)) { throw "Visuel de fo
 $resourceArgs += "/resource:$heroArt,NebulaHeroArt"
 $compiler = $null
 $compilerIsDotnet = $false
-$legacyCsc = Join-Path $env:WINDIR 'Microsoft\NET\Framework64\v4.0.30319\csc.exe'
+$legacyCsc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (Test-Path -LiteralPath $legacyCsc -PathType Leaf) { $compiler = $legacyCsc }
 
 # Current hosted Windows runners no longer include the legacy .NET Framework csc.exe.
@@ -91,8 +110,8 @@ if (-not $compiler) {
 }
 if (-not $compiler) { throw 'Compilateur C# introuvable : .NET Framework csc.exe, Roslyn de Visual Studio ou SDK .NET requis.' }
 
-$formsAssembly = Join-Path $env:WINDIR 'Microsoft\NET\Framework64\v4.0.30319\System.Windows.Forms.dll'
-$webAssembly = Join-Path $env:WINDIR 'Microsoft\NET\Framework64\v4.0.30319\System.Web.Extensions.dll'
+$formsAssembly = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\System.Windows.Forms.dll'
+$webAssembly = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\System.Web.Extensions.dll'
 if (-not (Test-Path -LiteralPath $formsAssembly -PathType Leaf) -or -not (Test-Path -LiteralPath $webAssembly -PathType Leaf)) {
     $referenceRoots = @(
         (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8'),
