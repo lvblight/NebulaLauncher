@@ -1,5 +1,13 @@
 # Notes de version
 
+## 1.4.0
+
+- **VODKA 0.7.3** : les libellés et la validation des réglages suivent la 0.7.3. Les carrés noirs de 16×16 pixels sur le sol étaient un bug de VODKA 0.7.2 sur les RTX 40 (deux shaders d'ombres du soleil), corrigé dans la 0.7.3. Nebula ne met plus ces carrés sur le compte de Ray Reconstruction : le profil Qualité max l'active de nouveau avec le DLSS, et le profil Qualité aussi au-delà de 8 Go.
+- **DLSS 5 Neural Rendering sur RTX 20, 30 et 40** : comme dans VODKA 0.7.3, la ligne se déverrouille quand le chargeur openNR (`dlss-nr-compat\nvngx_dlssnr.dll`) est installé et que le pilote NVIDIA est en version 610.88 ou plus récente. Sur RTX 50, il faut le fichier signé de NVIDIA. Sinon, Nebula indique exactement ce qui manque (carte, pilote ou fichier, à récupérer avec « Get Runtimes »).
+- **Workers de rendu** réglés comme dans VODKA 0.7.3 selon le nombre de threads : 6 jusqu'à 12 threads, 7 à 14, 8 à partir de 16.
+- **Deux options en test de VODKA 0.7.3** dans Moteur VODKA : décompression des textures par vagues (`VODKA_BATCH_DETILE`) et barrières GPU ciblées (`VODKA_SCOPED_BARRIERS`). Elles sont désactivées par défaut ; leur effet se compare avec F9.
+- Zenix passe en 1.4.0 pour rester aligné avec Nebula ; son menu n'a pas changé.
+
 ## 1.3.9
 
 - **F10, la touche Suppr de MFG-Unlocker et les touches de Zenix fonctionnent de nouveau** : Nebula lançait `vodka.exe` avec une fenêtre console. Sous Windows 11, elle s'ouvrait dans Windows Terminal, devant le jeu, et prenait le clavier (ViceHook notait « another program covers the game »). Le cœur VODKA démarre maintenant sans fenêtre, et ses journaux sont toujours écrits. La boîte « Lancement direct », qui s'ouvrait par-dessus le jeu, n'apparaît plus quand Nebula se réduit.
