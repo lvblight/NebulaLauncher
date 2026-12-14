@@ -1,5 +1,17 @@
 # Notes de version
 
+## 1.3.8
+
+- **VODKA 0.7.2** : tables de réglages reprises de sa source (`v0.7.2`). Ajoute DLSS 5 Neural Rendering et sa résolution (bloqués avec explication hors RTX 50 ou sans `dlss\nvngx_dlssnr.dll`), Frame Warp, gamma, intervalle de synchro, échelle de rendu, TAA et réglages du flou de mouvement.
+- **Les 81 champs internes du jeu** que VODKA 0.7.2 expose (distances de textures, reflets de l'eau, ombres RT, arbres, cheveux, biais de texture…) sont réglables dans Graphiques, dans une section qui ne se construit qu'à l'ouverture pour garder la page fluide.
+- **Valeurs ignorées par VODKA → converties** : `upscaler = S` devient DLSS (ou FSR), une Frame Generation au-delà de 4× devient 4×, `ray_tracing`, `graphics = ultra` et `fullscreen` deviennent leurs équivalents VODKA 0.7.2. C'est appliqué dès le lancement sans toucher au fichier ; « Convertir » l'écrit avec une copie de sécurité. `memory_saver` et `prompts` n'ont pas d'équivalent dans VODKA : Nebula l'indique.
+- **Réparation des shaders optimisés** : l'updater de VODKA 0.7.1 n'installe pas les fichiers de liaison (`.cbvs`, `.srvs`, `.tsrvs`, `.tuavs`) des 4 shaders optimisés de 0.7.2, et VODKA retombe alors sur des shaders traduits, plus lents. Nebula le détecte et n'ajoute que les fichiers manquants, depuis la publication officielle vérifiée par SHA-256.
+- **Garde-fou VRAM pour les cartes de 8 Go ou moins** : nouveau bouton qui garde le ray tracing et l'image nette, mais met les textures un niveau en dessous, la sortie à la taille de l'écran, Quality au lieu de DLAA, coupe Ray Reconstruction, passe les reflets ultra en élevés, abaisse le budget VRAM du moteur de 1 Go (`--card-budget`) et règle la netteté des textures NVIDIA. L'estimation compte aussi Neural Rendering et une distance de dessin au-delà de 100 %.
+- **Plus de choix** : distance de dessin de 50 % à 150 %, densités de foule et de trafic de 25 % à 150 %. Les valeurs sont validées comme VODKA les lit (sans tenir compte de la casse, ou par leur valeur numérique).
+- **Repris du launcher VODKA 0.7.2** : lecture de la manette PlayStation (Auto, Natif, SDL), compatibilité TrueKeys (`LARP_MOUSE_RAW_THREAD`), F9, F10 et bannière des pipelines aux couleurs de Nebula (`LARP_OVERLAY_THEME`).
+- **Interface** : listes déroulantes sombres (celles de Windows restaient blanches), illustration nette et animée en douceur sur l'accueil, panneaux en verre, boutons principaux en dégradé, transition entre les pages, fond assorti à l'illustration.
+- Zenix passe en 1.3.8 pour rester aligné avec Nebula ; son menu n'a pas changé.
+
 ## 1.3.7
 
 - Corrige la liste « Upscaler » de la page Graphismes : un aplatissement de tableau PowerShell écrivait `upscaler = S` dans `settings.ini`, valeur que VODKA refuse; le DLSS n'était donc jamais appliqué depuis Nebula.
