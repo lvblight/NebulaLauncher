@@ -1,5 +1,13 @@
 # Notes de version
 
+## 1.8.4 — Frame Generation 5× et 6×
+
+- **Multiplicateur MFG-Unlocker** : nouveau choix dans Graphiques, juste sous « Frame Generation » : « Comme la Frame Generation », 5× ou 6×.
+  - VODKA s'arrête à 4×, MFG-Unlocker va jusqu'à 6×.
+  - Il faut « DLSS » comme générateur, une Frame Generation de 2× à 4× et MFG-Unlocker coché.
+  - Nebula écrit le multiplicateur dans la configuration de MFG-Unlocker, après une sauvegarde, seulement quand tu le changes dans Nebula.
+  - Le choix s'affiche sur les RTX 20, 30 et 40 qui ont MFG-Unlocker. Les RTX 50 ont la génération multiple native.
+
 ## 1.8.3 — Garde-fou DLSS 5 au lancement
 
 - **Garde-fou DLSS 5** : sur une carte de moins de 16 Go, si DLSS 5 Neural Rendering est encore activé, Nebula s'arrête avant de lancer le jeu et propose trois choix :

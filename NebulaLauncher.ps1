@@ -232,7 +232,7 @@ $script:VodkaUntestedInfo = @{
 $script:VodkaObsoleteKeys = @('ray_tracing','graphics','fullscreen','memory_saver','prompts')
 # Render scale of each upscaler mode in VODKA 0.7.5 (rounded to 16-pixel tiles by the engine).
 # Nebula launch options shown as lists (stored in runtime-config.json, not in settings.ini).
-$script:LaunchComboKeys = @('console','resolution','subrenderWorkers','dlssPreset','shaderPrepMode','perfOverlayMode','rt','gamePriority','mipBias','vramReserveMb','dsInput')
+$script:LaunchComboKeys = @('console','resolution','subrenderWorkers','dlssPreset','shaderPrepMode','perfOverlayMode','rt','gamePriority','mipBias','vramReserveMb','dsInput','mfgMultiplier')
 # The four compute shaders VODKA 0.7.5 binds directly. Each needs its four binding files beside its .dxil:
 # the 0.7.1 updater skipped them, and VODKA then falls back to translated shaders (release notes v0.7.2).
 $script:VodkaBoundShaders = @('2dc364df5d3278b8','34fb51b8a0312e82','940c2635dc1312f4','f0c91b4d2578f5bf')
@@ -433,7 +433,7 @@ function Read-VodkaConfig {
     if ([string]::IsNullOrWhiteSpace($dataDir)) { $dataDir = Join-Path $script:AppDataPath 'game-data'; $script:Config.paths | Add-Member -NotePropertyName dataDir -NotePropertyValue $dataDir -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.cacheDir)) { $script:Config.paths | Add-Member -NotePropertyName cacheDir -NotePropertyValue (Join-Path $script:AppDataPath 'cache') -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.bindings)) { $script:Config.paths | Add-Member -NotePropertyName bindings -NotePropertyValue (Join-Path $dataDir 'bindings.ini') -Force }
-    $launchDefaults = [ordered]@{ fpsCounter=$true; console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; shaderPrepMode='balanced'; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='default'; rt='hardware'; gamePriority='normal'; mipBias='default'; vramReserveMb=0; dsInput='auto'; recordPriority=$false; textureAtCache=$false; parachuteGuard=$false; gpuCrashDiagnostics=$false; batchDetile=$false; scopedBarriers=$false; rainFix=$false; heapDirect=$false }
+    $launchDefaults = [ordered]@{ fpsCounter=$true; mfgMultiplier='auto'; console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; shaderPrepMode='balanced'; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='default'; rt='hardware'; gamePriority='normal'; mipBias='default'; vramReserveMb=0; dsInput='auto'; recordPriority=$false; textureAtCache=$false; parachuteGuard=$false; gpuCrashDiagnostics=$false; batchDetile=$false; scopedBarriers=$false; rainFix=$false; heapDirect=$false }
     foreach ($entry in $launchDefaults.GetEnumerator()) { if ($null -eq $script:Config.launch.PSObject.Properties[$entry.Key]) { $script:Config.launch | Add-Member -NotePropertyName $entry.Key -NotePropertyValue $entry.Value -Force } }
     if ([string]$script:Config.launch.dlssPreset -match '^[a-z]$') { $script:Config.launch.dlssPreset = ([string]$script:Config.launch.dlssPreset).ToUpperInvariant() }
 
@@ -2326,6 +2326,9 @@ function Page-Graphics {
     $frameHint = 'VODKA 0.7.5 accepte 2× à 4×. Les images générées doublent ou triplent le compteur, pas la réactivité : vise au moins 50-60 FPS natifs avant de l''activer.'
     if ($script:HardwareProfile.IsRtx40) { $frameHint = 'RTX 40 : 2× est le mode officiel NVIDIA. 3×/4× passent par MFG-Unlocker (tiers, non officiel) : plus d''artefacts possibles. ' + $frameHint }
     [void]$r.Children.Add((ComboRow 'frame_generation' 'Frame Generation' $frameHint $frameOptions.ToArray()))
+    if ($script:HardwareProfile.MfgUnlockerAvailable -and -not $script:HardwareProfile.NativeMfg) {
+        [void]$r.Children.Add((ComboRow 'mfgMultiplier' 'Multiplicateur MFG-Unlocker' 'VODKA s''arrête à 4×; MFG-Unlocker va jusqu''à 6× (5 images générées pour 1 vraie). Demande « DLSS » comme générateur, une Frame Generation de 2× à 4× et MFG-Unlocker coché. Plus d''images affichées, mais chaque fausse image coûte un peu de vraies images et de latence : vise au moins 30 vraies images par seconde. Choisis-le ici avant de lancer : MFG-Unlocker ne garde pas un changement fait en pleine partie.' @(@('Comme la Frame Generation','auto'),@('5× — MFG-Unlocker','5'),@('6× — MFG-Unlocker','6'))))
+    }
     [void]$r.Children.Add((ComboRow 'reflex' 'NVIDIA Reflex' 'Réduit la latence. Boost garde aussi la carte à sa fréquence maximale.' @(@('Boost','boost'),@('Activé','on'),@('Désactivé','off'),@('Défaut','default'))))
     if (-not $script:HardwareProfile.IsNvidiaRtx) { $script:Controls['reflex'].IsEnabled = $false }
     [void]$r.Children.Add((ComboRow 'frame_rate' 'Plafond de FPS natifs' 'Le jeu accepte 20, 30, 40 ou 60 FPS natifs. Avec Frame Generation 2×, 60 natifs donnent jusqu''à 120 images affichées sur ton écran 144 Hz.' @(@('Défaut','default'),@('30 FPS','30'),@('40 FPS','40'),@('60 FPS','60'))))
@@ -2456,6 +2459,8 @@ function Save-CurrentSettings {
         $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
         Copy-Item -LiteralPath $script:ConfigPath -Destination (Join-Path $script:ConfigBackupPath "launcher-config-$stamp.json")
         if(Test-Path $script:SettingsPath){Copy-Item -LiteralPath $script:SettingsPath -Destination (Join-Path $script:ConfigBackupPath "settings-$stamp.ini")}
+        $prevMfgMultiplier=[string]$script:Config.launch.mfgMultiplier
+        if($script:Controls.ContainsKey('mfgMultiplier')){ $script:Config.launch.mfgMultiplier=(Get-ComboValue $script:Controls.mfgMultiplier) }
         $script:Config.launch.console=(Get-ComboValue $script:Controls.console)
         $script:Config.launch.resolution=(Get-ComboValue $script:Controls.resolution)
         $script:Config.launch.subrenderWorkers=[int](Get-ComboValue $script:Controls.subrenderWorkers)
@@ -2471,10 +2476,10 @@ function Save-CurrentSettings {
         $script:Config.launch.perfOverlay=[bool]($script:Controls.perfOverlay.IsChecked -and $script:Config.launch.perfOverlayMode -ne 'off')
         Save-Json $script:ConfigPath $script:Config
         $mfgConfigPath=Join-Path $script:CoreRoot 'RTXMFG-Universal.json'
-        if($script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgConfigPath) -and $ini.frame_generator -eq 'dlss' -and $ini.frame_generation -match '^[2-4]x$' -and [string]$script:Ini.frame_generation -ne [string]$ini.frame_generation) {
+        if($script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgConfigPath) -and $ini.frame_generator -eq 'dlss' -and $ini.frame_generation -match '^[2-4]x$' -and ([string]$script:Ini.frame_generation -ne [string]$ini.frame_generation -or $prevMfgMultiplier -ne [string]$script:Config.launch.mfgMultiplier)) {
             Copy-Item -LiteralPath $mfgConfigPath -Destination (Join-Path $script:ConfigBackupPath "mfg-settings-$stamp.json")
             $mfgConfig=Get-Content -LiteralPath $mfgConfigPath -Raw | ConvertFrom-Json
-            $mfgConfig.multiplier=[int]$ini.frame_generation.Substring(0,1)
+            $mfgConfig.multiplier=if([string]$script:Config.launch.mfgMultiplier -in @('5','6')){[int]$script:Config.launch.mfgMultiplier}else{[int]$ini.frame_generation.Substring(0,1)}
             $mfgConfig.mode='fixed'
             Save-Json $mfgConfigPath $mfgConfig
         }
