@@ -1,5 +1,25 @@
 # Notes de version
 
+## 1.6.0 — Nebula autonome
+
+- **Plus besoin du launcher VODKA.** Nebula vérifie à chaque démarrage si une nouvelle version de VODKA est sortie et l'annonce sur l'accueil. Le bouton « Mettre à jour VODKA » installe la nouvelle version **dans ton dossier actuel** :
+  - l'archive officielle est vérifiée avec l'empreinte SHA-256 publiée par GitHub, et une empreinte fausse n'écrit rien ;
+  - seuls les fichiers de l'archive sont remplacés, après une copie dans `Nebula-engine-backups` ;
+  - mods, Zenix, runtimes DLSS, caches de shaders et de pipelines, sauvegardes et réglages restent tels quels : **aucune recompilation des pipelines**.
+  - L'ancienne mise à jour installait VODKA dans un nouveau dossier, ce qui laissait les mods et Zenix derrière.
+- **Gestionnaire de runtimes** dans Outils, avec l'état de chaque runtime (vérifié, autre version ou absent) contrôlé avec les empreintes de VODKA 0.7.5 :
+  - Direct3D 12 Agility SDK ;
+  - DLSS (upscaler), DLSS Ray Reconstruction, Streamline (DLSS Frame Generation et Reflex), MFG-Unlocker et DLSS INT8 ;
+  - FSR et XeSS ;
+  - SDL3 ;
+  - Reflex 2 Frame Warp ;
+  - DLSS 5 Neural Rendering.
+- **« Installer ce qui manque »** utilise le script officiel de VODKA (empreintes et signatures), en arrière-plan. Seuls les runtimes absents et utiles à ta carte sont installés, et un fichier déjà présent n'est jamais remplacé. L'accueil signale ceux qui manquent.
+- **Détection automatique du jeu** : `game_scarlett_master.exe` est cherché dans le réglage du launcher VODKA, le Bureau, les Téléchargements, les Documents et chaque disque, avant de te demander le dossier.
+- **Détection des mods** : Zenix (avec sa version), son chargeur ViceHook, Menyoo, TrueKeys et le nom ou la version des autres modules. Les dossiers de données sont aussi listés, et l'accueil montre ce qui a été détecté.
+- **Zenix 1.6.0** : trois heures prédéfinies dans « Heure et météo » (lever du soleil 06:00, heure dorée 18:30, heure bleue 20:15), traduites en français.
+- Le texte sur DLSS 5 indique enfin le fichier pour RTX 20/30/40 (openNR, pilote 610.88 ou plus) en plus de celui des RTX 50.
+
 ## 1.5.0
 
 - **Analyse de ta dernière session** sur l'accueil : Nebula lit le journal de VODKA et donne les images calculées par le jeu (moyenne et minimum, avant Frame Generation), la VRAM maximale, les saccades, puis ce qui a limité (carte graphique, processeur ou mémoire) avec les réglages à changer. VODKA ne fait pas ce bilan.

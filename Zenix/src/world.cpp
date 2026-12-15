@@ -383,9 +383,14 @@ int buildTime() {
         .noSave()
         .integer("Minute", &g_minute, 0, 55, 5, ":%02d", "Fine-tune the minute.", [] { CLOCK::SET_CLOCK_TIME(g_hour, g_minute, 0, FALSE); })
         .noSave()
+        .action("Sunrise 06:00", "Low, warm morning light.", [] { g_hour = 6; g_minute = 0; CLOCK::SET_CLOCK_TIME(6, 0, 0, FALSE); })
         .action("Morning 07:00", "", [] { g_hour = 7; g_minute = 0; CLOCK::SET_CLOCK_TIME(7, 0, 0, FALSE); })
         .action("Noon 12:00", "", [] { g_hour = 12; g_minute = 0; CLOCK::SET_CLOCK_TIME(12, 0, 0, FALSE); })
+        .action("Golden Hour 18:30", "The warm light before sunset, the best for photos.",
+                [] { g_hour = 18; g_minute = 30; CLOCK::SET_CLOCK_TIME(18, 30, 0, FALSE); })
         .action("Sunset 19:00", "", [] { g_hour = 19; g_minute = 0; CLOCK::SET_CLOCK_TIME(19, 0, 0, FALSE); })
+        .action("Blue Hour 20:15", "Just after sunset: deep blue sky and the city lights on.",
+                [] { g_hour = 20; g_minute = 15; CLOCK::SET_CLOCK_TIME(20, 15, 0, FALSE); })
         .action("Midnight 00:00", "", [] { g_hour = 0; g_minute = 0; CLOCK::SET_CLOCK_TIME(0, 0, 0, FALSE); })
         .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); })
         .noSave();

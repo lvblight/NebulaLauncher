@@ -476,7 +476,34 @@ function Read-VodkaConfig {
     }
 }
 
+# Looks for game_scarlett_master.exe where people usually put the game: the official VODKA launcher's
+# own setting first, then Desktop, Downloads, Documents, Games folders and each fixed drive (2 levels).
+function Find-GameDirectory {
+    $exe = 'game_scarlett_master.exe'
+    $candidates = New-Object 'System.Collections.Generic.List[string]'
+    try { if (Test-Path -LiteralPath $script:LegacyConfigPath) { $g = [string](Get-Content -LiteralPath $script:LegacyConfigPath -Raw | ConvertFrom-Json).paths.gameDir; if ($g) { [void]$candidates.Add($g) } } } catch { }
+    foreach ($candidate in $candidates) { if (Test-Path -LiteralPath (Join-Path $candidate $exe) -PathType Leaf) { return $candidate } }
+    $roots = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($r in @([Environment]::GetFolderPath('Desktop'),(Join-Path $env:USERPROFILE 'Desktop'),(Join-Path $env:USERPROFILE 'OneDrive\Desktop'),(Join-Path $env:USERPROFILE 'Downloads'),[Environment]::GetFolderPath('MyDocuments'),(Join-Path $env:USERPROFILE 'Games'))) { if ($r -and (Test-Path -LiteralPath $r) -and -not $roots.Contains($r)) { [void]$roots.Add($r) } }
+    try { foreach ($d in [IO.DriveInfo]::GetDrives()) { if ($d.DriveType -eq 'Fixed' -and $d.IsReady) { [void]$roots.Add($d.RootDirectory.FullName) } } } catch { }
+    foreach ($root in $roots) {
+        try {
+            if (Test-Path -LiteralPath (Join-Path $root $exe) -PathType Leaf) { return $root }
+            foreach ($a in [IO.Directory]::EnumerateDirectories($root)) {
+                if ((Split-Path -Leaf $a) -match '^(Windows|Program Files.*|ProgramData|\$.*|System Volume Information|AppData)$') { continue }
+                try {
+                    if ([IO.File]::Exists((Join-Path $a $exe))) { return $a }
+                    foreach ($b in [IO.Directory]::EnumerateDirectories($a)) { if ([IO.File]::Exists((Join-Path $b $exe))) { return $b } }
+                } catch { }
+            }
+        } catch { }
+    }
+    return $null
+}
+
 function Select-GameDirectory {
+    $found = Find-GameDirectory
+    if ($found) { return $found }
     $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
     $dialog.Description = 'Choisis le dossier de jeu contenant game_scarlett_master.exe. Nebula ne copie aucun fichier du jeu.'
     $dialog.ShowNewFolderButton = $false
@@ -574,6 +601,7 @@ function Install-NebulaRuntime {
 
 function Update-NebulaEngine {
     if ((Get-GameProcess).Count -gt 0) { Message 'Ferme le jeu avant de changer le moteur VODKA utilisé par Nebula.' 'Mise à jour VODKA' 'Warning'; return }
+    if (Test-Path -LiteralPath $script:CorePath -PathType Leaf) { Update-VodkaInPlace; return }
     try {
         $newCore = Install-NebulaRuntime
         $script:Config.paths | Add-Member -NotePropertyName larpExe -NotePropertyValue $newCore -Force
@@ -683,6 +711,94 @@ function Ensure-XeMfgRuntime {
     $form.add_Shown($shown)
     [System.Windows.Forms.Application]::Run($form)
     $worker.Dispose(); $form.Dispose()
+}
+
+function Compare-VodkaVersion([string]$A,[string]$B) {
+    $pa = [version]'0.0.0'; $pb = [version]'0.0.0'
+    [void][version]::TryParse(($A -replace '^v','' -replace '[-+].*$',''),[ref]$pa); [void][version]::TryParse(($B -replace '^v','' -replace '[-+].*$',''),[ref]$pb)
+    return $pa.CompareTo($pb)
+}
+
+# Asks GitHub for VODKA's latest release in the background; the home page shows a card when it is newer.
+function Start-VodkaUpdateCheck {
+    $ps = [PowerShell]::Create()
+    [void]$ps.AddScript({
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/skuza-oss/vodka/releases/latest' -Headers @{ 'User-Agent'='NebulaLauncher'; 'Accept'='application/vnd.github+json' } -UseBasicParsing -TimeoutSec 15
+        $asset = @($r.assets | Where-Object name -EQ 'vodka-win64.zip' | Select-Object -First 1)[0]
+        [pscustomobject]@{ Tag=[string]$r.tag_name; Url=[string]$asset.browser_download_url; Digest=[string]$asset.digest; SizeMb=[Math]::Round([double]$asset.size / 1MB) }
+    })
+    $script:VodkaCheckJob = [pscustomobject]@{ Shell=$ps; Handle=$ps.BeginInvoke() }
+    $script:VodkaCheckTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $script:VodkaCheckTimer.Interval = [TimeSpan]::FromSeconds(2)
+    $script:VodkaCheckTimer.Add_Tick({
+        $job = $script:VodkaCheckJob
+        if ($null -eq $job -or -not $job.Handle.IsCompleted) { return }
+        $script:VodkaCheckTimer.Stop(); $script:VodkaCheckJob = $null
+        try {
+            $release = @($job.Shell.EndInvoke($job.Handle))[0]
+            if ($release -and $release.Tag -match '^v\d+\.\d+\.\d+' -and (Compare-VodkaVersion $release.Tag $script:VodkaVersion) -gt 0) {
+                $script:VodkaLatest = $release
+                Write-NebulaLog ('VODKA ' + $release.Tag + ' disponible (installé : ' + $script:VodkaVersion + ')')
+                if ($script:CurrentPage -eq 'home') { Set-Page 'home' }
+            }
+        } catch { Write-NebulaLog ('Vérification VODKA impossible : ' + $_.Exception.Message) }
+        finally { $job.Shell.Dispose() }
+    })
+    $script:VodkaCheckTimer.Start()
+}
+
+# Updates the VODKA folder Nebula already uses, in place: the official archive (SHA-256 published by
+# GitHub for it) replaces only the files it contains, each replaced file is copied to
+# Nebula-engine-backups first. Mods, Zenix, DLSS runtimes, caches, saves and settings stay as they are.
+function Update-VodkaInPlace {
+    if ($null -ne $script:RuntimeJob) { Message 'Un téléchargement est déjà en cours.' 'Mise à jour VODKA' 'Information'; return }
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/skuza-oss/vodka/releases/latest' -Headers @{ 'User-Agent'='NebulaLauncher'; 'Accept'='application/vnd.github+json' } -UseBasicParsing -TimeoutSec 20
+    } catch { Message ('GitHub ne répond pas : ' + $_.Exception.Message) 'Mise à jour VODKA' 'Error'; return }
+    $tag = [string]$r.tag_name
+    $asset = @($r.assets | Where-Object name -EQ 'vodka-win64.zip' | Select-Object -First 1)[0]
+    if ($tag -notmatch '^v\d+\.\d+\.\d+' -or -not $asset -or [string]$asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$' -or [string]$asset.browser_download_url -notmatch '^https://github\.com/skuza-oss/vodka/releases/download/') { Message 'La release officielle de VODKA ne fournit pas d''archive Windows vérifiable; rien n''est changé.' 'Mise à jour VODKA' 'Warning'; return }
+    $sha = $Matches[1]
+    if ((Compare-VodkaVersion $tag $script:VodkaVersion) -le 0) { Message ('VODKA ' + $script:VodkaVersion + ' est déjà la dernière version publiée.') 'Mise à jour VODKA' 'Information'; return }
+    $root = $script:CoreRoot
+    $answer = [System.Windows.MessageBox]::Show($script:Window,('Mettre à jour VODKA ' + $script:VodkaVersion + ' → ' + $tag + ' (~' + [Math]::Round([double]$asset.size / 1MB) + ' Mo) dans :' + [Environment]::NewLine + $root + [Environment]::NewLine + [Environment]::NewLine + 'Nebula vérifie l''empreinte SHA-256 de l''archive officielle et ne remplace que les fichiers qu''elle contient, après les avoir copiés dans Nebula-engine-backups. Mods, Zenix, runtimes DLSS, caches de shaders et de pipelines, sauvegardes et réglages ne sont pas touchés : rien à recompiler.'),'Mise à jour VODKA',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
+    if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return }
+    $worker = {
+        param($Url,$Sha,$Root,$Tag)
+        $ErrorActionPreference = 'Stop'
+        $work = Join-Path ([IO.Path]::GetTempPath()) ('nebula-vodka-' + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $work -Force | Out-Null
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            $zip = Join-Path $work 'vodka-win64.zip'
+            $web = New-Object System.Net.WebClient; $web.Headers['User-Agent'] = 'NebulaLauncher'; $web.DownloadFile($Url,$zip)
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $Sha) { throw 'empreinte SHA-256 différente de celle publiée par GitHub' }
+            $x = Join-Path $work 'x'; Expand-Archive -LiteralPath $zip -DestinationPath $x -Force
+            if (-not (Test-Path -LiteralPath (Join-Path $x 'vodka.exe') -PathType Leaf)) { throw 'archive incomplète (vodka.exe absent)' }
+            $backup = Join-Path $Root ('Nebula-engine-backups\' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-avant-' + ($Tag -replace '[^A-Za-z0-9._-]',''))
+            $replaced = 0; $added = 0; $same = 0
+            foreach ($f in Get-ChildItem -LiteralPath $x -Recurse -File) {
+                $rel = $f.FullName.Substring($x.Length + 1)
+                $dst = Join-Path $Root $rel
+                if (Test-Path -LiteralPath $dst -PathType Leaf) {
+                    if ((Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash) { $same++; continue }
+                    $b = Join-Path $backup $rel; New-Item -ItemType Directory -Path (Split-Path -Parent $b) -Force | Out-Null
+                    Copy-Item -LiteralPath $dst -Destination $b
+                    Copy-Item -LiteralPath $f.FullName -Destination $dst -Force; $replaced++
+                } else {
+                    New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+                    Copy-Item -LiteralPath $f.FullName -Destination $dst; $added++
+                }
+            }
+            return ("VODKA $Tag installé : $replaced fichier(s) remplacé(s), $added ajouté(s), $same identique(s)." + $(if ($replaced) { " Anciens fichiers : $backup" } else { '' }))
+        } finally { try { Remove-Item -LiteralPath $work -Recurse -Force } catch { } }
+    }
+    $ps = [PowerShell]::Create()
+    [void]$ps.AddScript($worker).AddArgument([string]$asset.browser_download_url).AddArgument($sha).AddArgument($root).AddArgument($tag)
+    Start-NebulaJob $ps ('Mise à jour VODKA ' + $tag) 'tools' 'Redémarre Nebula pour qu''il relise la nouvelle version, puis regarde Outils > Runtimes.'
+    Message ('Mise à jour vers VODKA ' + $tag + ' lancée en arrière-plan. Ne lance pas le jeu avant la fin; Nebula te prévient.') 'Mise à jour VODKA' 'Information'
 }
 
 function Get-VodkaVersion {
@@ -956,6 +1072,92 @@ function Install-VodkaRuntime([string]$Id,[string]$ReturnPage='graphics') {
     })
     $script:RuntimeTimer.Start()
     Message ('Téléchargement de ' + $pkg.Title + ' lancé en arrière-plan. Nebula reste utilisable et te prévient à la fin.') 'Runtimes VODKA' 'Information'
+}
+
+# Runs a prepared [PowerShell] in the background; one at a time, shares the lock of Install-VodkaRuntime.
+function Start-NebulaJob($Shell,[string]$Title,[string]$ReturnPage,[string]$After) {
+    $script:RuntimeJob = [pscustomobject]@{ Shell=$Shell; Handle=$Shell.BeginInvoke(); Title=$Title; Page=$ReturnPage; After=$After }
+    $script:NebulaJobTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $script:NebulaJobTimer.Interval = [TimeSpan]::FromSeconds(2)
+    $script:NebulaJobTimer.Add_Tick({
+        $job = $script:RuntimeJob
+        if ($null -eq $job -or -not $job.Handle.IsCompleted) { return }
+        $script:NebulaJobTimer.Stop(); $script:RuntimeJob = $null; $script:RuntimeStatusCache = @{}
+        try {
+            $result = (@($job.Shell.EndInvoke($job.Handle)) | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
+            if ($job.Shell.HadErrors -and $job.Shell.Streams.Error.Count -gt 0) { throw $job.Shell.Streams.Error[0].Exception }
+            Write-NebulaLog ($job.Title + ' : ' + $result); Message ($job.Title + [Environment]::NewLine + $result + [Environment]::NewLine + $job.After) 'Nebula' 'Information'
+        } catch { Write-NebulaLog ($job.Title + ' : échec ' + $_.Exception.Message); Message ($job.Title + ' : échec.' + [Environment]::NewLine + $_.Exception.Message) 'Nebula' 'Error' }
+        finally { $job.Shell.Dispose() }
+        Set-Page $job.Page
+    })
+    $script:NebulaJobTimer.Start()
+}
+
+# Every runtime VODKA 0.7.5 can use, with the file and SHA-256 its own get-runtimes.ps1 pins.
+$script:VodkaComponents = @(
+    [pscustomobject]@{ Id='D3D12'; Label='Direct3D 12 Agility SDK'; Path='D3D12\D3D12Core.dll'; Sha='70A6D47D335B4A15180544C01A35B84474522A369DC582D85FE057313A3AEAA0'; For='all'; Use='Moteur Direct3D 12 récent utilisé par VODKA.' }
+    [pscustomobject]@{ Id='DLSS'; Label='NVIDIA DLSS 310.9.16 (upscaler)'; Path='dlss\nvngx_dlss.dll'; Sha='D00B5B0AB29C3CA101B70C3A5ECB3A01B7EF33766A3383A28A18623083E6123E'; For='rtx'; Use='Upscaler DLSS et DLAA.' }
+    [pscustomobject]@{ Id='DLSSRR'; Label='NVIDIA DLSS Ray Reconstruction'; Path='dlss\nvngx_dlssd.dll'; Sha='B49435AE346F227FEAFE7BBE937D88277EA0EE7323975EC06488F377FDB46CEE'; For='rtx'; Use='Débruitage IA des reflets et éclairages en ray tracing.' }
+    [pscustomobject]@{ Id='Streamline'; Label='NVIDIA Streamline + DLSS Frame Generation + Reflex'; Path='streamline\sl.interposer.dll'; Sha='B1D7395AEBD7B9722841D64DCF7433680020B6A8E421F851C16D5BA0C2182EDF'; For='rtx'; Use='Frame Generation DLSS et Reflex.' }
+    [pscustomobject]@{ Id='MFG'; Label='MFG-Unlocker'; Path='mfg\MFGUnlocker.dll'; Sha='AE31D1D40AD47C017E7A61C94B40EE828475EBC544BF4A84711C70B7FA46DB7C'; For='rtx'; Use='Frame Generation 3×/4× sur RTX 20/30/40.' }
+    [pscustomobject]@{ Id='DLSSINT8'; Label='DLSS INT8 Accelerator'; Path='dlss-int8\dlssg_sm86.dll'; Sha='898190FE1521027CD6B3A2A881A2558A993BE7DBF9C94EC90C6128E36F634A56'; For='rtx2030'; Use='Accélère DLSS sur RTX 20 et 30.' }
+    [pscustomobject]@{ Id='FSR'; Label='AMD FidelityFX FSR'; Path='fsr\amd_fidelityfx_upscaler_dx12.dll'; Sha='AAD4FCCCCB29084A655F9A4F9F613BD22C8C03FB4A0F8840148CC6543B4CCACE'; For='all'; Use='Upscaler et Frame Generation AMD (toutes cartes).' }
+    [pscustomobject]@{ Id='XeSS'; Label='Intel XeSS'; Path='xess\libxess.dll'; Sha='251659DD84A3E84DE67C886A4186E01F3ECA49B00641906FE38BB6B807E5D5B7'; For='all'; Use='Upscaler et Frame Generation Intel (toutes cartes).' }
+    [pscustomobject]@{ Id='SDL3'; Label='SDL3 (fenêtre et manettes)'; Path='SDL3.dll'; Sha='66844F10251CC1C10619ED5D8E4E3224F564900EE6D69BA87D63DE782ADDAE40'; For='all'; Use='Manettes non Xbox et entrée SDL.' }
+)
+
+function Get-RuntimeFileState([string]$File,[string]$Sha) {
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return 'absent' }
+    if ($null -eq $script:RuntimeStatusCache) { $script:RuntimeStatusCache = @{} }
+    $item = Get-Item -LiteralPath $File
+    $key = $File + '|' + $item.Length + '|' + $item.LastWriteTimeUtc.Ticks
+    if (-not $script:RuntimeStatusCache.ContainsKey($key)) { $script:RuntimeStatusCache[$key] = $(if ((Get-FileSha256 $File) -ieq $Sha) { 'vérifié' } else { 'autre version' }) }
+    return $script:RuntimeStatusCache[$key]
+}
+
+function Test-RuntimeWanted([string]$For) {
+    $gpu = [string]$script:HardwareProfile.GpuName
+    switch ($For) { 'rtx' { return [bool]$script:HardwareProfile.IsNvidiaRtx } 'rtx2030' { return ($gpu -match '(?i)RTX\s*(20|30)\d{2}') } default { return $true } }
+}
+
+function Get-RuntimeOverview {
+    $rows = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($c in $script:VodkaComponents) {
+        $state = Get-RuntimeFileState (Join-Path $script:CoreRoot $c.Path) $c.Sha
+        [void]$rows.Add([pscustomobject]@{ Id=$c.Id; Label=$c.Label; Use=$c.Use; State=$state; Wanted=(Test-RuntimeWanted $c.For); Official=$true })
+    }
+    $nrId = if ([string]$script:HardwareProfile.GpuName -match '(?i)RTX\s*50\d{2}') { 'dlss-nr' } else { 'dlss-nr-compat' }
+    foreach ($id in @('dlss-latewarp',$nrId)) {
+        $p = $script:VodkaRuntimePackages[$id]
+        $state = Get-RuntimeFileState (Join-Path (Join-Path $script:CoreRoot $p.Folder) $p.File) $p.Sha
+        $use = if ($id -eq 'dlss-latewarp') { 'Reflex 2 Frame Warp : moins de latence à la souris.' } else { 'DLSS 5 Neural Rendering (expérimental, ~711 Mo, coûte des FPS).' }
+        [void]$rows.Add([pscustomobject]@{ Id=$id; Label=$p.Title; Use=$use; State=$state; Wanted=[bool]$script:HardwareProfile.IsNvidiaRtx; Official=$false })
+    }
+    return $rows
+}
+
+# Installs the missing official runtimes with VODKA's own get-runtimes.ps1 (its pins and signature checks).
+# Only components whose file is absent are passed: a file already there, even another version, is kept.
+function Install-MissingRuntimes {
+    if ($null -ne $script:RuntimeJob) { Message 'Un téléchargement est déjà en cours.' 'Runtimes' 'Information'; return }
+    if ((Get-GameProcess).Count -gt 0) { Message 'Ferme le jeu avant d''installer des runtimes.' 'Runtimes' 'Warning'; return }
+    $script:RuntimeStatusCache = @{}
+    $missing = @(Get-RuntimeOverview | Where-Object { $_.Official -and $_.Wanted -and $_.State -eq 'absent' } | ForEach-Object Id)
+    if ($missing.Count -eq 0) { Message 'Tous les runtimes utiles à ta carte sont déjà là.' 'Runtimes' 'Information'; return }
+    $scriptPath = Join-Path $script:CoreRoot 'scripts\get-runtimes.ps1'
+    if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) { Message 'scripts\get-runtimes.ps1 manque dans le dossier VODKA. Mets VODKA à jour depuis Nebula pour le récupérer.' 'Runtimes' 'Warning'; return }
+    $answer = [System.Windows.MessageBox]::Show($script:Window,('Installer depuis leurs éditeurs (NVIDIA, AMD, Intel, Microsoft, SDL) : ' + ($missing -join ', ') + ' ?' + [Environment]::NewLine + 'Nebula utilise le script officiel de VODKA, qui vérifie chaque fichier (SHA-256 et signature). Seuls les runtimes absents sont installés.'),'Runtimes VODKA',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
+    if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return }
+    $ps = [PowerShell]::Create()
+    [void]$ps.AddScript({
+        param($ScriptText,$Destination,$Components)
+        $ErrorActionPreference = 'Stop'
+        $out = & ([scriptblock]::Create($ScriptText)) -Destination $Destination -Components $Components 6>&1
+        ($out | ForEach-Object { [string]$_ }) -join [Environment]::NewLine
+    }).AddArgument([IO.File]::ReadAllText($scriptPath)).AddArgument($script:CoreRoot).AddArgument([string[]]$missing)
+    Start-NebulaJob $ps ('Runtimes : ' + ($missing -join ', ')) 'tools' ''
+    Message ('Installation de ' + ($missing -join ', ') + ' lancée en arrière-plan.') 'Runtimes' 'Information'
 }
 
 # Reflex 2 Frame Warp (VODKA 0.7.4/0.7.5): RTX, nvngx_latewarp.dll in dlss\ or streamline\, an upscaler; DLSS FG only.
@@ -1574,6 +1776,7 @@ function Set-Page([string]$Name) {
     $fade=New-Object System.Windows.Media.Animation.DoubleAnimation; $fade.From=0.0; $fade.To=1.0; $fade.Duration=[System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(220))
     $fade.EasingFunction=New-Object System.Windows.Media.Animation.QuadraticEase
     $scroll.BeginAnimation([System.Windows.UIElement]::OpacityProperty,$fade)
+    $script:CurrentPage = $Name
     switch($Name) { 'home' { Page-Home } 'graphics' { Page-Graphics } 'saves' { Page-Saves } 'mods' { Page-Mods } 'tools' { Page-Tools } }
 }
 
@@ -1651,6 +1854,23 @@ function Page-Home {
     $data=@(@('IMAGE',($upscaler.ToUpperInvariant() + ' • ' + $mode),'Réglage actuellement sélectionné'),@('MOUVEMENT',($generator.ToUpperInvariant() + ' Frame Gen • ' + $frames),('Cap de base : ' + $($cap=Get-ComboValue $script:Controls['frame_rate']; if([string]::IsNullOrWhiteSpace($cap) -or $cap -eq 'default'){'défaut du jeu'}else{$cap + ' FPS'}))),@('PIPELINES',$script:PipelinePrepStatus,'Cache dédié au GPU et au pilote'))
     for($i=0;$i -lt 3;$i++) { $card=Panel 16; $inner=New-Object System.Windows.Controls.StackPanel; [void]$inner.Children.Add((Txt $data[$i][0] 9 '#58DCC8' 'Bold')); [void]$inner.Children.Add((Txt $data[$i][1] 14 '#EDF4FA' 'SemiBold')); [void]$inner.Children.Add((Txt $data[$i][2] 10 '#899BAD')); $card.Child=$inner; [System.Windows.Controls.Grid]::SetColumn($card,$i); [void]$grid.Children.Add($card) }
     [void]$script:Stack.Children.Add($grid)
+    if ($null -ne $script:VodkaLatest) {
+        $up=Panel 18; $up.BorderBrush=Brush '#8B83FF'; $u=New-Object System.Windows.Controls.StackPanel
+        [void]$u.Children.Add((Txt ('VODKA ' + $script:VodkaLatest.Tag + ' EST SORTI') 13 '#A8ABFF' 'Bold'))
+        [void]$u.Children.Add((Txt ('Tu as ' + $script:VodkaVersion + '. Nebula le met à jour lui-même, dans ton dossier actuel : pas besoin du launcher VODKA, mods, Zenix, runtimes et caches gardés, rien à recompiler.') 11 '#C0CAD7'))
+        $ub=Button 'METTRE À JOUR VODKA' { Update-VodkaInPlace } $true; $ub.Margin=[System.Windows.Thickness]::new(0,10,0,0); $ub.HorizontalAlignment='Left'; [void]$u.Children.Add($ub)
+        $up.Child=$u; [void]$script:Stack.Children.Add($up)
+    }
+    try {
+        $missingRt = @(Get-RuntimeOverview | Where-Object { $_.Official -and $_.Wanted -and $_.State -eq 'absent' })
+        if ($missingRt.Count -gt 0) {
+            $rp=Panel 18; $rp.BorderBrush=Brush '#FFD18D'; $rv=New-Object System.Windows.Controls.StackPanel
+            [void]$rv.Children.Add((Txt 'RUNTIMES MANQUANTS POUR TA CARTE' 13 '#FFD18D' 'Bold'))
+            [void]$rv.Children.Add((Txt (($missingRt | ForEach-Object { $_.Label + ' : ' + $_.Use }) -join [Environment]::NewLine) 11 '#F3F6FA'))
+            $rb=Button 'INSTALLER CE QUI MANQUE' { Install-MissingRuntimes } $true; $rb.Margin=[System.Windows.Thickness]::new(0,10,0,0); $rb.HorizontalAlignment='Left'; [void]$rv.Children.Add($rb)
+            $rp.Child=$rv; [void]$script:Stack.Children.Add($rp)
+        }
+    } catch { Write-NebulaLog ('Bilan des runtimes impossible : ' + $_.Exception.Message) }
     $session = $null; try { $session = Get-LastSessionReport } catch { Write-NebulaLog ('Analyse de session impossible : ' + $_.Exception.Message) }
     if ($null -ne $session) {
         $sp=Panel 18; $sp.BorderBrush=Brush '#62D8C8'; $sv=New-Object System.Windows.Controls.StackPanel
@@ -1692,6 +1912,7 @@ function Page-Home {
     $disabled=Panel 18; $d=New-Object System.Windows.Controls.StackPanel
     [void]$d.Children.Add((Txt 'PROFIL MATÉRIEL DÉTECTÉ' 13 '#FFBF98' 'Bold'))
     [void]$d.Children.Add((Txt $script:HardwareProfile.FeatureNote 11 '#A8B7C7'))
+    [void]$d.Children.Add((Txt ('Détecté automatiquement • jeu : ' + [string]$script:Config.paths.gameDir + ' • VODKA ' + $script:VodkaVersion + ' : ' + $script:CoreRoot + ' • mods : ' + (Get-ModSummary)) 10 '#929FB2'))
     $disabled.Child=$d; [void]$script:Stack.Children.Add($disabled)
     $limit=Panel 18; $limitBody=New-Object System.Windows.Controls.StackPanel
     [void]$limitBody.Children.Add((Txt ('PROFIL DISPONIBLE • ' + $script:HardwareProfile.Resolution + ' • FG ' + $script:HardwareProfile.FrameGeneration) 13 '#F0F5F9' 'SemiBold'))
@@ -2354,7 +2575,23 @@ function Refresh-ModFiles {
     }
     $files=@(Get-ChildItem -LiteralPath $script:ModsRoot -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.dll','.asi') })
     if($files.Count -eq 0){$script:ModsList.Items.Add('Aucun module .dll ou .asi détecté.') | Out-Null;return}
-    foreach($file in $files){$script:ModsList.Items.Add(($file.Extension.ToUpperInvariant() + '  •  ' + $file.Name)) | Out-Null}
+    foreach($file in $files){
+        $label = $file.Extension.ToUpperInvariant() + '  •  ' + $file.Name
+        $known = switch -Regex ($file.Name) { '^Zenix\.asi$' { 'menu Zenix ' + (Get-ZenixAsiVersion $file.FullName) } '^ViceHook\.dll$' { 'chargeur de Zenix' } '(?i)menyoo' { 'Menyoo' } '(?i)truekeys' { 'TrueKeys' } default { $null } }
+        if (-not $known) { $v = [string]$file.VersionInfo.ProductName; if ($v) { $known = $v.Trim() + ' ' + [string]$file.VersionInfo.ProductVersion } }
+        if ($known) { $label += '  —  ' + $known.Trim() }
+        $label += '  •  ' + $file.LastWriteTime.ToString('dd/MM/yyyy')
+        $script:ModsList.Items.Add($label) | Out-Null
+    }
+    foreach($dir in @(Get-ChildItem -LiteralPath $script:ModsRoot -Directory -ErrorAction SilentlyContinue)){ $script:ModsList.Items.Add(('DOSSIER  •  ' + $dir.Name + '  —  ' + @(Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -ErrorAction SilentlyContinue).Count + ' fichier(s) de données')) | Out-Null }
+}
+
+function Get-ModSummary {
+    if (-not (Test-Path -LiteralPath $script:ModsRoot)) { return 'aucun dossier mods' }
+    $files = @(Get-ChildItem -LiteralPath $script:ModsRoot -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.dll','.asi') })
+    if ($files.Count -eq 0) { return 'aucun mod' }
+    $zen = $files | Where-Object Name -EQ 'Zenix.asi' | Select-Object -First 1
+    return ($files.Count.ToString() + ' module(s)' + $(if ($zen) { ' dont Zenix ' + (Get-ZenixAsiVersion $zen.FullName) } else { '' }))
 }
 
 function Get-ZenixAsiVersion([string]$Path) {
@@ -2596,15 +2833,29 @@ function Switch-NebulaDataDir([string]$Target) {
 }
 
 function Page-Tools {
-    [void]$script:Stack.Children.Add((Header 'TOOLS / RUNTIME' 'Outils & chemins' 'Nebula utilise VODKA directement; tu peux installer manuellement la dernière version vérifiée.'))
+    [void]$script:Stack.Children.Add((Header 'TOOLS / RUNTIME' 'Outils & chemins' 'Nebula installe, met à jour et vérifie lui-même VODKA et ses runtimes : le launcher VODKA n''est plus nécessaire.'))
     $paths=Panel 20; $p=New-Object System.Windows.Controls.StackPanel
     [void]$p.Children.Add((Txt 'FICHIERS ACTIFS' 15 '#F0F5F9' 'SemiBold'))
     [void]$p.Children.Add((Txt ('MOTEUR VODKA ' + $script:VodkaVersion + ' • ' + $script:CorePath) 10 '#BBC8D6'))
     [void]$p.Children.Add((Txt ('JEU : ' + [string]$script:Config.paths.gameDir) 10 '#BBC8D6'))
     [void]$p.Children.Add((Txt ('PARAMÈTRES : ' + $script:SettingsPath) 10 '#BBC8D6'))
     [void]$p.Children.Add((Txt ('SAUVEGARDES : ' + $script:SaveRoot) 10 '#BBC8D6'))
-    [void]$p.Children.Add((Button 'INSTALLER LA DERNIÈRE VERSION VODKA' { Update-NebulaEngine } $true))
+    [void]$p.Children.Add((Button 'METTRE À JOUR VODKA (SUR PLACE, AVEC SAUVEGARDE)' { Update-NebulaEngine } $true))
     $paths.Child=$p; [void]$script:Stack.Children.Add($paths)
+    $rtPanel=Panel 20; $rt=New-Object System.Windows.Controls.StackPanel
+    [void]$rt.Children.Add((Txt 'RUNTIMES : TOUS LES DLSS, FSR, XESS ET LE RESTE' 15 '#F0F5F9' 'SemiBold'))
+    [void]$rt.Children.Add((Txt 'Contrôlés avec les empreintes SHA-256 fixées par VODKA 0.7.5. « Autre version » : fichier gardé tel quel, Nebula ne le remplace jamais.' 10 '#A8B7C6'))
+    foreach ($row in @(Get-RuntimeOverview)) {
+        $color = switch ($row.State) { 'vérifié' { '#78E0D3' } 'autre version' { '#FFD18D' } default { if ($row.Wanted) { '#EA7694' } else { '#7C91A6' } } }
+        $tail = if ($row.State -eq 'absent' -and -not $row.Wanted) { 'inutile pour ta carte' } else { $row.State }
+        [void]$rt.Children.Add((Txt ($row.Label + '  —  ' + $tail.ToUpperInvariant()) 11 $color 'SemiBold'))
+        [void]$rt.Children.Add((Txt ('   ' + $row.Use) 10 '#A0ADBF'))
+    }
+    $rtButtons=New-Object System.Windows.Controls.WrapPanel; $rtButtons.Margin=[System.Windows.Thickness]::new(0,8,0,0)
+    [void]$rtButtons.Children.Add((Button 'INSTALLER LES RUNTIMES MANQUANTS' { Install-MissingRuntimes } $true))
+    [void]$rtButtons.Children.Add((Button 'REVÉRIFIER' { $script:RuntimeStatusCache=@{}; Set-Page 'tools' }))
+    [void]$rt.Children.Add($rtButtons)
+    $rtPanel.Child=$rt; [void]$script:Stack.Children.Add($rtPanel)
     $dataPanel=Panel 20; $d=New-Object System.Windows.Controls.StackPanel
     [void]$d.Children.Add((Txt 'DOSSIER DE DONNÉES (RÉGLAGES + SAUVEGARDES)' 14 '#F0F5F9' 'SemiBold'))
     [void]$d.Children.Add((Txt ('Nebula : ' + [string]$script:Config.paths.dataDir + ' • ' + (Get-SaveSummary ([string]$script:Config.paths.dataDir))) 10 '#BBC8D6'))
@@ -2658,7 +2909,7 @@ function Page-Tools {
     if ($script:HardwareProfile.IsRadeon) { [void]$r.Children.Add((Txt 'AMD Radeon RDNA 2+ : support expérimental dans VODKA 0.7+. Profil FSR, Frame Generation FSR/XeSS 2× facultative; DLSS et Reflex restent indisponibles.' 11 '#FFBD96' 'SemiBold')) }
     $dlssVersion = $null
     try { $dlssVersion = (Get-Item -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlss.dll') -ErrorAction Stop).VersionInfo.FileVersion } catch { }
-    $dlssNote = 'DLSS : VODKA charge ' + $(if($dlssVersion){'nvngx_dlss ' + ($dlssVersion -replace ',\s*','.')}else{'aucun nvngx_dlss.dll trouvé'}) + '. VODKA 0.7.5 ajoute « DLSS 5 Neural Rendering » (expérimental) : RTX 50 uniquement, avec le fichier signé NVIDIA dlss\nvngx_dlssnr.dll que VODKA ne fournit pas' + $(if(Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlssnr.dll')){' (présent ici)'}else{' (absent ici)'}) + '. Nebula ne remplace aucune DLL; il propose seulement les modes que VODKA 0.7.5 accepte (DLSS, préréglages K/L/M, Ray Reconstruction, Frame Generation 2× officielle sur RTX 40, 3×/4× via MFG-Unlocker non officiel).'
+    $dlssNote = 'DLSS : VODKA charge ' + $(if($dlssVersion){'nvngx_dlss ' + ($dlssVersion -replace ',\s*','.')}else{'aucun nvngx_dlss.dll trouvé'}) + '. DLSS 5 Neural Rendering (expérimental) : RTX 50 avec dlss\nvngx_dlssnr.dll signé NVIDIA, RTX 20/30/40 avec dlss-nr-compat\nvngx_dlssnr.dll (openNR, pilote 610.88+)' + $(if((Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlssnr.dll')) -or (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss-nr-compat\nvngx_dlssnr.dll'))){' (présent ici)'}else{' (absent ici : installable depuis Graphiques)'}) + '. Nebula ne remplace aucune DLL; il propose seulement les modes que VODKA 0.7.5 accepte (DLSS, préréglages K/L/M, Ray Reconstruction, Frame Generation 2× officielle sur RTX 40, 3×/4× via MFG-Unlocker non officiel).'
     [void]$r.Children.Add((Txt $dlssNote 11 '#FFBD96' 'SemiBold'))
     [void]$r.Children.Add((Button 'LANCER LE JEU DIRECT' { Start-GameDirect } $true))
     $runtime.Child=$r; [void]$script:Stack.Children.Add($runtime)
@@ -2796,6 +3047,7 @@ try {
     $script:Window.FindName('CloseBtn').Template=$script:ModernButtonTemplate
     Set-Page 'graphics'
     Set-Page 'home'
+    try { Start-VodkaUpdateCheck } catch { Write-NebulaLog ('Vérification VODKA non lancée : ' + $_.Exception.Message) }
     [void]$script:Window.ShowDialog()
 } catch {
     try {
