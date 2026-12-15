@@ -1,5 +1,24 @@
 # Notes de version
 
+## 1.8.0 — Nouvelle direction artistique et garde-fou renforcé
+
+- **Nouvelle direction artistique « hologramme cyber »** :
+  - fond noir bleuté avec une grille lumineuse et un balayage animé ;
+  - cadre néon cyan et violet ;
+  - logo hexagonal lumineux ;
+  - police Bahnschrift ;
+  - menu avec icônes et onglet actif lumineux ;
+  - boutons à angles vifs avec un halo au survol ;
+  - panneaux en verre sombre ;
+  - titres en dégradé holographique ;
+  - témoin « système en ligne » animé.
+- **Garde-fou** :
+  - **Résolution d'écran** : Nebula lit la résolution native de l'écran et prévient si Windows l'affiche plus bas (par exemple 1440×1080 sur un écran 2560×1440). Dans ce cas, le jeu sort à cette taille et l'image est étirée et floue.
+  - **DLSS 5 coupé par VODKA** : l'analyse de session le détecte (« mémoire vidéo insuffisante ») et le dit clairement. Avant de réessayer, le bouton DLSS 5 prévient, puis libère plus de mémoire vidéo : textures 2 niveaux en moins et réserve VRAM à 0 sur les cartes de 8 Go.
+  - **Mémoire du PC presque pleine** : signalée avant le lancement (moins de 3 Go libres) et dans l'analyse de session, quand VODKA a ralenti la préparation des pipelines.
+  - **Frame Generation 4× à 6× sans génération multiple native** : Nebula prévient que chaque fausse image coûte des vraies images et de la latence.
+- **Zenix** : nouveau thème futuriste « Nebula Hologram » (cyan électrique et violet, cadre lumineux), dans Paramètres > Apparence > Couleur d'accent.
+
 ## 1.7.0 — Graphismes DLSS 5 en un clic
 
 - **Bouton « GRAPHISMES DLSS 5 + FPS »** sur l'accueil et dans Graphiques, pour les cartes NVIDIA RTX. Un clic, une confirmation, et Nebula fait le reste :

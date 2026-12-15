@@ -1172,6 +1172,11 @@ function Start-Dlss5Graphics {
     $hw = $script:HardwareProfile
     if (-not $hw.IsNvidiaRtx) { Message 'DLSS 5 demande une carte NVIDIA RTX. Sur ta carte, le profil Qualité donne la meilleure image possible.' 'Graphismes DLSS 5' 'Information'; return }
     $nr = Get-NeuralRenderingState
+    $last = $null; try { $last = Get-LastSessionReport } catch { }
+    if ($null -ne $last -and $last.NrDropped) {
+        $go = [System.Windows.MessageBox]::Show($script:Window,('Attention : à ta dernière partie, VODKA a coupé DLSS 5 au bout de quelques minutes, « mémoire vidéo insuffisante ». Sur ' + $hw.VramGb + ' Go, le modèle de DLSS 5 tient mal à côté du jeu.' + [Environment]::NewLine + [Environment]::NewLine + 'Nebula peut réessayer en libérant plus de mémoire (textures 2 niveaux en moins, réserve VRAM à 0, ray tracing coupé), sans garantie. Réessayer ?'),'Graphismes DLSS 5',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Warning)
+        if ($go -ne [System.Windows.MessageBoxResult]::Yes) { return }
+    }
     $scale = if ([int]$hw.VramGb -eq 0 -or [int]$hw.VramGb -le 8) { '25 %' } elseif ([int]$hw.VramGb -le 12) { '50 %' } else { '75 %' }
     $plan = 'DLSS 5 Neural Rendering activé (intensité ' + $scale + ' pour ' + $hw.VramGb + ' Go), DLSS, Frame Generation 2× si ta carte la gère, Reflex, image sans flou' + $(if ([int]$hw.VramGb -le 8) { ', ray tracing coupé pour garder des FPS' } else { '' }) + '. Tes réglages actuels sont sauvegardés : un bouton les remet.'
     if ($nr.Ready) {
@@ -1250,6 +1255,7 @@ function Get-LastSessionReport {
     if ($null -eq $log -or $log.Length -lt 1024) { return $null }
     $fps = New-Object 'System.Collections.Generic.List[double]'; $prep = New-Object 'System.Collections.Generic.List[double]'
     $gpuWait = New-Object 'System.Collections.Generic.List[double]'; $hitches = 0; $cardMb = 0; $budgetMb = 0
+    $nrDropped = $false; $nrOn = $false; $lowRamMb = 0; $maxGenerated = 0
     $inv = [Globalization.CultureInfo]::InvariantCulture
     foreach ($raw in [IO.File]::ReadLines($log.FullName)) {
         if ($raw.IndexOf('larp_gpu::',[StringComparison]::Ordinal) -lt 0) { continue }
@@ -1257,6 +1263,10 @@ function Get-LastSessionReport {
         if ($line -match 'larp_gpu::host: ([0-9.]+) fps, [0-9.]+ ms/frame \(([0-9.]+) ms preparing') { [void]$fps.Add([double]::Parse($Matches[1],$inv)); [void]$prep.Add([double]::Parse($Matches[2],$inv)) }
         elseif ($line -match 'hitch: .*gpu_wait_ms=([0-9.]+)') { $hitches++; [void]$gpuWait.Add([double]::Parse($Matches[1],$inv)) }
         elseif ($line -match 'card_mb=(\d+) budget_mb=(\d+)') { $c=[int]$Matches[1]; if ($c -gt $cardMb) { $cardMb=$c; $budgetMb=[int]$Matches[2] } }
+        elseif ($line -match 'neural rendering: off for the rest of the run') { $nrDropped = $true }
+        elseif ($line -match 'neural rendering: selected runtime') { $nrOn = $true }
+        elseif ($line -match 'low Windows memory headroom.*avail_phys_mb=(\d+)') { $m=[int]$Matches[1]; if ($lowRamMb -eq 0 -or $m -lt $lowRamMb) { $lowRamMb = $m } }
+        elseif ($line -match 'frame generation: on, (\d+) generated to each frame') { $g=[int]$Matches[1]; if ($g -gt $maxGenerated) { $maxGenerated = $g } }
     }
     if ($fps.Count -lt 3) { return $null }
     $median = { param($list) $s = @($list | Sort-Object); if ($s.Count -eq 0) { 0 } else { $s[[int][Math]::Floor($s.Count / 2)] } }
@@ -1273,8 +1283,29 @@ function Get-LastSessionReport {
         [void]$tips.Add('Le processeur est le frein : densités de foule et de trafic à 75 %, distance de dessin à 90 %, workers en Auto. Le ray tracing coûte peu ici.')
     }
     if ($hitches -ge 10) { [void]$tips.Add("$hitches saccades notées par VODKA : laisse la préparation des pipelines en Équilibré et évite d'ouvrir d'autres programmes lourds pendant le jeu.") }
-    if ($avg -ge 55 -and $tips.Count -eq 0) { [void]$tips.Add('Marge disponible : tu peux monter la qualité (reflets, ray tracing, Qualité max).') }
-    return [pscustomobject]@{ When=$log.LastWriteTime; AvgFps=[Math]::Round($avg,1); LowFps=[Math]::Round($low,1); PrepMs=[Math]::Round($prepMs,1); GpuWaitMs=[Math]::Round($waitMs,1); Hitches=$hitches; CardMb=$cardMb; BudgetMb=$budgetMb; Verdict=$verdict; Tips=$tips }
+    if ($nrDropped) { [void]$tips.Insert(0,'DLSS 5 N''A PAS TOURNÉ : VODKA l''a coupé pour toute la partie, « mémoire vidéo insuffisante ». Sur 8 Go, le modèle de DLSS 5 ne tient pas avec le jeu. Reviens à tes réglages d''avant ou utilise le profil Qualité.') }
+    elseif ($nrOn) { [void]$tips.Insert(0,'DLSS 5 Neural Rendering a tourné pendant cette partie.') }
+    if ($lowRamMb -gt 0) { [void]$tips.Add("Mémoire du PC presque pleine (il restait $lowRamMb Mo) : VODKA a ralenti la préparation des pipelines. Ferme le navigateur, Discord et les autres programmes lourds avant de jouer.") }
+    if ($maxGenerated -ge 3) { [void]$tips.Add("Frame Generation à $($maxGenerated + 1)× : la carte calcule $maxGenerated fausses images pour une vraie, ce qui lui prend du temps et fait baisser les vraies images. Sur RTX 40, 2× ou 3× donne un jeu plus réactif.") }
+    return [pscustomobject]@{ When=$log.LastWriteTime; AvgFps=[Math]::Round($avg,1); LowFps=[Math]::Round($low,1); PrepMs=[Math]::Round($prepMs,1); GpuWaitMs=[Math]::Round($waitMs,1); Hitches=$hitches; CardMb=$cardMb; BudgetMb=$budgetMb; Verdict=$verdict; Tips=$tips; NrDropped=$nrDropped; Generated=$maxGenerated }
+}
+
+# The monitor's own (preferred) mode from its EDID, next to the mode Windows uses now.
+function Get-DisplayCheck {
+    if ($null -ne $script:DisplayCheck) { return $script:DisplayCheck }
+    $nativeW = 0; $nativeH = 0
+    try {
+        $m = Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorListedSupportedSourceModes -ErrorAction Stop | Select-Object -First 1
+        $p = $m.MonitorSourceModes[[int]$m.PreferredMonitorSourceModeIndex]; $nativeW = [int]$p.HorizontalActivePixels; $nativeH = [int]$p.VerticalActivePixels
+    } catch { }
+    $curW = 0; $curH = 0
+    try { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $curW = [int]$b.Width; $curH = [int]$b.Height } catch { }
+    $script:DisplayCheck = [pscustomobject]@{ NativeW=$nativeW; NativeH=$nativeH; CurrentW=$curW; CurrentH=$curH; Wrong=($nativeW -gt 0 -and $curW -gt 0 -and ($curW -lt $nativeW -or $curH -lt $nativeH)) }
+    return $script:DisplayCheck
+}
+
+function Get-FreeMemoryMb {
+    try { return [int]((Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1024) } catch { return -1 }
 }
 
 function Get-LaunchPreflight([hashtable]$Ini) {
@@ -1292,6 +1323,11 @@ function Get-LaunchPreflight([hashtable]$Ini) {
         if ($fg -notin @('off','default') -and $gen -in @('fsr','xess')) { [void]$issues.Add("Reflex 2 Frame Warp ne marche pas avec la Frame Generation $($gen.ToUpper()) : VODKA le bloquera. Choisis la Frame Generation DLSS.") }
     }
     if ($fg -in @('3x','4x') -and -not $script:HardwareProfile.NativeMfg -and -not $script:Config.launch.useMfgUnlocker) { [void]$issues.Add("Frame Generation $fg sans RTX 50 et sans MFG-Unlocker : le pilote la limitera à 2×.") }
+    if ($fg -in @('4x','5x','6x') -and -not $script:HardwareProfile.NativeMfg) { [void]$issues.Add("Frame Generation $fg sur une carte sans génération multiple native : chaque fausse image coûte du temps à la carte, donc moins de vraies images et plus de latence. 2× ou 3× est plus fluide en vrai.") }
+    $disp = Get-DisplayCheck
+    if ($disp.Wrong) { [void]$issues.Add(('Windows affiche ton écran en {0}×{1} alors qu''il est fait pour {2}×{3} : le jeu sera étiré et flou. Paramètres Windows > Affichage > Résolution de l''écran.' -f $disp.CurrentW,$disp.CurrentH,$disp.NativeW,$disp.NativeH)) }
+    $free = Get-FreeMemoryMb
+    if ($free -ge 0 -and $free -lt 3072) { [void]$issues.Add("Il ne reste que $free Mo de mémoire libre sur le PC : ferme le navigateur, Discord et les programmes lourds, sinon VODKA ralentit et le jeu saccade.") }
     foreach ($bad in @(Get-InvalidVodkaSettings | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })) { [void]$issues.Add('Valeur que VODKA ignorerait (Nebula la convertit au lancement) : ' + $bad) }
     return $issues
 }
@@ -1397,22 +1433,35 @@ function Txt([string]$Text,[double]$Size=13,[string]$Color='#E5EDF5',[string]$We
         'SemiBold' { $t.FontWeight = [System.Windows.FontWeights]::SemiBold }
         default { $t.FontWeight = [System.Windows.FontWeights]::Normal }
     }
-    $t.FontFamily = [System.Windows.Media.FontFamily]::new('Segoe UI')
+    $t.FontFamily = [System.Windows.Media.FontFamily]::new($(if ($Weight -in @('Bold','SemiBold')) { 'Bahnschrift, Segoe UI' } else { 'Segoe UI' }))
     $t.TextWrapping = 'Wrap'
     return $t
 }
 
 function Panel([double]$Padding=20) {
     $b = New-Object System.Windows.Controls.Border
-    $b.CornerRadius = [System.Windows.CornerRadius]::new(14)
+    $b.CornerRadius = [System.Windows.CornerRadius]::new(4,16,4,16)
     $b.Padding = [System.Windows.Thickness]::new($Padding)
     $b.Margin = [System.Windows.Thickness]::new(0,0,12,12)
     $glass = New-Object System.Windows.Media.LinearGradientBrush
     $glass.StartPoint = [System.Windows.Point]::new(0,0); $glass.EndPoint = [System.Windows.Point]::new(1,1)
-    [void]$glass.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(236,24,31,46),0))
-    [void]$glass.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(226,16,22,34),1))
+    [void]$glass.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(230,9,20,34),0))
+    [void]$glass.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(220,8,10,24),1))
     $glass.Freeze()
-    $b.Background = $glass; $b.BorderBrush = Brush '#2D3C53'; $b.BorderThickness = [System.Windows.Thickness]::new(1)
+    if ($null -eq $script:PanelEdge) {
+        $script:PanelEdge = New-Object System.Windows.Media.LinearGradientBrush; $script:PanelEdge.StartPoint = [System.Windows.Point]::new(0,0); $script:PanelEdge.EndPoint = [System.Windows.Point]::new(1,1)
+        [void]$script:PanelEdge.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(170,57,240,255),0))
+        [void]$script:PanelEdge.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(40,57,240,255),0.45))
+        [void]$script:PanelEdge.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(150,139,108,255),1))
+        $script:PanelEdge.Freeze()
+    }
+    $b.Background = $glass; $b.BorderBrush = $script:PanelEdge; $b.BorderThickness = [System.Windows.Thickness]::new(1)
+    if ($null -eq $script:PanelGlow) {
+        $script:PanelGlow = New-Object System.Windows.Media.Effects.DropShadowEffect
+        $script:PanelGlow.Color = [System.Windows.Media.Color]::FromRgb(57,240,255); $script:PanelGlow.BlurRadius = 22; $script:PanelGlow.ShadowDepth = 0; $script:PanelGlow.Opacity = 0.16
+        $script:PanelGlow.Freeze()
+    }
+    $b.Effect = $script:PanelGlow
     return $b
 }
 
@@ -1421,21 +1470,23 @@ function Button([string]$Label,[scriptblock]$Click,[bool]$Primary=$false) {
     $b.Content = $Label; $b.Padding = [System.Windows.Thickness]::new(16,10,16,10)
     $b.Margin = [System.Windows.Thickness]::new(0,0,9,8); $b.BorderThickness = [System.Windows.Thickness]::new(1)
     if ($Primary) {
-        $accentFill = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromRgb(0x1F,0x6E,0x6A),[System.Windows.Media.Color]::FromRgb(0x4B,0x4C,0x9E),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,1))
+        $accentFill = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromRgb(0x0A,0x8F,0xB0),[System.Windows.Media.Color]::FromRgb(0x6A,0x4C,0xE8),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,1))
         $accentFill.Freeze(); $b.Background = $accentFill
-    } else { $b.Background = Brush '#142031' }
-    $b.BorderBrush = Brush $(if($Primary){'#3C9C91'}else{'#2A3A4B'})
-    $b.Foreground = Brush $(if($Primary){'#E4FFF8'}else{'#D7E2EC'})
+        $btnGlow = New-Object System.Windows.Media.Effects.DropShadowEffect; $btnGlow.Color = [System.Windows.Media.Color]::FromRgb(57,240,255); $btnGlow.BlurRadius = 18; $btnGlow.ShadowDepth = 0; $btnGlow.Opacity = 0.35; $b.Effect = $btnGlow
+    } else { $b.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(200,10,24,38)) }
+    $b.BorderBrush = [System.Windows.Media.SolidColorBrush]::new($(if($Primary){[System.Windows.Media.Color]::FromRgb(0x8C,0xF6,0xFF)}else{[System.Windows.Media.Color]::FromRgb(0x1F,0x4A,0x5E)}))
+    $b.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if($Primary){[System.Windows.Media.Color]::FromRgb(255,255,255)}else{[System.Windows.Media.Color]::FromRgb(0xBF,0xEE,0xF6)}))
     $b.FontWeight = [System.Windows.FontWeights]::SemiBold; $b.Cursor = [System.Windows.Input.Cursors]::Hand
+    $b.FontFamily = [System.Windows.Media.FontFamily]::new('Bahnschrift, Segoe UI'); $b.FontSize = 12.5
     $b.MinHeight=40; $b.FocusVisualStyle=$null
     if ($null -eq $script:ModernButtonTemplate) {
         $template = @'
 <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="{x:Type Button}">
-  <Border x:Name="Chrome" CornerRadius="9" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True">
+  <Border x:Name="Chrome" CornerRadius="2,12,2,12" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True">
     <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"/>
   </Border>
   <ControlTemplate.Triggers>
-    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chrome" Property="BorderBrush" Value="#7BE6D6"/><Setter TargetName="Chrome" Property="Opacity" Value="0.95"/></Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chrome" Property="BorderBrush" Value="#39F0FF"/><Setter TargetName="Chrome" Property="Effect"><Setter.Value><DropShadowEffect Color="#39F0FF" BlurRadius="16" ShadowDepth="0" Opacity="0.7"/></Setter.Value></Setter></Trigger>
     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Chrome" Property="Opacity" Value="0.72"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Chrome" Property="Opacity" Value="0.45"/></Trigger>
   </ControlTemplate.Triggers>
@@ -1659,6 +1710,7 @@ function Get-GraphicsPresetValues([string]$Preset) {
             $values.rt=if($small){'off'}else{'hardware'}
             $values.reflection_quality=if($small){'medium'}else{'high'}
             $values.ray_reconstruction='off'
+            if ($small) { $values.texture_detail='2 levels down'; $values.vramReserveMb='0' }
             $values.draw_scale='0.9'; $values.crowd_density='0.85'; $values.traffic_density='0.85'
             $values.upscaler_sharpening='0.2'
             if ($canDlssFg) { $values.frame_generation='2x'; $values.frame_generator='dlss' }
@@ -1846,16 +1898,35 @@ function ToggleRow([string]$Key,[string]$Title,[string]$Hint,[bool]$Value) {
 function Header([string]$Tag,[string]$Title,[string]$Description) {
     $s=New-Object System.Windows.Controls.StackPanel; $s.Margin=[System.Windows.Thickness]::new(0,0,0,17)
     $accent=New-Object System.Windows.Controls.Border; $accent.Width=34; $accent.Height=3; $accent.HorizontalAlignment='Left'; $accent.CornerRadius=[System.Windows.CornerRadius]::new(2); $accent.Background=Brush '#58DCC8'; $accent.Margin=[System.Windows.Thickness]::new(0,0,0,9); [void]$s.Children.Add($accent)
-    [void]$s.Children.Add((Txt $Tag 9 '#60DFCE' 'Bold')); [void]$s.Children.Add((Txt $Title 29 '#F1F6FA' 'SemiBold')); [void]$s.Children.Add((Txt $Description 12 '#95A6B8'))
+    $tagText = Txt ('◢ ' + $Tag) 9 '#60DFCE' 'Bold'; $tagText.FontFamily = [System.Windows.Media.FontFamily]::new('Consolas'); [void]$s.Children.Add($tagText)
+    $titleText = Txt $Title 30 '#F1F6FA' 'SemiBold'
+    $holo = New-Object System.Windows.Media.LinearGradientBrush; $holo.StartPoint = [System.Windows.Point]::new(0,0); $holo.EndPoint = [System.Windows.Point]::new(1,0)
+    [void]$holo.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromRgb(230,251,255),0))
+    [void]$holo.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromRgb(57,240,255),0.55))
+    [void]$holo.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromRgb(139,108,255),1))
+    $titleText.Foreground = $holo
+    $glow = New-Object System.Windows.Media.Effects.DropShadowEffect; $glow.Color = [System.Windows.Media.Color]::FromRgb(57,240,255); $glow.BlurRadius = 16; $glow.ShadowDepth = 0; $glow.Opacity = 0.45
+    $titleText.Effect = $glow
+    [void]$s.Children.Add($titleText); [void]$s.Children.Add((Txt $Description 12 '#95A6B8'))
+    $line = New-Object System.Windows.Controls.Border; $line.Height = 1; $line.Margin = [System.Windows.Thickness]::new(0,10,0,0)
+    $lineBrush = New-Object System.Windows.Media.LinearGradientBrush; $lineBrush.StartPoint = [System.Windows.Point]::new(0,0); $lineBrush.EndPoint = [System.Windows.Point]::new(1,0)
+    [void]$lineBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(220,57,240,255),0))
+    [void]$lineBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(120,139,108,255),0.5))
+    [void]$lineBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(0,139,108,255),1))
+    $line.Background = $lineBrush; [void]$s.Children.Add($line)
     return $s
 }
 
 function Set-Page([string]$Name) {
     foreach($key in $script:NavButtons.Keys) {
         $active = $key -eq $Name
-        $script:NavButtons[$key].Background = Brush $(if($active){'#193943'}else{'#0B1420'})
-        $script:NavButtons[$key].Foreground = Brush $(if($active){'#7BE6D6'}else{'#AAB8C6'})
-        $script:NavButtons[$key].BorderBrush = Brush $(if($active){'#397D7A'}else{'#1D2D3E'})
+        if ($active) {
+            $navFill = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromArgb(150,12,120,150),[System.Windows.Media.Color]::FromArgb(40,106,76,232),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,0))
+            $script:NavButtons[$key].Background = $navFill
+        } else { $script:NavButtons[$key].Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(0,0,0,0)) }
+        $script:NavButtons[$key].Foreground = [System.Windows.Media.SolidColorBrush]::new($(if($active){[System.Windows.Media.Color]::FromRgb(255,255,255)}else{[System.Windows.Media.Color]::FromRgb(0x86,0xA9,0xB8)}))
+        $script:NavButtons[$key].BorderBrush = [System.Windows.Media.SolidColorBrush]::new($(if($active){[System.Windows.Media.Color]::FromRgb(0x39,0xF0,0xFF)}else{[System.Windows.Media.Color]::FromArgb(0,0,0,0)}))
+        if ($active) { $navGlow = New-Object System.Windows.Media.Effects.DropShadowEffect; $navGlow.Color = [System.Windows.Media.Color]::FromRgb(57,240,255); $navGlow.BlurRadius = 14; $navGlow.ShadowDepth = 0; $navGlow.Opacity = 0.5; $script:NavButtons[$key].Effect = $navGlow } else { $script:NavButtons[$key].Effect = $null }
     }
     $root = New-Object System.Windows.Controls.StackPanel
     $scroll = New-Object System.Windows.Controls.ScrollViewer; $scroll.VerticalScrollBarVisibility='Auto'; $scroll.Padding=[System.Windows.Thickness]::new(25,20,16,18); $scroll.Content=$root
@@ -1941,6 +2012,14 @@ function Page-Home {
     $data=@(@('IMAGE',($upscaler.ToUpperInvariant() + ' • ' + $mode),'Réglage actuellement sélectionné'),@('MOUVEMENT',($generator.ToUpperInvariant() + ' Frame Gen • ' + $frames),('Cap de base : ' + $($cap=Get-ComboValue $script:Controls['frame_rate']; if([string]::IsNullOrWhiteSpace($cap) -or $cap -eq 'default'){'défaut du jeu'}else{$cap + ' FPS'}))),@('PIPELINES',$script:PipelinePrepStatus,'Cache dédié au GPU et au pilote'))
     for($i=0;$i -lt 3;$i++) { $card=Panel 16; $inner=New-Object System.Windows.Controls.StackPanel; [void]$inner.Children.Add((Txt $data[$i][0] 9 '#58DCC8' 'Bold')); [void]$inner.Children.Add((Txt $data[$i][1] 14 '#EDF4FA' 'SemiBold')); [void]$inner.Children.Add((Txt $data[$i][2] 10 '#899BAD')); $card.Child=$inner; [System.Windows.Controls.Grid]::SetColumn($card,$i); [void]$grid.Children.Add($card) }
     [void]$script:Stack.Children.Add($grid)
+    $dispHome = Get-DisplayCheck
+    if ($dispHome.Wrong) {
+        $dp=Panel 18; $dp.BorderBrush=Brush '#EA7694'; $dv=New-Object System.Windows.Controls.StackPanel
+        [void]$dv.Children.Add((Txt 'TON ÉCRAN N''EST PAS À SA RÉSOLUTION' 13 '#EA7694' 'Bold'))
+        [void]$dv.Children.Add((Txt ('Windows l''affiche en {0}×{1} alors qu''il est fait pour {2}×{3}. Le jeu sort alors à cette taille et l''écran l''étire : image floue et déformée. Remets {2}×{3} (recommandé) dans les paramètres d''affichage.' -f $dispHome.CurrentW,$dispHome.CurrentH,$dispHome.NativeW,$dispHome.NativeH) 11 '#F3F6FA'))
+        $db=Button 'OUVRIR LES PARAMÈTRES D''AFFICHAGE' { Start-Process 'ms-settings:display' } $true; $db.Margin=[System.Windows.Thickness]::new(0,10,0,0); $db.HorizontalAlignment='Left'; [void]$dv.Children.Add($db)
+        $dp.Child=$dv; [void]$script:Stack.Children.Add($dp)
+    }
     if ($script:HardwareProfile.IsNvidiaRtx) {
         $g5=Panel 18; $g5.BorderBrush=Brush '#62D8C8'; $g=New-Object System.Windows.Controls.StackPanel
         $nrOn = ([string]$script:Ini['neural_rendering'] -eq 'on')
@@ -3029,49 +3108,99 @@ try {
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Nebula Launcher" Width="1320" Height="860" MinWidth="1080" MinHeight="700"
         WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResizeWithGrip"
-        AllowsTransparency="False" Background="#0B1018" FontFamily="Segoe UI">
-  <Border CornerRadius="20" BorderBrush="#30394B" BorderThickness="1" Background="#0B1018" SnapsToDevicePixels="True">
+        AllowsTransparency="False" Background="#03050B" FontFamily="Segoe UI">
+  <Border CornerRadius="6" BorderThickness="1" Background="#03050B" SnapsToDevicePixels="True">
+    <Border.BorderBrush>
+      <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#FF39F0FF" Offset="0"/>
+        <GradientStop Color="#3339F0FF" Offset="0.4"/>
+        <GradientStop Color="#338B6CFF" Offset="0.7"/>
+        <GradientStop Color="#FF8B6CFF" Offset="1"/>
+      </LinearGradientBrush>
+    </Border.BorderBrush>
     <Grid ClipToBounds="True">
       <Grid.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-          <GradientStop Color="#0B0F1C" Offset="0"/>
-          <GradientStop Color="#141530" Offset="0.48"/>
-          <GradientStop Color="#2A1736" Offset="1"/>
+          <GradientStop Color="#03060D" Offset="0"/>
+          <GradientStop Color="#061424" Offset="0.5"/>
+          <GradientStop Color="#110A26" Offset="1"/>
         </LinearGradientBrush>
       </Grid.Background>
-      <Image x:Name="HeroArt" Stretch="UniformToFill" Opacity="0.20" IsHitTestVisible="False" ToolTip="Illustration de fond Nebula" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <Image x:Name="HeroArt" Stretch="UniformToFill" Opacity="0.16" IsHitTestVisible="False" ToolTip="Illustration de fond Nebula" RenderOptions.BitmapScalingMode="HighQuality"/>
       <Rectangle IsHitTestVisible="False">
         <Rectangle.Fill>
           <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-            <GradientStop Color="#F20B0F1C" Offset="0"/>
-            <GradientStop Color="#C40B0F1C" Offset="0.55"/>
-            <GradientStop Color="#8C140F26" Offset="1"/>
+            <GradientStop Color="#F503060D" Offset="0"/>
+            <GradientStop Color="#C803060D" Offset="0.55"/>
+            <GradientStop Color="#9010082A" Offset="1"/>
           </LinearGradientBrush>
         </Rectangle.Fill>
       </Rectangle>
-      <Canvas IsHitTestVisible="False" Opacity="0.42" ClipToBounds="True">
-        <Ellipse Width="520" Height="260" Canvas.Left="700" Canvas.Top="-140">
-          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#504F70FF" Offset="0"/><GradientStop Color="#004F70FF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+      <Rectangle IsHitTestVisible="False" Opacity="0.55">
+        <Rectangle.Fill>
+          <DrawingBrush TileMode="Tile" Viewport="0,0,44,44" ViewportUnits="Absolute">
+            <DrawingBrush.Drawing>
+              <GeometryDrawing Geometry="M0,0 L44,0 M0,0 L0,44">
+                <GeometryDrawing.Pen><Pen Brush="#1439F0FF" Thickness="1"/></GeometryDrawing.Pen>
+              </GeometryDrawing>
+            </DrawingBrush.Drawing>
+          </DrawingBrush>
+        </Rectangle.Fill>
+      </Rectangle>
+      <Canvas IsHitTestVisible="False" Opacity="0.55" ClipToBounds="True">
+        <Ellipse Width="620" Height="320" Canvas.Left="640" Canvas.Top="-170">
+          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#5539F0FF" Offset="0"/><GradientStop Color="#0039F0FF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
         </Ellipse>
-        <Ellipse Width="430" Height="210" Canvas.Left="1040" Canvas.Top="530">
-          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#4456D9C8" Offset="0"/><GradientStop Color="#0056D9C8" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+        <Ellipse Width="520" Height="260" Canvas.Left="980" Canvas.Top="520">
+          <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#558B6CFF" Offset="0"/><GradientStop Color="#008B6CFF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
         </Ellipse>
       </Canvas>
+      <Rectangle IsHitTestVisible="False" Width="260" HorizontalAlignment="Left" Opacity="0.5">
+        <Rectangle.Fill>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#0039F0FF" Offset="0"/>
+            <GradientStop Color="#1839F0FF" Offset="0.5"/>
+            <GradientStop Color="#0039F0FF" Offset="1"/>
+          </LinearGradientBrush>
+        </Rectangle.Fill>
+        <Rectangle.RenderTransform><TranslateTransform x:Name="Sweep" X="-300"/></Rectangle.RenderTransform>
+        <Rectangle.Triggers>
+          <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+            <BeginStoryboard>
+              <Storyboard RepeatBehavior="Forever">
+                <DoubleAnimation Storyboard.TargetName="Sweep" Storyboard.TargetProperty="X" From="-300" To="1700" Duration="0:0:9"/>
+              </Storyboard>
+            </BeginStoryboard>
+          </EventTrigger>
+        </Rectangle.Triggers>
+      </Rectangle>
       <Grid>
         <Grid.RowDefinitions><RowDefinition Height="68"/><RowDefinition Height="*"/><RowDefinition Height="30"/></Grid.RowDefinitions>
-        <Border x:Name="HeaderDrag" Grid.Row="0" Background="#DD111722" BorderBrush="#273347" BorderThickness="0,0,0,1">
+        <Border x:Name="HeaderDrag" Grid.Row="0" Background="#C803070F">
+          <Border.BorderBrush>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+              <GradientStop Color="#CC39F0FF" Offset="0"/><GradientStop Color="#448B6CFF" Offset="0.6"/><GradientStop Color="#0039F0FF" Offset="1"/>
+            </LinearGradientBrush>
+          </Border.BorderBrush>
+          <Border.BorderThickness>0,0,0,1</Border.BorderThickness>
           <Grid Margin="24,0,18,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Border Width="40" Height="40" CornerRadius="13" Background="#20243D" BorderBrush="#6873E8" BorderThickness="1">
-                <TextBlock Text="N" Foreground="#9FA8FF" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Border>
-              <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="NEBULA" Foreground="#F3F7FB" FontSize="15" FontWeight="Bold"/>
-                <TextBlock Text="GTA VI  /  VODKA ENGINE" Foreground="#93A0B4" FontSize="9" FontWeight="SemiBold"/>
+              <Grid Width="42" Height="42">
+                <Path Data="M21,1 L39,11 L39,31 L21,41 L3,31 L3,11 Z" StrokeThickness="1.5" Fill="#14102A3A">
+                  <Path.Stroke><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#39F0FF" Offset="0"/><GradientStop Color="#8B6CFF" Offset="1"/></LinearGradientBrush></Path.Stroke>
+                  <Path.Effect><DropShadowEffect Color="#39F0FF" BlurRadius="14" ShadowDepth="0" Opacity="0.8"/></Path.Effect>
+                </Path>
+                <TextBlock Text="N" Foreground="#E6FBFF" FontFamily="Bahnschrift" FontSize="19" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Grid>
+              <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="N E B U L A" Foreground="#F3FDFF" FontFamily="Bahnschrift" FontSize="17" FontWeight="Bold">
+                  <TextBlock.Effect><DropShadowEffect Color="#39F0FF" BlurRadius="12" ShadowDepth="0" Opacity="0.7"/></TextBlock.Effect>
+                </TextBlock>
+                <TextBlock Text="GTA VI  //  VODKA ENGINE  //  ONLINE" Foreground="#5FD9EA" FontFamily="Consolas" FontSize="9"/>
               </StackPanel>
-              <Border Margin="22,0,0,0" Padding="11,6" CornerRadius="10" Background="#1B2032" BorderBrush="#343D56" BorderThickness="1">
-                <TextBlock Text="NEBULA __VERSION__" Foreground="#AEB4FF" FontSize="9" FontWeight="Bold"/>
+              <Border Margin="22,0,0,0" Padding="11,5" CornerRadius="2,8,2,8" Background="#1A39F0FF" BorderBrush="#8839F0FF" BorderThickness="1">
+                <TextBlock Text="v__VERSION__" Foreground="#8CF6FF" FontFamily="Consolas" FontSize="10" FontWeight="Bold"/>
               </Border>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -3082,21 +3211,31 @@ try {
         </Border>
         <Grid Grid.Row="1">
           <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <Border Grid.Column="0" Background="#D90B111A" BorderBrush="#283347" BorderThickness="0,0,1,0">
+          <Border Grid.Column="0" Background="#B803070F" BorderBrush="#3339F0FF" BorderThickness="0,0,1,0">
             <Grid Margin="12,18,12,16">
               <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <StackPanel x:Name="NavStack"/>
               <StackPanel Grid.Row="1">
-                <Border CornerRadius="14" Background="#151D2A" BorderBrush="#2A3649" BorderThickness="1" Padding="14" Margin="0,0,0,10">
+                <Border CornerRadius="2,12,2,12" Background="#0C39F0FF" BorderBrush="#4439F0FF" BorderThickness="1" Padding="14" Margin="0,0,0,10">
                   <StackPanel>
-                    <TextBlock Text="RACCOURCIS" Foreground="#62D8C8" FontSize="9" FontWeight="Bold"/>
+                    <TextBlock Text="// RACCOURCIS" Foreground="#39F0FF" FontFamily="Consolas" FontSize="9" FontWeight="Bold"/>
                     <TextBlock Text="F9  HUD FPS / VRAM" Foreground="#D0D9E5" FontSize="11" Margin="0,9,0,0"/>
                     <TextBlock Text="F10  RÉGLAGES EN JEU" Foreground="#D0D9E5" FontSize="11" Margin="0,5,0,0"/>
                     <TextBlock Text="F4  ZENIX • MODE HISTOIRE" Foreground="#D0D9E5" FontSize="11" Margin="0,5,0,0"/>
                     <TextBlock Text="INSERT  PANNEAU PERF ZENIX" Foreground="#D0D9E5" FontSize="11" Margin="0,5,0,0"/>
                   </StackPanel>
                 </Border>
-                <TextBlock Text="NEBULA  •  VODKA READY" Foreground="#8794A8" FontSize="8" HorizontalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                  <Ellipse Width="7" Height="7" Fill="#39F0FF" Margin="0,0,7,0" VerticalAlignment="Center">
+                    <Ellipse.Effect><DropShadowEffect Color="#39F0FF" BlurRadius="8" ShadowDepth="0" Opacity="1"/></Ellipse.Effect>
+                    <Ellipse.Triggers>
+                      <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                        <BeginStoryboard><Storyboard RepeatBehavior="Forever" AutoReverse="True"><DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To="0.25" Duration="0:0:1.2"/></Storyboard></BeginStoryboard>
+                      </EventTrigger>
+                    </Ellipse.Triggers>
+                  </Ellipse>
+                  <TextBlock Text="SYSTÈME EN LIGNE" Foreground="#7FCFDD" FontFamily="Consolas" FontSize="9" VerticalAlignment="Center"/>
+                </StackPanel>
               </StackPanel>
             </Grid>
           </Border>
@@ -3104,8 +3243,8 @@ try {
         </Grid>
         <Grid Grid.Row="2" Margin="18,0,18,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBlock Text="PROFILS LOCAUX  •  SAUVEGARDES  •  OPTIONS SOUS CONTRÔLE" Foreground="#929FB2" FontSize="8" VerticalAlignment="Center"/>
-          <TextBlock x:Name="StatusText" Grid.Column="1" Text="VODKA PRÊT" Foreground="#62D8C8" FontSize="8" FontWeight="Bold" VerticalAlignment="Center"/>
+          <TextBlock Text="&gt; GARDE-FOU ACTIF  //  RUNTIMES VÉRIFIÉS  //  SAUVEGARDES PROTÉGÉES" Foreground="#4FA9BA" FontFamily="Consolas" FontSize="9" VerticalAlignment="Center"/>
+          <TextBlock x:Name="StatusText" Grid.Column="1" Text="VODKA PRÊT" Foreground="#39F0FF" FontFamily="Consolas" FontSize="9" FontWeight="Bold" VerticalAlignment="Center"/>
         </Grid>
       </Grid>
     </Grid>
@@ -3135,8 +3274,13 @@ try {
     $script:Window.FindName('MinBtn').Add_Click({$script:Window.WindowState='Minimized'})
     $script:Window.FindName('CloseBtn').Add_Click({$script:Window.Close()})
     $script:Window.FindName('HeaderDrag').Add_MouseLeftButtonDown({param($sender,$eventArgs) if($eventArgs.LeftButton -eq [System.Windows.Input.MouseButtonState]::Pressed){$script:Window.DragMove()}})
-    foreach($entry in @(@('home','ACCUEIL'),@('graphics','GRAPHIQUES'),@('saves','SAUVEGARDES'),@('mods','MODS'),@('tools','OUTILS'))) {
+    foreach($entry in @(@('home','ACCUEIL',[char]0xE80F),@('graphics','GRAPHIQUES',[char]0xE7F8),@('saves','SAUVEGARDES',[char]0xE74E),@('mods','MODS',[char]0xE943),@('tools','OUTILS',[char]0xE90F))) {
         $name=$entry[0]; $button=Button $entry[1] {}
+        $navContent=New-Object System.Windows.Controls.StackPanel; $navContent.Orientation='Horizontal'
+        $navIcon=New-Object System.Windows.Controls.TextBlock; $navIcon.Text=[string]$entry[2]; $navIcon.FontFamily=[System.Windows.Media.FontFamily]::new('Segoe MDL2 Assets'); $navIcon.FontSize=15; $navIcon.Margin=[System.Windows.Thickness]::new(0,0,12,0); $navIcon.VerticalAlignment='Center'
+        $navLabel=New-Object System.Windows.Controls.TextBlock; $navLabel.Text=$entry[1]; $navLabel.VerticalAlignment='Center'
+        [void]$navContent.Children.Add($navIcon); [void]$navContent.Children.Add($navLabel); $button.Content=$navContent
+        $button.Effect=$null
         $button.HorizontalContentAlignment='Left'; $button.Margin=[System.Windows.Thickness]::new(0,0,0,8); $button.Padding=[System.Windows.Thickness]::new(14,12,10,12)
         $handler={Set-Page $name}.GetNewClosure(); $button.Add_Click($handler)
         $script:NavButtons[$name]=$button; [void]$navStack.Children.Add($button)
