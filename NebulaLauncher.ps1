@@ -1017,11 +1017,11 @@ $script:VodkaRuntimePackages = @{
 }
 
 # Downloads one package in the background (the window stays usable) and reopens the page when done.
-function Install-VodkaRuntime([string]$Id,[string]$ReturnPage='graphics') {
+function Install-VodkaRuntime([string]$Id,[string]$ReturnPage='graphics',[switch]$NoPrompt,[scriptblock]$Then) {
     $pkg = $script:VodkaRuntimePackages[$Id]
     if ($null -eq $pkg) { return }
     if ($null -ne $script:RuntimeJob) { Message 'Un téléchargement est déjà en cours.' 'Runtimes' 'Information'; return }
-    $answer = [System.Windows.MessageBox]::Show($script:Window,("Télécharger " + $pkg.Title + " (~" + $pkg.SizeMb + " Mo) depuis la source utilisée par VODKA 0.7.5 ?" + [Environment]::NewLine + "Nebula vérifie l'empreinte SHA-256 fixée par VODKA et n'écrit que dans " + $pkg.Folder + "\ ; aucun fichier existant n'est remplacé."),'Runtimes VODKA',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
+    $answer = if ($NoPrompt) { [System.Windows.MessageBoxResult]::Yes } else { [System.Windows.MessageBox]::Show($script:Window,("Télécharger " + $pkg.Title + " (~" + $pkg.SizeMb + " Mo) depuis la source utilisée par VODKA 0.7.5 ?" + [Environment]::NewLine + "Nebula vérifie l'empreinte SHA-256 fixée par VODKA et n'écrit que dans " + $pkg.Folder + "\ ; aucun fichier existant n'est remplacé."),'Runtimes VODKA',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question) }
     if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return }
     $worker = {
         param($Url,$ArchiveSha,$File,$Sha,$TargetDir)
@@ -1058,14 +1058,18 @@ function Install-VodkaRuntime([string]$Id,[string]$ReturnPage='graphics') {
     }
     $ps = [PowerShell]::Create()
     [void]$ps.AddScript($worker).AddArgument($pkg.Url).AddArgument($pkg.ArchiveSha).AddArgument($pkg.File).AddArgument($pkg.Sha).AddArgument((Join-Path $script:CoreRoot $pkg.Folder))
-    $script:RuntimeJob = [pscustomobject]@{ Shell=$ps; Handle=$ps.BeginInvoke(); Title=$pkg.Title; Page=$ReturnPage }
+    $script:RuntimeJob = [pscustomobject]@{ Shell=$ps; Handle=$ps.BeginInvoke(); Title=$pkg.Title; Page=$ReturnPage; Then=$Then }
     $script:RuntimeTimer = New-Object System.Windows.Threading.DispatcherTimer
     $script:RuntimeTimer.Interval = [TimeSpan]::FromSeconds(2)
     $script:RuntimeTimer.Add_Tick({
         $job = $script:RuntimeJob
         if ($null -eq $job -or -not $job.Handle.IsCompleted) { return }
         $script:RuntimeTimer.Stop(); $script:RuntimeJob = $null
-        try { $result = @($job.Shell.EndInvoke($job.Handle)) -join ' '; Write-NebulaLog ($job.Title + ' : ' + $result); Message ($job.Title + [Environment]::NewLine + $result + [Environment]::NewLine + 'Choisis l''option dans Graphiques puis Appliquer.') 'Runtimes VODKA' 'Information' }
+        try {
+            $result = @($job.Shell.EndInvoke($job.Handle)) -join ' '; Write-NebulaLog ($job.Title + ' : ' + $result)
+            if ($job.Then) { $job.Shell.Dispose(); & $job.Then; return }
+            Message ($job.Title + [Environment]::NewLine + $result + [Environment]::NewLine + 'Choisis l''option dans Graphiques puis Appliquer.') 'Runtimes VODKA' 'Information'
+        }
         catch { Write-NebulaLog ($job.Title + ' : échec ' + $_.Exception.Message); Message ($job.Title + ' : échec, rien n''a été écrit.' + [Environment]::NewLine + $_.Exception.Message) 'Runtimes VODKA' 'Error' }
         finally { $job.Shell.Dispose() }
         Set-Page $job.Page
@@ -1158,6 +1162,75 @@ function Install-MissingRuntimes {
     }).AddArgument([IO.File]::ReadAllText($scriptPath)).AddArgument($script:CoreRoot).AddArgument([string[]]$missing)
     Start-NebulaJob $ps ('Runtimes : ' + ($missing -join ', ')) 'tools' ''
     Message ('Installation de ' + ($missing -join ', ') + ' lancée en arrière-plan.') 'Runtimes' 'Information'
+}
+
+# One click for people who do not want to touch settings: gets DLSS 5 Neural Rendering if it is missing
+# (VODKA's pinned source, SHA-256 checked), then applies the 'DLSS 5' profile. The settings before are kept
+# in config-backups\avant-dlss5-* and Restore-BeforeDlss5 puts them back.
+function Start-Dlss5Graphics {
+    if ((Get-GameProcess).Count -gt 0) { Message 'Ferme le jeu avant de changer les graphismes.' 'Graphismes DLSS 5' 'Warning'; return }
+    $hw = $script:HardwareProfile
+    if (-not $hw.IsNvidiaRtx) { Message 'DLSS 5 demande une carte NVIDIA RTX. Sur ta carte, le profil Qualité donne la meilleure image possible.' 'Graphismes DLSS 5' 'Information'; return }
+    $nr = Get-NeuralRenderingState
+    $scale = if ([int]$hw.VramGb -eq 0 -or [int]$hw.VramGb -le 8) { '25 %' } elseif ([int]$hw.VramGb -le 12) { '50 %' } else { '75 %' }
+    $plan = 'DLSS 5 Neural Rendering activé (intensité ' + $scale + ' pour ' + $hw.VramGb + ' Go), DLSS, Frame Generation 2× si ta carte la gère, Reflex, image sans flou' + $(if ([int]$hw.VramGb -le 8) { ', ray tracing coupé pour garder des FPS' } else { '' }) + '. Tes réglages actuels sont sauvegardés : un bouton les remet.'
+    if ($nr.Ready) {
+        $answer = [System.Windows.MessageBox]::Show($script:Window,('Appliquer les graphismes DLSS 5 ?' + [Environment]::NewLine + $plan + [Environment]::NewLine + [Environment]::NewLine + 'DLSS 5 est expérimental : il embellit l''image mais coûte des FPS et peut montrer des défauts (visages, reflets).'),'Graphismes DLSS 5',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
+        if ($answer -eq [System.Windows.MessageBoxResult]::Yes) { Apply-Dlss5Profile }
+        return
+    }
+    $id = if ($hw.IsRtx50) { 'dlss-nr' } else { 'dlss-nr-compat' }
+    $file = Join-Path (Join-Path $script:CoreRoot $script:VodkaRuntimePackages[$id].Folder) 'nvngx_dlssnr.dll'
+    if (Test-Path -LiteralPath $file) { Message $nr.Hint 'Graphismes DLSS 5' 'Warning'; return }
+    if ($nr.Hint -notmatch 'Il manque|il manque') { Message $nr.Hint 'Graphismes DLSS 5' 'Warning'; return }
+    $answer = [System.Windows.MessageBox]::Show($script:Window,('Nebula va tout faire seul :' + [Environment]::NewLine + '1. télécharger DLSS 5 Neural Rendering (~711 Mo, même source et même empreinte SHA-256 que VODKA 0.7.5), en arrière-plan;' + [Environment]::NewLine + '2. puis appliquer : ' + $plan + [Environment]::NewLine + [Environment]::NewLine + 'DLSS 5 est expérimental : il embellit l''image mais coûte des FPS. Continuer ?'),'Graphismes DLSS 5',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
+    if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return }
+    Install-VodkaRuntime $id 'home' -NoPrompt -Then { Apply-Dlss5Profile }
+}
+
+function Apply-Dlss5Profile {
+    $backupDir = $script:ConfigBackupPath
+    New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    if (Test-Path -LiteralPath $script:SettingsPath) { Copy-Item -LiteralPath $script:SettingsPath -Destination (Join-Path $backupDir "avant-dlss5-$stamp.ini") }
+    Copy-Item -LiteralPath $script:ConfigPath -Destination (Join-Path $backupDir "avant-dlss5-$stamp.json")
+    Set-Page 'graphics'
+    Apply-GraphicsPreset 'DLSS 5'
+    Apply-SharpImage
+    if (Save-CurrentSettings) {
+        Write-NebulaLog 'Graphismes DLSS 5 appliqués.'
+        Set-Page 'home'
+        Message ('Graphismes DLSS 5 prêts. Lance le jeu : F10 > Graphics montre « Neural Rendering ». Si l''image ou les FPS ne te plaisent pas, bouton « Revenir à mes réglages d''avant » sur l''accueil.') 'Graphismes DLSS 5' 'Information'
+    } else { Set-Page 'home' }
+}
+
+function Get-LastDlss5Backup {
+    if (-not (Test-Path -LiteralPath $script:ConfigBackupPath)) { return $null }
+    return Get-ChildItem -LiteralPath $script:ConfigBackupPath -Filter 'avant-dlss5-*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+}
+
+function Restore-BeforeDlss5 {
+    if ((Get-GameProcess).Count -gt 0) { Message 'Ferme le jeu avant de changer les graphismes.' 'Graphismes DLSS 5' 'Warning'; return }
+    $json = Get-LastDlss5Backup
+    if ($null -eq $json) { Message 'Aucune sauvegarde d''avant DLSS 5.' 'Graphismes DLSS 5' 'Information'; return }
+    $ini = [IO.Path]::ChangeExtension($json.FullName,'.ini')
+    $answer = [System.Windows.MessageBox]::Show($script:Window,('Remettre tes réglages du ' + $json.LastWriteTime.ToString('dd/MM HH:mm') + ' (avant DLSS 5) ? Les réglages actuels sont sauvegardés eux aussi.'),'Graphismes DLSS 5',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
+    if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return }
+    try {
+        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+        if (Test-Path -LiteralPath $script:SettingsPath) { Copy-Item -LiteralPath $script:SettingsPath -Destination (Join-Path $script:ConfigBackupPath "avec-dlss5-$stamp.ini") }
+        Copy-Item -LiteralPath $script:ConfigPath -Destination (Join-Path $script:ConfigBackupPath "avec-dlss5-$stamp.json")
+        if (Test-Path -LiteralPath $ini) { Copy-Item -LiteralPath $ini -Destination $script:SettingsPath -Force }
+        $old = Get-Content -LiteralPath $json.FullName -Raw | ConvertFrom-Json
+        foreach ($p in @($old.launch.PSObject.Properties)) { $script:Config.launch | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value -Force }
+        Save-Json $script:ConfigPath $script:Config
+        Rename-Item -LiteralPath $json.FullName -NewName ($json.Name -replace '^avant-dlss5-','restauré-avant-dlss5-')
+        if (Test-Path -LiteralPath $ini) { Rename-Item -LiteralPath $ini -NewName ((Split-Path -Leaf $ini) -replace '^avant-dlss5-','restauré-avant-dlss5-') }
+        $script:Ini = Read-Ini $script:SettingsPath
+        Write-NebulaLog 'Réglages d''avant DLSS 5 remis.'
+        Set-Page 'graphics'; Set-Page 'home'
+        Message 'Tes réglages d''avant DLSS 5 sont remis.' 'Graphismes DLSS 5' 'Information'
+    } catch { Message ('Retour impossible : ' + $_.Exception.Message) 'Graphismes DLSS 5' 'Error' }
 }
 
 # Reflex 2 Frame Warp (VODKA 0.7.4/0.7.5): RTX, nvngx_latewarp.dll in dlss\ or streamline\, an upscaler; DLSS FG only.
@@ -1576,6 +1649,20 @@ function Get-GraphicsPresetValues([string]$Preset) {
             $values.draw_scale='1.0'; $values.crowd_density='1.0'; $values.traffic_density='1.0'
             $values.ray_reconstruction=if($hw.IsNvidiaRtx -and $upscaler -eq 'dlss' -and -not $small){'on'}else{'off'}
         }
+        'DLSS 5' {
+            # DLSS 5 Neural Rendering redraws the finished picture; ray tracing (the largest GPU cost measured in
+            # the logs) goes off on 8 GB cards to pay for it, Frame Generation doubles the frames shown.
+            $values.upscaler='dlss'
+            $values.upscaler_mode=if($resolution -eq '1920x1080'){'quality'}else{'balanced'}
+            $values.neural_rendering='on'
+            $values.neural_rendering_scale=if($vram -eq 0 -or $vram -le 8){'25%'}elseif($vram -le 12){'50%'}else{'75%'}
+            $values.rt=if($small){'off'}else{'hardware'}
+            $values.reflection_quality=if($small){'medium'}else{'high'}
+            $values.ray_reconstruction='off'
+            $values.draw_scale='0.9'; $values.crowd_density='0.85'; $values.traffic_density='0.85'
+            $values.upscaler_sharpening='0.2'
+            if ($canDlssFg) { $values.frame_generation='2x'; $values.frame_generator='dlss' }
+        }
         'Qualité maximale' {
             $values.texture_detail=if($small){'1 level down'}else{'full'}
             $values.reflection_quality=if($small){'high'}else{'ultra'}
@@ -1854,6 +1941,16 @@ function Page-Home {
     $data=@(@('IMAGE',($upscaler.ToUpperInvariant() + ' • ' + $mode),'Réglage actuellement sélectionné'),@('MOUVEMENT',($generator.ToUpperInvariant() + ' Frame Gen • ' + $frames),('Cap de base : ' + $($cap=Get-ComboValue $script:Controls['frame_rate']; if([string]::IsNullOrWhiteSpace($cap) -or $cap -eq 'default'){'défaut du jeu'}else{$cap + ' FPS'}))),@('PIPELINES',$script:PipelinePrepStatus,'Cache dédié au GPU et au pilote'))
     for($i=0;$i -lt 3;$i++) { $card=Panel 16; $inner=New-Object System.Windows.Controls.StackPanel; [void]$inner.Children.Add((Txt $data[$i][0] 9 '#58DCC8' 'Bold')); [void]$inner.Children.Add((Txt $data[$i][1] 14 '#EDF4FA' 'SemiBold')); [void]$inner.Children.Add((Txt $data[$i][2] 10 '#899BAD')); $card.Child=$inner; [System.Windows.Controls.Grid]::SetColumn($card,$i); [void]$grid.Children.Add($card) }
     [void]$script:Stack.Children.Add($grid)
+    if ($script:HardwareProfile.IsNvidiaRtx) {
+        $g5=Panel 18; $g5.BorderBrush=Brush '#62D8C8'; $g=New-Object System.Windows.Controls.StackPanel
+        $nrOn = ([string]$script:Ini['neural_rendering'] -eq 'on')
+        [void]$g.Children.Add((Txt $(if ($nrOn) { 'GRAPHISMES DLSS 5 ACTIFS' } else { 'GRAPHISMES DLSS 5 + FPS EN UN CLIC' }) 14 '#78E0D3' 'Bold'))
+        [void]$g.Children.Add((Txt $(if ($nrOn) { 'DLSS 5 Neural Rendering est activé dans tes réglages (intensité ' + $(if ($script:Ini['neural_rendering_scale']) { $script:Ini['neural_rendering_scale'] } else { '100%' }) + ').' } else { 'Nebula installe DLSS 5 Neural Rendering tout seul s''il manque, puis règle tout pour une image plus belle et des FPS : rien à faire à la main. Expérimental, à essayer en jeu.' }) 11 '#C0CAD7'))
+        $gb=New-Object System.Windows.Controls.WrapPanel; $gb.Margin=[System.Windows.Thickness]::new(0,10,0,0)
+        if (-not $nrOn) { [void]$gb.Children.Add((Button 'GRAPHISMES DLSS 5 + FPS' { Start-Dlss5Graphics } $true)) }
+        if (Get-LastDlss5Backup) { [void]$gb.Children.Add((Button 'REVENIR À MES RÉGLAGES D''AVANT' { Restore-BeforeDlss5 })) }
+        [void]$g.Children.Add($gb); $g5.Child=$g; [void]$script:Stack.Children.Add($g5)
+    }
     if ($null -ne $script:VodkaLatest) {
         $up=Panel 18; $up.BorderBrush=Brush '#8B83FF'; $u=New-Object System.Windows.Controls.StackPanel
         [void]$u.Children.Add((Txt ('VODKA ' + $script:VodkaLatest.Tag + ' EST SORTI') 13 '#A8ABFF' 'Bold'))
@@ -1973,6 +2070,7 @@ function Page-Graphics {
     [void]$quickButtons.Children.Add((Button 'ÉQUILIBRÉ' { Apply-GraphicsPreset 'Équilibré' } $true))
     [void]$quickButtons.Children.Add((Button 'QUALITÉ' { Apply-GraphicsPreset 'Qualité' }))
     [void]$quickButtons.Children.Add((Button 'QUALITÉ MAX' { Apply-GraphicsPreset 'Qualité maximale' }))
+    if ($script:HardwareProfile.IsNvidiaRtx) { [void]$quickButtons.Children.Add((Button 'DLSS 5 + FPS' { Start-Dlss5Graphics } $true)) }
     [void]$quickButtons.Children.Add((Button 'IMAGE NETTE (SANS FLOU)' { Apply-SharpImage } $true))
     if ([int]$script:HardwareProfile.VramGb -gt 0 -and [int]$script:HardwareProfile.VramGb -le 8) { [void]$quickButtons.Children.Add((Button ('GARDE-FOU ' + [int]$script:HardwareProfile.VramGb + ' GO (VRAM)') { Apply-SmallVramGuard } $true)) }
     [void]$quickBody.Children.Add($quickButtons)

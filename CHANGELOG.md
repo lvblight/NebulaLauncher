@@ -1,5 +1,18 @@
 # Notes de version
 
+## 1.7.0 — Graphismes DLSS 5 en un clic
+
+- **Bouton « GRAPHISMES DLSS 5 + FPS »** sur l'accueil et dans Graphiques, pour les cartes NVIDIA RTX. Un clic, une confirmation, et Nebula fait le reste :
+  - **il télécharge DLSS 5 Neural Rendering si nécessaire** : la bonne version pour ta carte (RTX 50 signée NVIDIA, ou openNR pour RTX 20/30/40), depuis la même source et avec la même empreinte SHA-256 que VODKA 0.7.5, en arrière-plan ;
+  - **puis il applique le profil DLSS 5** :
+    - DLSS 5 activé, à 25 % sur 8 Go, 50 % sur 12 Go et 75 % au-delà ;
+    - DLSS en Équilibré (Qualité en 1080p) ;
+    - Frame Generation DLSS 2× et Reflex ;
+    - image sans flou ;
+    - ray tracing coupé sur les cartes de 8 Go pour payer le coût du DLSS 5.
+- **« Revenir à mes réglages d'avant »** remet en un clic les réglages sauvegardés juste avant (`config-backups\avant-dlss5-*`).
+- DLSS 5 n'est pas inclus dans le fichier de Nebula : la DLL fait environ 270 Mo et vient de NVIDIA, qui ne permet pas de la redistribuer ainsi. VODKA aussi la télécharge à part. Nebula la récupère tout seul, sans rien à faire à la main.
+
 ## 1.6.0 — Nebula autonome
 
 - **Plus besoin du launcher VODKA.** Nebula vérifie à chaque démarrage si une nouvelle version de VODKA est sortie et l'annonce sur l'accueil. Le bouton « Mettre à jour VODKA » installe la nouvelle version **dans ton dossier actuel** :
