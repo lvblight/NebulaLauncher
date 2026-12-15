@@ -2664,6 +2664,12 @@ function Start-GameDirect {
         Select-Combo $script:Controls.frame_generation '2x'
         Message 'Le mode multi-images choisi nécessite le MFG-Unlocker compatible ou une RTX 50 native. Nebula limite ce PC à 2×.' 'Frame Generation limitée' 'Warning'
     }
+    # Garde-fou DLSS 5: measured on an RTX 4060 8 GB, Neural Rendering leaves 4 to 9 real frames per second.
+    if($script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on' -and -not (Test-Dlss5Viable)) {
+        $nrAnswer=[System.Windows.MessageBox]::Show($script:Window,('DLSS 5 Neural Rendering est activé. Sur ' + [string]$script:HardwareProfile.GpuName + ' (' + [int]$script:HardwareProfile.VramGb + ' Go), il fait tomber le jeu à 4 à 9 vraies images par seconde : ralenti, commandes qui ne répondent plus, textures qui se chargent en retard.' + [Environment]::NewLine + [Environment]::NewLine + 'Oui : couper DLSS 5 puis lancer (le reste de tes réglages ne change pas).' + [Environment]::NewLine + 'Non : lancer quand même avec DLSS 5.' + [Environment]::NewLine + 'Annuler : ne pas lancer.'),'Garde-fou DLSS 5',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Warning)
+        if($nrAnswer -eq [System.Windows.MessageBoxResult]::Cancel){return}
+        if($nrAnswer -eq [System.Windows.MessageBoxResult]::Yes){ Select-Combo $script:Controls.neural_rendering 'off'; Write-NebulaLog 'Garde-fou DLSS 5 : Neural Rendering coupé avant le lancement (choix de l''utilisateur).' }
+    }
     if(-not (Save-CurrentSettings)){return}
     Invoke-PipelinePrewarm
     if($script:Controls.ContainsKey('modsEnabled')) {

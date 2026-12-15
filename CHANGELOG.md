@@ -1,5 +1,14 @@
 # Notes de version
 
+## 1.8.3 — Garde-fou DLSS 5 au lancement
+
+- **Garde-fou DLSS 5** : sur une carte de moins de 16 Go, si DLSS 5 Neural Rendering est encore activé, Nebula s'arrête avant de lancer le jeu et propose trois choix :
+  - le couper puis lancer, sans changer le reste des réglages ;
+  - lancer quand même avec DLSS 5 ;
+  - ne pas lancer.
+
+  Mesuré sur une RTX 4060 8 Go en 1440p : 4 à 9 vraies images par seconde, ce qui donne un jeu au ralenti qui ne répond plus. Avant, Nebula lançait le jeu sans rien dire.
+
 ## 1.8.2 — Petit compteur FPS
 
 - **Petit compteur FPS Nebula** : un seul chiffre, en haut à droite de l'écran pendant la partie, qui montre les images que tu vois vraiment.
