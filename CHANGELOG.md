@@ -1,5 +1,15 @@
 # Notes de version
 
+## 1.8.1 — Image nette et Frame Generation qui reste
+
+- **Le bouton DLSS 5 n'abîme plus l'image sur les cartes de moins de 16 Go.**
+  - Mesuré sur une RTX 4060 8 Go en 1440p : avec DLSS 5 Neural Rendering, il faut 95 à 134 ms de GPU par image, soit 6 à 9 vraies images par seconde. VODKA finit par le couper faute de mémoire vidéo, et les routes et les passants se chargent en retard.
+  - Sur ces cartes, le bouton applique maintenant le profil le plus beau qui reste fluide : DLSS Qualité, textures nettes (1 niveau en moins sur 8 Go au lieu de 2), distance de vue, foule et trafic à 100 %, reflets hauts, DLSS 5 coupé.
+  - DLSS 5 reste proposé à partir de 16 Go de mémoire vidéo.
+- **« Revenir à mes réglages d'avant » remet les vrais réglages d'avant DLSS 5.** Avant, chaque clic sur le bouton DLSS 5 sauvegardait l'image DLSS 5 elle-même, et le retour remettait donc DLSS 5.
+- **Le multiplicateur choisi dans MFG-Unlocker est gardé.** Avant, Nebula le remettait à sa propre valeur (2×) à chaque lancement, et le 3× ou le 4× choisi en jeu ne restait pas. Nebula ne l'écrit maintenant que si tu changes la Frame Generation dans Nebula.
+- **Accessibilité** : les boutons du menu de gauche ont à nouveau un nom lisible par les lecteurs d'écran. Il avait disparu en 1.8.0 avec l'ajout des icônes.
+
 ## 1.8.0 — Nouvelle direction artistique et garde-fou renforcé
 
 - **Nouvelle direction artistique « hologramme cyber »** :

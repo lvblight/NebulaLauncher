@@ -1171,6 +1171,11 @@ function Start-Dlss5Graphics {
     if ((Get-GameProcess).Count -gt 0) { Message 'Ferme le jeu avant de changer les graphismes.' 'Graphismes DLSS 5' 'Warning'; return }
     $hw = $script:HardwareProfile
     if (-not $hw.IsNvidiaRtx) { Message 'DLSS 5 demande une carte NVIDIA RTX. Sur ta carte, le profil Qualité donne la meilleure image possible.' 'Graphismes DLSS 5' 'Information'; return }
+    if (-not (Test-Dlss5Viable)) {
+        $answer = [System.Windows.MessageBox]::Show($script:Window,('DLSS 5 Neural Rendering est trop lourd pour ' + $hw.GpuName + ' (' + $hw.VramGb + ' Go) : mesuré sur une RTX 4060, 6 à 9 vraies images par seconde en 1440p, puis VODKA le coupe faute de mémoire vidéo. Les routes et les passants se chargent alors en retard.' + [Environment]::NewLine + [Environment]::NewLine + 'Nebula applique à la place le profil le plus beau qui reste fluide sur ta carte : DLSS Qualité, textures nettes, distance de vue et foule complètes, reflets hauts, DLSS 5 coupé' + $(if ($hw.VramGb -le 8) { ', ray tracing coupé' } else { '' }) + ', Frame Generation 2× si ta carte la gère. Tes réglages actuels sont sauvegardés.' + [Environment]::NewLine + [Environment]::NewLine + 'Appliquer ?'),'Graphismes DLSS 5',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Information)
+        if ($answer -eq [System.Windows.MessageBoxResult]::Yes) { Apply-Dlss5Profile }
+        return
+    }
     $nr = Get-NeuralRenderingState
     $last = $null; try { $last = Get-LastSessionReport } catch { }
     if ($null -ne $last -and $last.NrDropped) {
@@ -1197,21 +1202,38 @@ function Apply-Dlss5Profile {
     $backupDir = $script:ConfigBackupPath
     New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    if (Test-Path -LiteralPath $script:SettingsPath) { Copy-Item -LiteralPath $script:SettingsPath -Destination (Join-Path $backupDir "avant-dlss5-$stamp.ini") }
-    Copy-Item -LiteralPath $script:ConfigPath -Destination (Join-Path $backupDir "avant-dlss5-$stamp.json")
+    $current = if (Test-Path -LiteralPath $script:SettingsPath) { Read-Ini $script:SettingsPath } else { @{} }
+    if (-not $current.ContainsKey('neural_rendering_scale') -or $null -eq (Get-LastDlss5Backup)) {
+        if (Test-Path -LiteralPath $script:SettingsPath) { Copy-Item -LiteralPath $script:SettingsPath -Destination (Join-Path $backupDir "avant-dlss5-$stamp.ini") }
+        Copy-Item -LiteralPath $script:ConfigPath -Destination (Join-Path $backupDir "avant-dlss5-$stamp.json")
+    }
     Set-Page 'graphics'
     Apply-GraphicsPreset 'DLSS 5'
     Apply-SharpImage
     if (Save-CurrentSettings) {
-        Write-NebulaLog 'Graphismes DLSS 5 appliqués.'
+        $viable = Test-Dlss5Viable
+        Write-NebulaLog $(if ($viable) { 'Graphismes DLSS 5 appliqués.' } else { 'Graphismes nets appliqués (DLSS 5 trop lourd pour cette carte).' })
         Set-Page 'home'
-        Message ('Graphismes DLSS 5 prêts. Lance le jeu : F10 > Graphics montre « Neural Rendering ». Si l''image ou les FPS ne te plaisent pas, bouton « Revenir à mes réglages d''avant » sur l''accueil.') 'Graphismes DLSS 5' 'Information'
+        Message $(if ($viable) { 'Graphismes DLSS 5 prêts. Lance le jeu : F10 > Graphics montre « Neural Rendering ». Si l''image ou les FPS ne te plaisent pas, bouton « Revenir à mes réglages d''avant » sur l''accueil.' } else { 'Graphismes nets appliqués, DLSS 5 coupé. Si tu préfères tes anciens réglages, bouton « Revenir à mes réglages d''avant » sur l''accueil.' }) 'Graphismes DLSS 5' 'Information'
     } else { Set-Page 'home' }
 }
 
 function Get-LastDlss5Backup {
     if (-not (Test-Path -LiteralPath $script:ConfigBackupPath)) { return $null }
-    return Get-ChildItem -LiteralPath $script:ConfigBackupPath -Filter 'avant-dlss5-*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+    # The newest backup from before the first DLSS 5 profile: repeated clicks made backups of the DLSS 5 picture
+    # itself (1.7.0 / 1.8.0). Only that profile writes neural_rendering_scale, so such a file is not « before ».
+    foreach ($json in @(Get-ChildItem -LiteralPath $script:ConfigBackupPath -Filter 'avant-dlss5-*.json' -File -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+        $ini = [IO.Path]::ChangeExtension($json.FullName,'.ini')
+        if (-not (Test-Path -LiteralPath $ini)) { return $json }
+        $was = Read-Ini $ini
+        if ([string]$was.neural_rendering -ne 'on' -and -not $was.ContainsKey('neural_rendering_scale')) { return $json }
+    }
+    return $null
+}
+
+function Test-Dlss5Viable {
+    $hw = $script:HardwareProfile
+    return [bool]($hw.IsNvidiaRtx -and [int]$hw.VramGb -ge 16)
 }
 
 function Restore-BeforeDlss5 {
@@ -1704,15 +1726,20 @@ function Get-GraphicsPresetValues([string]$Preset) {
             # DLSS 5 Neural Rendering redraws the finished picture; ray tracing (the largest GPU cost measured in
             # the logs) goes off on 8 GB cards to pay for it, Frame Generation doubles the frames shown.
             $values.upscaler='dlss'
-            $values.upscaler_mode=if($resolution -eq '1920x1080'){'quality'}else{'balanced'}
-            $values.neural_rendering='on'
-            $values.neural_rendering_scale=if($vram -eq 0 -or $vram -le 8){'25%'}elseif($vram -le 12){'50%'}else{'75%'}
-            $values.rt=if($small){'off'}else{'hardware'}
-            $values.reflection_quality=if($small){'medium'}else{'high'}
+            $values.upscaler_mode='quality'
+            if (Test-Dlss5Viable) {
+                $values.neural_rendering='on'; $values.neural_rendering_scale=if($vram -ge 20){'75%'}else{'50%'}
+                $values.rt='hardware'; $values.reflection_quality='high'
+            } else {
+                # Too heavy for this card: the full, sharp picture without the neural model.
+                $values.neural_rendering='off'
+                $values.rt=if($small){'off'}else{'hardware'}
+                $values.reflection_quality='high'
+            }
             $values.ray_reconstruction='off'
-            if ($small) { $values.texture_detail='2 levels down'; $values.vramReserveMb='0' }
-            $values.draw_scale='0.9'; $values.crowd_density='0.85'; $values.traffic_density='0.85'
-            $values.upscaler_sharpening='0.2'
+            $values.texture_detail=if($small){'1 level down'}else{'full'}
+            $values.draw_scale='1.0'; $values.crowd_density='1.0'; $values.traffic_density='1.0'
+            $values.upscaler_sharpening='0.3'
             if ($canDlssFg) { $values.frame_generation='2x'; $values.frame_generator='dlss' }
         }
         'Qualité maximale' {
@@ -2378,7 +2405,7 @@ function Save-CurrentSettings {
         $script:Config.launch.perfOverlay=[bool]($script:Controls.perfOverlay.IsChecked -and $script:Config.launch.perfOverlayMode -ne 'off')
         Save-Json $script:ConfigPath $script:Config
         $mfgConfigPath=Join-Path $script:CoreRoot 'RTXMFG-Universal.json'
-        if($script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgConfigPath) -and $ini.frame_generator -eq 'dlss' -and $ini.frame_generation -match '^[2-4]x$') {
+        if($script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgConfigPath) -and $ini.frame_generator -eq 'dlss' -and $ini.frame_generation -match '^[2-4]x$' -and [string]$script:Ini.frame_generation -ne [string]$ini.frame_generation) {
             Copy-Item -LiteralPath $mfgConfigPath -Destination (Join-Path $script:ConfigBackupPath "mfg-settings-$stamp.json")
             $mfgConfig=Get-Content -LiteralPath $mfgConfigPath -Raw | ConvertFrom-Json
             $mfgConfig.multiplier=[int]$ini.frame_generation.Substring(0,1)
@@ -3279,7 +3306,7 @@ try {
         $navContent=New-Object System.Windows.Controls.StackPanel; $navContent.Orientation='Horizontal'
         $navIcon=New-Object System.Windows.Controls.TextBlock; $navIcon.Text=[string]$entry[2]; $navIcon.FontFamily=[System.Windows.Media.FontFamily]::new('Segoe MDL2 Assets'); $navIcon.FontSize=15; $navIcon.Margin=[System.Windows.Thickness]::new(0,0,12,0); $navIcon.VerticalAlignment='Center'
         $navLabel=New-Object System.Windows.Controls.TextBlock; $navLabel.Text=$entry[1]; $navLabel.VerticalAlignment='Center'
-        [void]$navContent.Children.Add($navIcon); [void]$navContent.Children.Add($navLabel); $button.Content=$navContent
+        [void]$navContent.Children.Add($navIcon); [void]$navContent.Children.Add($navLabel); $button.Content=$navContent; [System.Windows.Automation.AutomationProperties]::SetName($button,[string]$entry[1])
         $button.Effect=$null
         $button.HorizontalContentAlignment='Left'; $button.Margin=[System.Windows.Thickness]::new(0,0,0,8); $button.Padding=[System.Windows.Thickness]::new(14,12,10,12)
         $handler={Set-Page $name}.GetNewClosure(); $button.Add_Click($handler)
