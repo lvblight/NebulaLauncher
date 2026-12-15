@@ -1,5 +1,14 @@
 # Notes de version
 
+## 1.8.2 — Petit compteur FPS
+
+- **Petit compteur FPS Nebula** : un seul chiffre, en haut à droite de l'écran pendant la partie, qui montre les images que tu vois vraiment.
+  - Avec Frame Generation (MFG-Unlocker compris), c'est le nombre d'images affichées. Sans, ce sont les vraies images.
+  - Calcul : vraies images par seconde × images affichées pour chaque vraie image (`presented_each`). Les deux valeurs viennent du journal VODKA. Mesuré en 6× : 15,2 × 6 = 91, le même chiffre que le « (91) » du HUD F9.
+  - Mis à jour toutes les 5 secondes, au rythme du journal VODKA. Couleur cyan à 60 FPS et plus, jaune à partir de 30, rouge en dessous.
+  - Les clics passent au travers, et il se ferme avec le jeu.
+  - Il est activé par défaut. Pour le couper : Graphiques > « Petit compteur FPS Nebula ». Il demande l'affichage du jeu en fenêtre sans bordure, comme le lancement par défaut de Nebula.
+
 ## 1.8.1 — Image nette et Frame Generation qui reste
 
 - **Le bouton DLSS 5 n'abîme plus l'image sur les cartes de moins de 16 Go.**

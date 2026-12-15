@@ -237,7 +237,7 @@ $script:LaunchComboKeys = @('console','resolution','subrenderWorkers','dlssPrese
 # the 0.7.1 updater skipped them, and VODKA then falls back to translated shaders (release notes v0.7.2).
 $script:VodkaBoundShaders = @('2dc364df5d3278b8','34fb51b8a0312e82','940c2635dc1312f4','f0c91b4d2578f5bf')
 $script:VodkaBindingExtensions = @('cbvs','srvs','tsrvs','tuavs')
-$script:LaunchToggleKeys = @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','autoMinimize','ultrawide','weatherFix','skipIntro','useMfgUnlocker','recordPriority','textureAtCache','parachuteGuard','gpuCrashDiagnostics','batchDetile','scopedBarriers','rainFix','heapDirect')
+$script:LaunchToggleKeys = @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','autoMinimize','ultrawide','weatherFix','skipIntro','useMfgUnlocker','recordPriority','textureAtCache','parachuteGuard','gpuCrashDiagnostics','batchDetile','scopedBarriers','rainFix','heapDirect','fpsCounter')
 $script:UpscalerScale = @{ 'native'=1.0; 'ultra quality'=0.77; 'quality'=(2.0/3.0); 'balanced'=0.58; 'performance'=0.5; 'ultra performance'=(1.0/3.0) }
 
 function Test-VodkaValue([string]$Key,[string]$Value) {
@@ -433,7 +433,7 @@ function Read-VodkaConfig {
     if ([string]::IsNullOrWhiteSpace($dataDir)) { $dataDir = Join-Path $script:AppDataPath 'game-data'; $script:Config.paths | Add-Member -NotePropertyName dataDir -NotePropertyValue $dataDir -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.cacheDir)) { $script:Config.paths | Add-Member -NotePropertyName cacheDir -NotePropertyValue (Join-Path $script:AppDataPath 'cache') -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.bindings)) { $script:Config.paths | Add-Member -NotePropertyName bindings -NotePropertyValue (Join-Path $dataDir 'bindings.ini') -Force }
-    $launchDefaults = [ordered]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; shaderPrepMode='balanced'; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='default'; rt='hardware'; gamePriority='normal'; mipBias='default'; vramReserveMb=0; dsInput='auto'; recordPriority=$false; textureAtCache=$false; parachuteGuard=$false; gpuCrashDiagnostics=$false; batchDetile=$false; scopedBarriers=$false; rainFix=$false; heapDirect=$false }
+    $launchDefaults = [ordered]@{ fpsCounter=$true; console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; shaderPrepMode='balanced'; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='default'; rt='hardware'; gamePriority='normal'; mipBias='default'; vramReserveMb=0; dsInput='auto'; recordPriority=$false; textureAtCache=$false; parachuteGuard=$false; gpuCrashDiagnostics=$false; batchDetile=$false; scopedBarriers=$false; rainFix=$false; heapDirect=$false }
     foreach ($entry in $launchDefaults.GetEnumerator()) { if ($null -eq $script:Config.launch.PSObject.Properties[$entry.Key]) { $script:Config.launch | Add-Member -NotePropertyName $entry.Key -NotePropertyValue $entry.Value -Force } }
     if ([string]$script:Config.launch.dlssPreset -match '^[a-z]$') { $script:Config.launch.dlssPreset = ([string]$script:Config.launch.dlssPreset).ToUpperInvariant() }
 
@@ -1409,6 +1409,72 @@ public static class NebulaHiddenProcess {
     return [NebulaHiddenProcess]::Start($FilePath,$Arguments,$WorkingDirectory,$OutLog,$ErrLog)
 }
 
+# Small click-through FPS counter. VODKA logs the title's real frame rate every 5 s
+# ("larp_gpu::host: 31.5 fps") and, every 10 s while DLSS frame generation runs, how many frames reach the
+# screen for each title frame ("presented_each=6", MFG-Unlocker included). Shown = real × presented_each.
+function Start-FpsCounter($Process,[string]$ErrLog) {
+    if (-not ('NebulaClickThrough' -as [type])) {
+        Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class NebulaClickThrough {
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+    public static void Apply(IntPtr h) { SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x20 | 0x80 | 0x80000 | 0x08000000); }
+}
+"@
+    }
+    if ($null -ne $script:FpsCounter) { try { $script:FpsCounter.Timer.Stop(); $script:FpsCounter.Window.Close() } catch { } }
+    $w = New-Object System.Windows.Window
+    $w.WindowStyle = 'None'; $w.AllowsTransparency = $true; $w.Background = [System.Windows.Media.Brushes]::Transparent
+    $w.Topmost = $true; $w.ShowInTaskbar = $false; $w.ShowActivated = $false; $w.Focusable = $false; $w.SizeToContent = 'WidthAndHeight'; $w.IsHitTestVisible = $false
+    $border = New-Object System.Windows.Controls.Border
+    $border.CornerRadius = [System.Windows.CornerRadius]::new(2,10,2,10); $border.Padding = [System.Windows.Thickness]::new(10,3,10,4)
+    $border.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(150,3,7,15))
+    $border.BorderBrush = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(150,57,240,255)); $border.BorderThickness = [System.Windows.Thickness]::new(1)
+    $text = New-Object System.Windows.Controls.TextBlock
+    $text.Text = '-- FPS'; $text.FontFamily = [System.Windows.Media.FontFamily]::new('Bahnschrift, Consolas'); $text.FontSize = 17; $text.FontWeight = 'Bold'
+    $text.Foreground = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(57,240,255))
+    $border.Child = $text; $w.Content = $border
+    $area = [System.Windows.SystemParameters]::WorkArea
+    $w.Left = $area.Right - 130; $w.Top = $area.Top + 12
+    $w.Add_SourceInitialized({ param($sender,$e) [NebulaClickThrough]::Apply((New-Object System.Windows.Interop.WindowInteropHelper($sender)).Handle) })
+    $state = [pscustomobject]@{ Window=$w; Text=$text; Process=$Process; Log=$ErrLog; Offset=[long]0; Rest=''; Real=0.0; Each=1; EachAt=[datetime]::MinValue; Timer=$null }
+    $timer = New-Object System.Windows.Threading.DispatcherTimer; $timer.Interval = [TimeSpan]::FromSeconds(1); $state.Timer = $timer
+    $script:FpsCounter = $state
+    $timer.Add_Tick({
+        $s = $script:FpsCounter
+        if ($null -eq $s) { return }
+        try {
+            if ($s.Process.HasExited) { $s.Timer.Stop(); $s.Window.Close(); $script:FpsCounter = $null; return }
+            if (-not (Test-Path -LiteralPath $s.Log)) { return }
+            $fs = [System.IO.FileStream]::new($s.Log,[System.IO.FileMode]::Open,[System.IO.FileAccess]::Read,[System.IO.FileShare]'ReadWrite, Delete')
+            try {
+                if ($fs.Length -lt $s.Offset) { $s.Offset = 0; $s.Rest = '' }
+                $fs.Seek($s.Offset,[System.IO.SeekOrigin]::Begin) | Out-Null
+                $buffer = New-Object byte[] ([int][Math]::Min(4MB,$fs.Length - $s.Offset))
+                $read = $fs.Read($buffer,0,$buffer.Length); $s.Offset += $read
+            } finally { $fs.Dispose() }
+            if ($read -le 0) { return }
+            $chunk = $s.Rest + [System.Text.Encoding]::UTF8.GetString($buffer,0,$read)
+            $cut = $chunk.LastIndexOf("`n")
+            if ($cut -lt 0) { $s.Rest = $chunk; return }
+            $s.Rest = $chunk.Substring($cut + 1)
+            foreach ($line in $chunk.Substring(0,$cut).Split("`n")) {
+                if ($line -match 'larp_gpu::host: (\d+(?:\.\d+)?) fps, ') { $s.Real = [double]::Parse($Matches[1],[Globalization.CultureInfo]::InvariantCulture) }
+                elseif ($line -match 'larp_gpu::dlssfg: .*presented_each=(\d+)') { $s.Each = [Math]::Max(1,[int]$Matches[1]); $s.EachAt = Get-Date }
+                elseif ($line -match 'larp_gpu::dlssfg: .*(paused for frame|switched off)') { $s.Each = 1 }
+            }
+            if ($s.Real -le 0) { return }
+            $each = if (((Get-Date) - $s.EachAt).TotalSeconds -le 25) { $s.Each } else { 1 }
+            $shown = [int][Math]::Round($s.Real * $each)
+            $s.Text.Text = "$shown FPS"
+            $s.Text.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if ($shown -ge 60) { [System.Windows.Media.Color]::FromRgb(57,240,255) } elseif ($shown -ge 30) { [System.Windows.Media.Color]::FromRgb(255,206,84) } else { [System.Windows.Media.Color]::FromRgb(255,92,120) }))
+        } catch { }
+    })
+    $w.Show()
+    $timer.Start()
+}
+
 function Get-GameProcess {
     @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(vodka|game_scarlett_master|gta6)$' })
 }
@@ -2318,7 +2384,7 @@ function Page-Graphics {
     [void]$a.Children.Add((ComboRow 'subrenderWorkers' 'Workers de rendu' ('Profil auto : ' + [string]$script:HardwareProfile.Workers + ' workers pour ' + [string]$script:HardwareProfile.CpuName + '.') @(@('Auto (VODKA 0.7.5 selon le processeur)','0'),@('5','5'),@('6','6'),@('7','7'),@('8','8'))))
     [void]$a.Children.Add((ComboRow 'shaderPrepMode' 'Préparation shaders / pipelines' 'Équilibré prépare les pipelines déjà utilisés; Complet en prépare davantage avant de jouer (moins de saccades de première visite); Rapide compile en jeu. Le cache n''est jamais vidé.' @(@('Équilibré — conseillé','balanced'),@('Complet — plus long','full'),@('Rapide — compilation en jeu','fast'))))
     $mfgHint = if($script:HardwareProfile.IsTarget3070Profile) { 'Activé en MFG 2× pour le profil RTX 3070 si XeMFG est vérifié; les autres RTX 30 le gardent désactivé par défaut.' } else { 'Option tierce (dashdogy/MFG-Unlocker) intégrée par VODKA; nécessaire pour 3×/4× sur RTX 40.' }
-    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Accélère la préparation mais crée des saccades quand un nouveau pipeline arrive; désactivé conseillé.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Décoché : VODKA reçoit LARP_NO_TEARING=1.'),@('perfOverlay','HUD VODKA au lancement','F9 bascule son affichage en jeu (FPS, temps par image, VRAM).'),@('autoMinimize','Réduire Nebula après lancement','Nebula ne dessine plus rien pendant le jeu.'),@('ultrawide','Ultrawide / taille d''écran','VI-Ultrawide intégré à VODKA : sortie à la taille réelle de l''écran.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker',$mfgHint),@('parachuteGuard','Garde-fou mission parachute','LARP_PARACHUTE_GUARD (VODKA 0.7.0) : protection facultative contre un crash connu de la mission en parachute, build Series X 1.0.2.1.'),@('recordPriority','Priorité des threads de rendu (test)','LARP_RECORD_PRIORITY (VODKA 0.7.1, expérimental) : priorité plus haute pendant l''enregistrement du rendu, dans la limite du jeu. À mesurer avec F9.'),@('textureAtCache','Cache de textures par worker (test)','LARP_TEXTURE_AT_CACHE (VODKA 0.7.1, expérimental) : chaque worker réutilise ses recherches de textures récentes. À mesurer avec F9.'),@('gpuCrashDiagnostics','Diagnostic de crash GPU','LARP_D3D12_DRED : détails supplémentaires dans les journaux si la carte plante. Un peu de coût CPU; à activer pour enquêter sur un crash.'),@('batchDetile','Décompression des textures par vagues (test)','VODKA_BATCH_DETILE (VODKA 0.7.3, optionnel) : regroupe le détuilage GPU des textures en streaming. À comparer avec F9 en roulant vite.'),@('rainFix','Correctif pluie (VODKA 0.7.4)','LARP_RAIN_FIX : rend la pluie qui manquait en balade libre (préréglages météo humides remplacés par des pluvieux). Missions et cinématiques gardent leur météo. F10 peut le changer en direct.'),@('heapDirect','Envoi GPU direct (test)','LARP_HEAP_DIRECT (VODKA 0.7.4, optionnel) : chemin d''envoi direct vers la carte. À comparer avec F9; à couper en cas de souci.'),@('scopedBarriers','Barrières GPU ciblées (test)','VODKA_SCOPED_BARRIERS (VODKA 0.7.3, optionnel) : attentes GPU limitées aux ressources concernées. À comparer avec F9; à couper en cas de souci.'))) {
+    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Accélère la préparation mais crée des saccades quand un nouveau pipeline arrive; désactivé conseillé.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Décoché : VODKA reçoit LARP_NO_TEARING=1.'),@('fpsCounter','Petit compteur FPS Nebula','Un seul chiffre en haut à droite de l''écran : les images que tu vois, Frame Generation comprise (sans Frame Generation : les vraies). Calculé depuis le journal VODKA (vraies images × images affichées par vraie image), mis à jour toutes les 5 secondes. Les clics passent au travers.'),@('perfOverlay','HUD VODKA au lancement','F9 bascule son affichage en jeu (FPS, temps par image, VRAM).'),@('autoMinimize','Réduire Nebula après lancement','Nebula ne dessine plus rien pendant le jeu.'),@('ultrawide','Ultrawide / taille d''écran','VI-Ultrawide intégré à VODKA : sortie à la taille réelle de l''écran.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker',$mfgHint),@('parachuteGuard','Garde-fou mission parachute','LARP_PARACHUTE_GUARD (VODKA 0.7.0) : protection facultative contre un crash connu de la mission en parachute, build Series X 1.0.2.1.'),@('recordPriority','Priorité des threads de rendu (test)','LARP_RECORD_PRIORITY (VODKA 0.7.1, expérimental) : priorité plus haute pendant l''enregistrement du rendu, dans la limite du jeu. À mesurer avec F9.'),@('textureAtCache','Cache de textures par worker (test)','LARP_TEXTURE_AT_CACHE (VODKA 0.7.1, expérimental) : chaque worker réutilise ses recherches de textures récentes. À mesurer avec F9.'),@('gpuCrashDiagnostics','Diagnostic de crash GPU','LARP_D3D12_DRED : détails supplémentaires dans les journaux si la carte plante. Un peu de coût CPU; à activer pour enquêter sur un crash.'),@('batchDetile','Décompression des textures par vagues (test)','VODKA_BATCH_DETILE (VODKA 0.7.3, optionnel) : regroupe le détuilage GPU des textures en streaming. À comparer avec F9 en roulant vite.'),@('rainFix','Correctif pluie (VODKA 0.7.4)','LARP_RAIN_FIX : rend la pluie qui manquait en balade libre (préréglages météo humides remplacés par des pluvieux). Missions et cinématiques gardent leur météo. F10 peut le changer en direct.'),@('heapDirect','Envoi GPU direct (test)','LARP_HEAP_DIRECT (VODKA 0.7.4, optionnel) : chemin d''envoi direct vers la carte. À comparer avec F9; à couper en cas de souci.'),@('scopedBarriers','Barrières GPU ciblées (test)','VODKA_SCOPED_BARRIERS (VODKA 0.7.3, optionnel) : attentes GPU limitées aux ressources concernées. À comparer avec F9; à couper en cas de souci.'))) {
         $toggleKey=[string]$entry[0]
         $toggle=ToggleRow $toggleKey $entry[1] $entry[2] ([bool]$script:Config.launch.$toggleKey)
         $toggle.Add_Click({ Update-VramGuard })
@@ -2694,6 +2760,7 @@ function Start-GameDirect {
         }
         Write-NebulaLog ("Lancement VODKA PID {0} console={1} rt={2} priorité={3} upscaler={4} mode={5} fg={6}" -f $process.Id,[string]$launch.console,$environment.LARP_RT,$priority,[string]$ini.upscaler,[string]$ini.upscaler_mode,[string]$ini.frame_generation)
         if($priorityNote){ Write-NebulaLog ($priorityNote.Trim()) }
+        if($launch.fpsCounter){ try { Start-FpsCounter $process $errLog } catch { Write-NebulaLog ('Compteur FPS non démarré : ' + $_.Exception.Message) } }
         if($launch.autoMinimize){$script:Window.WindowState='Minimized'}
         else { Message ("Nebula a démarré le jeu directement avec le cœur VODKA. PID " + $process.Id + $priorityNote + [Environment]::NewLine + "Journaux : " + $script:LogPath) 'Lancement direct' 'Information' }
     } catch {
