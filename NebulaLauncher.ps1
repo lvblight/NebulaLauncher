@@ -38,7 +38,7 @@ $script:ViceHookSha256 = '__VICEHOOK_SHA256__'
 $script:ZenixVersion = '__ZENIX_VERSION__'
 $script:NavButtons = @{}
 
-# Options accepted by the VODKA 0.7.3 settings file, read from its source
+# Options accepted by the VODKA 0.7.5 settings file, read from its source
 # (crates/larp-game/src/settings.rs, tag v0.7.2). `default` is always accepted, and VODKA also takes
 # the number of a choice (0.65 for 65 %, crates/larp-hle/src/settings.rs parse). Other values are ignored.
 $script:VodkaSwitch = @('off','on')
@@ -55,12 +55,12 @@ $script:VodkaPictureKeys = [ordered]@{
     dark_edges=$script:VodkaSwitch; heat_haze=$script:VodkaSwitch; draw_scale=$script:VodkaDrawScale; crowd_density=$script:VodkaDensityScale; traffic_density=$script:VodkaDensityScale
     motion_blur=$script:VodkaSwitch; display_mode=@('borderless','windowed')
     first_person_fov=@(70..120 | ForEach-Object { [string]$_ }); panel_scale=@('75%','100%','125%','150%','200%')
-    neural_rendering=$script:VodkaSwitch; neural_rendering_scale=@('100%','75%','50%'); frame_warp=$script:VodkaSwitch
+    neural_rendering=$script:VodkaSwitch; neural_rendering_scale=@('100%','75%','50%','25%'); frame_warp=$script:VodkaSwitch; frame_warp_reach=@('1.0','1.5','1.9','2.5','3.0','4.0'); rain_fix=$script:VodkaSwitch
     scaling_mode=@('1/1','1/2','2/3','3/4','4/5','5/6','7/8','9/10','11/12','14/15','29/30'); taa=@('0','1','2')
     motion_blur_limit=@('4','8','12','16','24','32'); motion_blur_scale=@('0.25','0.5','0.75','1','1.5','2')
     gamma=@(0..30 | ForEach-Object { [string]$_ }); sync_interval=@('1','2','3','4')
 }
-# Every field of the title VODKA 0.7.3 exposes on its Untested page, generated from its source.
+# Every field of the title VODKA 0.7.5 exposes on its Untested page, generated from its source.
 $script:VodkaUntestedKeys = [ordered]@{
     desired_fps=@('30','40','60')
     directional_shadow_quality=@('low','medium','high','ultra')
@@ -144,7 +144,7 @@ $script:VodkaUntestedKeys = [ordered]@{
     timecycle_quality=@('low','medium','high','ultra')
     manual_mip_bias=@('-2','-1','-0.5','0','0.5','1')
 }
-# Label, description and when a change applies, as VODKA 0.7.3 names them (Now = at once, Reset = renderer rebuilt).
+# Label, description and when a change applies, as VODKA 0.7.5 names them (Now = at once, Reset = renderer rebuilt).
 $script:VodkaUntestedInfo = @{
     desired_fps=@('Desired frame rate','A frame rate the title keeps beside the cap; no reader of it was found.','Now')
     directional_shadow_quality=@('Sun shadow quality','Quality of the sun''s shadows.','Reset')
@@ -228,16 +228,16 @@ $script:VodkaUntestedInfo = @{
     timecycle_quality=@('Time-of-day quality','Quality of the time-of-day effects.','Now')
     manual_mip_bias=@('Texture level bias','Texture level bias added by hand (below 0 sharper, above 0 blurrier).','Now')
 }
-# Keys an older Nebula (or an older layer's template) wrote that VODKA 0.7.3 does not know: converted by Get-LegacyConversion.
+# Keys an older Nebula (or an older layer's template) wrote that VODKA 0.7.5 does not know: converted by Get-LegacyConversion.
 $script:VodkaObsoleteKeys = @('ray_tracing','graphics','fullscreen','memory_saver','prompts')
-# Render scale of each upscaler mode in VODKA 0.7.3 (rounded to 16-pixel tiles by the engine).
+# Render scale of each upscaler mode in VODKA 0.7.5 (rounded to 16-pixel tiles by the engine).
 # Nebula launch options shown as lists (stored in runtime-config.json, not in settings.ini).
 $script:LaunchComboKeys = @('console','resolution','subrenderWorkers','dlssPreset','shaderPrepMode','perfOverlayMode','rt','gamePriority','mipBias','vramReserveMb','dsInput')
-# The four compute shaders VODKA 0.7.3 binds directly. Each needs its four binding files beside its .dxil:
+# The four compute shaders VODKA 0.7.5 binds directly. Each needs its four binding files beside its .dxil:
 # the 0.7.1 updater skipped them, and VODKA then falls back to translated shaders (release notes v0.7.2).
 $script:VodkaBoundShaders = @('2dc364df5d3278b8','34fb51b8a0312e82','940c2635dc1312f4','f0c91b4d2578f5bf')
 $script:VodkaBindingExtensions = @('cbvs','srvs','tsrvs','tuavs')
-$script:LaunchToggleKeys = @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','autoMinimize','ultrawide','weatherFix','skipIntro','useMfgUnlocker','recordPriority','textureAtCache','parachuteGuard','gpuCrashDiagnostics','batchDetile','scopedBarriers')
+$script:LaunchToggleKeys = @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','autoMinimize','ultrawide','weatherFix','skipIntro','useMfgUnlocker','recordPriority','textureAtCache','parachuteGuard','gpuCrashDiagnostics','batchDetile','scopedBarriers','rainFix','heapDirect')
 $script:UpscalerScale = @{ 'native'=1.0; 'ultra quality'=0.77; 'quality'=(2.0/3.0); 'balanced'=0.58; 'performance'=0.5; 'ultra performance'=(1.0/3.0) }
 
 function Test-VodkaValue([string]$Key,[string]$Value) {
@@ -261,7 +261,7 @@ function Test-VodkaValue([string]$Key,[string]$Value) {
 }
 
 # What Nebula does with values VODKA would ignore, instead of letting them drop: the old layer's keys
-# (ray_tracing, graphics, fullscreen) become the VODKA 0.7.3 settings that do the same thing, and an invalid
+# (ray_tracing, graphics, fullscreen) become the VODKA 0.7.5 settings that do the same thing, and an invalid
 # upscaler / frame generation becomes the closest valid one. Env = applied at launch without touching the
 # file (a VODKA variable wins over settings.ini); Edits = what « Convertir » writes into the file.
 function Get-LegacyConversion([hashtable]$Ini) {
@@ -277,7 +277,7 @@ function Get-LegacyConversion([hashtable]$Ini) {
     $fg = [string]$Ini.frame_generation
     if (-not [string]::IsNullOrWhiteSpace($fg) -and -not (Test-VodkaValue 'frame_generation' $fg)) {
         $edits.frame_generation = '4x'; $environment.LARP_FRAME_GENERATION = '4x'
-        [void]$notes.Add("frame_generation = $fg → 4x (le maximum de VODKA 0.7.3)")
+        [void]$notes.Add("frame_generation = $fg → 4x (le maximum de VODKA 0.7.5)")
     }
     switch ([string]$Ini.ray_tracing) {
         'off' { $rt = 'off'; [void]$notes.Add('ray_tracing = off → ray tracing coupé (LARP_RT=off)') }
@@ -296,7 +296,7 @@ function Get-LegacyConversion([hashtable]$Ini) {
         'off' { if (& $isUnset 'display_mode') { $edits.display_mode = 'windowed'; $environment.LARP_DISPLAY_MODE = 'windowed' }; [void]$notes.Add('fullscreen = off → fenêtré') }
     }
     if ([string]$Ini.memory_saver -in @('on','auto')) { [void]$notes.Add('memory_saver : pas d''équivalent dans VODKA 0.7.2, qui rend la VRAM plus tôt quand elle dépasse le budget et garde moins de pages sous 16 Go de RAM. Pour la VRAM, utilise la réserve VRAM / le garde-fou 8 Go de Nebula.') }
-    if ([string]$Ini.prompts -notin @('','default')) { [void]$notes.Add('prompts : VODKA 0.7.3 garde les icônes de boutons du jeu; ligne mise en commentaire.') }
+    if ([string]$Ini.prompts -notin @('','default')) { [void]$notes.Add('prompts : VODKA 0.7.5 garde les icônes de boutons du jeu; ligne mise en commentaire.') }
     return [pscustomobject]@{ Edits=$edits; Environment=$environment; Rt=$rt; Notes=$notes; Needed=[bool]($edits.Count -gt 0 -or $null -ne $rt -or @($script:VodkaObsoleteKeys | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$Ini[$_]) -and [string]$Ini[$_] -ne 'default' }).Count -gt 0) }
 }
 
@@ -318,7 +318,7 @@ function Convert-LegacyVodkaSettings {
     Set-Page 'home'
 }
 
-# The bound compute shaders of VODKA 0.7.3 whose binding files are missing (see $script:VodkaBoundShaders).
+# The bound compute shaders of VODKA 0.7.5 whose binding files are missing (see $script:VodkaBoundShaders).
 function Get-ShaderReplaceHealth {
     $dir = Join-Path $script:CoreRoot 'shader-replace'
     $missing = New-Object 'System.Collections.Generic.List[string]'
@@ -376,7 +376,7 @@ function Get-OverlayThemeEnv {
     return 'obsidian;bg=#0B111A;bg-elevated=#121A27;surface=#171F2C;surface-hover=#1E2735;border=#2D3C53;border-strong=#414D69;fg=#F3F6FA;fg-muted=#B2BECE;fg-subtle=#8C9BB0;accent=#62D8C8;accent-fg=#0B111A;ok=#6FE0C8;warn=#EDB7CA;danger=#EA7694'
 }
 
-# TrueKeys needs WM_INPUT on the game window: the VODKA 0.7.3 launcher sets LARP_MOUSE_RAW_THREAD=0 when
+# TrueKeys needs WM_INPUT on the game window: the VODKA 0.7.5 launcher sets LARP_MOUSE_RAW_THREAD=0 when
 # truekeys.ini is there and the FidelityFX loader differs from its backup (process/environment.rs).
 function Test-TrueKeysInstalled([string]$GameDir) {
     if ([string]::IsNullOrWhiteSpace($GameDir) -or -not (Test-Path -LiteralPath (Join-Path $GameDir 'truekeys.ini'))) { return $false }
@@ -385,12 +385,12 @@ function Test-TrueKeysInstalled([string]$GameDir) {
     try { return ((Get-FileHash -LiteralPath $original).Hash -ne (Get-FileHash -LiteralPath $active).Hash) } catch { return $false }
 }
 
-# The values of the current settings file that VODKA 0.7.3 ignores: unknown keys and invalid values.
+# The values of the current settings file that VODKA 0.7.5 ignores: unknown keys and invalid values.
 function Get-InvalidVodkaSettings {
     $problems = New-Object 'System.Collections.Generic.List[string]'
     foreach ($key in @($script:Ini.Keys | Sort-Object)) {
         $value = [string]$script:Ini[$key]
-        if ($script:VodkaObsoleteKeys -contains $key) { if ($value -ne 'default') { [void]$problems.Add("$key = $value (clé inconnue de VODKA 0.7.3 : Nebula la convertit)") }; continue }
+        if ($script:VodkaObsoleteKeys -contains $key) { if ($value -ne 'default') { [void]$problems.Add("$key = $value (clé inconnue de VODKA 0.7.5 : Nebula la convertit)") }; continue }
         if (-not ($script:VodkaPictureKeys.Contains($key) -or $script:VodkaUntestedKeys.Contains($key))) { continue }
         if (-not (Test-VodkaValue $key $value)) { [void]$problems.Add("$key = $value (valeur refusée par VODKA : Nebula la remplace)") }
     }
@@ -433,7 +433,7 @@ function Read-VodkaConfig {
     if ([string]::IsNullOrWhiteSpace($dataDir)) { $dataDir = Join-Path $script:AppDataPath 'game-data'; $script:Config.paths | Add-Member -NotePropertyName dataDir -NotePropertyValue $dataDir -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.cacheDir)) { $script:Config.paths | Add-Member -NotePropertyName cacheDir -NotePropertyValue (Join-Path $script:AppDataPath 'cache') -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.bindings)) { $script:Config.paths | Add-Member -NotePropertyName bindings -NotePropertyValue (Join-Path $dataDir 'bindings.ini') -Force }
-    $launchDefaults = [ordered]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; shaderPrepMode='balanced'; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='default'; rt='hardware'; gamePriority='normal'; mipBias='default'; vramReserveMb=0; dsInput='auto'; recordPriority=$false; textureAtCache=$false; parachuteGuard=$false; gpuCrashDiagnostics=$false; batchDetile=$false; scopedBarriers=$false }
+    $launchDefaults = [ordered]@{ console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; shaderPrepMode='balanced'; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='default'; rt='hardware'; gamePriority='normal'; mipBias='default'; vramReserveMb=0; dsInput='auto'; recordPriority=$false; textureAtCache=$false; parachuteGuard=$false; gpuCrashDiagnostics=$false; batchDetile=$false; scopedBarriers=$false; rainFix=$false; heapDirect=$false }
     foreach ($entry in $launchDefaults.GetEnumerator()) { if ($null -eq $script:Config.launch.PSObject.Properties[$entry.Key]) { $script:Config.launch | Add-Member -NotePropertyName $entry.Key -NotePropertyValue $entry.Value -Force } }
     if ([string]$script:Config.launch.dlssPreset -match '^[a-z]$') { $script:Config.launch.dlssPreset = ([string]$script:Config.launch.dlssPreset).ToUpperInvariant() }
 
@@ -845,17 +845,17 @@ function Read-Ini([string]$Path) {
 }
 
 # Writes the given keys the way VODKA's own menu does: the key's last line is replaced; a missing key
-# goes at the end of its section ([picture] or [untested]). Keys VODKA 0.7.3 does not know, written by
+# goes at the end of its section ([picture] or [untested]). Keys VODKA 0.7.5 does not know, written by
 # older versions, are turned into comments so the game log stops reporting them. Comments stay.
 function Write-PictureIni([hashtable]$Values) {
     foreach ($key in @($Values.Keys)) {
-        if (-not (Test-VodkaValue $key ([string]$Values[$key]))) { throw "Valeur refusée par VODKA 0.7.3 : $key = $($Values[$key]). Rien n'a été écrit." }
+        if (-not (Test-VodkaValue $key ([string]$Values[$key]))) { throw "Valeur refusée par VODKA 0.7.5 : $key = $($Values[$key]). Rien n'a été écrit." }
     }
     $lines = New-Object 'System.Collections.Generic.List[string]'
     if (Test-Path -LiteralPath $script:SettingsPath) { foreach ($line in [System.IO.File]::ReadAllLines($script:SettingsPath)) { [void]$lines.Add($line) } }
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $entry = Get-IniEntry $lines[$i]
-        if ($null -ne $entry -and $script:VodkaObsoleteKeys -contains $entry[0]) { $lines[$i] = '; [Nebula] ignoré par VODKA 0.7.3 : ' + $lines[$i].Trim() }
+        if ($null -ne $entry -and $script:VodkaObsoleteKeys -contains $entry[0]) { $lines[$i] = '; [Nebula] ignoré par VODKA 0.7.5 : ' + $lines[$i].Trim() }
     }
     foreach ($key in @($Values.Keys)) {
         $text = ('{0} = {1}' -f $key,[string]$Values[$key])
@@ -894,7 +894,134 @@ function Get-NvidiaDriverNumber([string]$Driver) {
     return 0.0
 }
 
-# Whether VODKA 0.7.3 can run DLSS 5 Neural Rendering here, and why not.
+$script:VodkaRuntimePackages = @{
+    'dlss-latewarp' = @{ Title='NVIDIA Reflex 2 Frame Warp 310.7'; Folder='dlss'; Url='https://github.com/skuza-oss/vodka-runtimes/releases/download/latewarp-310.7/nvngx_latewarp.dll'; ArchiveSha=$null; File='nvngx_latewarp.dll'; Sha='4cd075c1602458f731480db39c8c84965fb15c36e77c5ecc3304a6c199a893d2'; SizeMb=1 }
+    'dlss-nr-compat' = @{ Title='DLSS 5 Neural Rendering 310.9.16 (RTX 20/30/40, openNR)'; Folder='dlss-nr-compat'; Url='https://github.com/ShyVortex/dlss-unlocked/releases/download/NR-v0.10.11/dlss-unlocked-standalone-NR-v0.10.11.zip'; ArchiveSha='ccdaeed76f8a1cf4247909b11635b79aa23a727012a7baf867c8b4796f7488e4'; File='nvngx_dlssnr.dll'; Sha='cdfa6c1ec784867182164c7836f324f087b5c9f374d0c9fe46f54999feabf3ed'; SizeMb=711 }
+    'dlss-nr' = @{ Title='DLSS 5 Neural Rendering 310.9.16 (RTX 50, signé NVIDIA)'; Folder='dlss'; Url='https://github.com/ShyVortex/dlss-unlocked/releases/download/NR-v0.10.11/dlss-unlocked-standalone-NR-v0.10.11.zip'; ArchiveSha='ccdaeed76f8a1cf4247909b11635b79aa23a727012a7baf867c8b4796f7488e4'; File='nvngx_dlssnr.dll'; Sha='2bc19bc09a7b89dd44f73e2ac0108fcc586e2154bdd0830f242f4f040e28789f'; SizeMb=711 }
+}
+
+# Downloads one package in the background (the window stays usable) and reopens the page when done.
+function Install-VodkaRuntime([string]$Id,[string]$ReturnPage='graphics') {
+    $pkg = $script:VodkaRuntimePackages[$Id]
+    if ($null -eq $pkg) { return }
+    if ($null -ne $script:RuntimeJob) { Message 'Un téléchargement est déjà en cours.' 'Runtimes' 'Information'; return }
+    $answer = [System.Windows.MessageBox]::Show($script:Window,("Télécharger " + $pkg.Title + " (~" + $pkg.SizeMb + " Mo) depuis la source utilisée par VODKA 0.7.5 ?" + [Environment]::NewLine + "Nebula vérifie l'empreinte SHA-256 fixée par VODKA et n'écrit que dans " + $pkg.Folder + "\ ; aucun fichier existant n'est remplacé."),'Runtimes VODKA',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
+    if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return }
+    $worker = {
+        param($Url,$ArchiveSha,$File,$Sha,$TargetDir)
+        $ErrorActionPreference = 'Stop'
+        $target = Join-Path $TargetDir $File
+        if (Test-Path -LiteralPath $target) { return "déjà présent : $target" }
+        $work = Join-Path ([IO.Path]::GetTempPath()) ('nebula-runtime-' + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $work -Force | Out-Null
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            $download = Join-Path $work 'download.bin'
+            $web = New-Object System.Net.WebClient; $web.Headers['User-Agent'] = 'NebulaLauncher'; $web.DownloadFile($Url,$download)
+            $hashOf = { param($p) (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() }
+            $candidate = $download
+            if ($ArchiveSha) {
+                if ((& $hashOf $download) -ne $ArchiveSha) { throw 'empreinte de l''archive différente de celle fixée par VODKA' }
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                $zip = [System.IO.Compression.ZipFile]::OpenRead($download); $candidate = $null
+                try {
+                    foreach ($entry in $zip.Entries) {
+                        if ($entry.Name -ne $File) { continue }
+                        $out = Join-Path $work ([Guid]::NewGuid().ToString('N'))
+                        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$out,$false)
+                        if ((& $hashOf $out) -eq $Sha) { $candidate = $out; break }
+                        Remove-Item -LiteralPath $out -Force
+                    }
+                } finally { $zip.Dispose() }
+                if ($null -eq $candidate) { throw "aucun $File de l'archive n'a l'empreinte fixée par VODKA" }
+            } elseif ((& $hashOf $download) -ne $Sha) { throw 'empreinte du fichier différente de celle fixée par VODKA' }
+            New-Item -ItemType Directory -Path $TargetDir -Force | Out-Null
+            Move-Item -LiteralPath $candidate -Destination $target
+            return "installé : $target (SHA-256 $Sha)"
+        } finally { try { Remove-Item -LiteralPath $work -Recurse -Force } catch { } }
+    }
+    $ps = [PowerShell]::Create()
+    [void]$ps.AddScript($worker).AddArgument($pkg.Url).AddArgument($pkg.ArchiveSha).AddArgument($pkg.File).AddArgument($pkg.Sha).AddArgument((Join-Path $script:CoreRoot $pkg.Folder))
+    $script:RuntimeJob = [pscustomobject]@{ Shell=$ps; Handle=$ps.BeginInvoke(); Title=$pkg.Title; Page=$ReturnPage }
+    $script:RuntimeTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $script:RuntimeTimer.Interval = [TimeSpan]::FromSeconds(2)
+    $script:RuntimeTimer.Add_Tick({
+        $job = $script:RuntimeJob
+        if ($null -eq $job -or -not $job.Handle.IsCompleted) { return }
+        $script:RuntimeTimer.Stop(); $script:RuntimeJob = $null
+        try { $result = @($job.Shell.EndInvoke($job.Handle)) -join ' '; Write-NebulaLog ($job.Title + ' : ' + $result); Message ($job.Title + [Environment]::NewLine + $result + [Environment]::NewLine + 'Choisis l''option dans Graphiques puis Appliquer.') 'Runtimes VODKA' 'Information' }
+        catch { Write-NebulaLog ($job.Title + ' : échec ' + $_.Exception.Message); Message ($job.Title + ' : échec, rien n''a été écrit.' + [Environment]::NewLine + $_.Exception.Message) 'Runtimes VODKA' 'Error' }
+        finally { $job.Shell.Dispose() }
+        Set-Page $job.Page
+    })
+    $script:RuntimeTimer.Start()
+    Message ('Téléchargement de ' + $pkg.Title + ' lancé en arrière-plan. Nebula reste utilisable et te prévient à la fin.') 'Runtimes VODKA' 'Information'
+}
+
+# Reflex 2 Frame Warp (VODKA 0.7.4/0.7.5): RTX, nvngx_latewarp.dll in dlss\ or streamline\, an upscaler; DLSS FG only.
+function Get-FrameWarpState {
+    $hw = $script:HardwareProfile
+    $dll = @((Join-Path $script:CoreRoot 'dlss\nvngx_latewarp.dll'),(Join-Path $script:CoreRoot 'streamline\nvngx_latewarp.dll')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $hw.IsNvidiaRtx) { return [pscustomobject]@{ Ready=$false; Installable=$false; Hint='Indisponible : Reflex 2 Frame Warp demande une NVIDIA RTX.' } }
+    if (-not $dll) { return [pscustomobject]@{ Ready=$false; Installable=$true; Hint='Ta carte est compatible. Il manque nvngx_latewarp.dll (signé NVIDIA, 0,9 Mo) : bouton ci-dessous, empreinte vérifiée.' } }
+    return [pscustomobject]@{ Ready=$true; Installable=$false; Hint='Expérimental (VODKA 0.7.5) : tourne la vue 3D vers ta visée juste avant l''affichage, HUD intact. Demande un upscaler; marche seul ou avec la Frame Generation DLSS, pas avec celle de FSR/XeSS.' }
+}
+
+# Reads VODKA's own log of the last session Nebula started and says what held the frame rate back:
+# the card (time waiting for the GPU), the processor (time preparing frames), or the card's memory.
+function Get-LastSessionReport {
+    if ([string]::IsNullOrWhiteSpace([string]$script:LogPath) -or -not (Test-Path -LiteralPath $script:LogPath)) { return $null }
+    $log = Get-ChildItem -LiteralPath $script:LogPath -Filter 'vodka-*.stderr.log' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($null -eq $log -or $log.Length -lt 1024) { return $null }
+    $fps = New-Object 'System.Collections.Generic.List[double]'; $prep = New-Object 'System.Collections.Generic.List[double]'
+    $gpuWait = New-Object 'System.Collections.Generic.List[double]'; $hitches = 0; $cardMb = 0; $budgetMb = 0
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    foreach ($raw in [IO.File]::ReadLines($log.FullName)) {
+        if ($raw.IndexOf('larp_gpu::',[StringComparison]::Ordinal) -lt 0) { continue }
+        $line = $raw -replace "`e\[[0-9;]*m",''
+        if ($line -match 'larp_gpu::host: ([0-9.]+) fps, [0-9.]+ ms/frame \(([0-9.]+) ms preparing') { [void]$fps.Add([double]::Parse($Matches[1],$inv)); [void]$prep.Add([double]::Parse($Matches[2],$inv)) }
+        elseif ($line -match 'hitch: .*gpu_wait_ms=([0-9.]+)') { $hitches++; [void]$gpuWait.Add([double]::Parse($Matches[1],$inv)) }
+        elseif ($line -match 'card_mb=(\d+) budget_mb=(\d+)') { $c=[int]$Matches[1]; if ($c -gt $cardMb) { $cardMb=$c; $budgetMb=[int]$Matches[2] } }
+    }
+    if ($fps.Count -lt 3) { return $null }
+    $median = { param($list) $s = @($list | Sort-Object); if ($s.Count -eq 0) { 0 } else { $s[[int][Math]::Floor($s.Count / 2)] } }
+    $settled = @($fps | Select-Object -Skip ([Math]::Min(2,$fps.Count - 1)))
+    $avg = ($settled | Measure-Object -Average).Average; $low = ($settled | Measure-Object -Minimum).Minimum
+    $frameMs = 1000.0 / [Math]::Max(1.0,$avg); $prepMs = & $median $prep; $waitMs = & $median $gpuWait
+    $tips = New-Object 'System.Collections.Generic.List[string]'; $verdict = 'équilibrée'
+    if ($budgetMb -gt 0 -and $cardMb -ge 0.92 * $budgetMb) { $verdict = 'limitée par la mémoire de la carte'; [void]$tips.Add('VRAM presque pleine (' + $cardMb + ' / ' + $budgetMb + ' Mo) : bouton « Garde-fou » de Graphiques, ou textures un niveau en dessous.') }
+    if ($waitMs -ge 10 -or ($prepMs -lt 0.35 * $frameMs -and $avg -lt 45)) {
+        $verdict = 'limitée par la carte graphique'
+        [void]$tips.Add('Le GPU est le frein : ray tracing désactivé (le plus efficace), upscaler en Balanced, Ray Reconstruction coupée, sortie à la taille de l''écran.')
+    } elseif ($prepMs -ge 0.5 * $frameMs) {
+        $verdict = 'limitée par le processeur'
+        [void]$tips.Add('Le processeur est le frein : densités de foule et de trafic à 75 %, distance de dessin à 90 %, workers en Auto. Le ray tracing coûte peu ici.')
+    }
+    if ($hitches -ge 10) { [void]$tips.Add("$hitches saccades notées par VODKA : laisse la préparation des pipelines en Équilibré et évite d'ouvrir d'autres programmes lourds pendant le jeu.") }
+    if ($avg -ge 55 -and $tips.Count -eq 0) { [void]$tips.Add('Marge disponible : tu peux monter la qualité (reflets, ray tracing, Qualité max).') }
+    return [pscustomobject]@{ When=$log.LastWriteTime; AvgFps=[Math]::Round($avg,1); LowFps=[Math]::Round($low,1); PrepMs=[Math]::Round($prepMs,1); GpuWaitMs=[Math]::Round($waitMs,1); Hitches=$hitches; CardMb=$cardMb; BudgetMb=$budgetMb; Verdict=$verdict; Tips=$tips }
+}
+
+function Get-LaunchPreflight([hashtable]$Ini) {
+    $issues = New-Object 'System.Collections.Generic.List[string]'
+    $get = { param($k) $v=[string]$Ini[$k]; if([string]::IsNullOrWhiteSpace($v)){'default'}else{$v.Trim().ToLowerInvariant()} }
+    $up = & $get 'upscaler'; $fg = & $get 'frame_generation'; $gen = & $get 'frame_generator'
+    if ((& $get 'neural_rendering') -eq 'on') {
+        $nr = Get-NeuralRenderingState
+        if (-not $nr.Ready) { [void]$issues.Add('DLSS 5 Neural Rendering est activé mais ne peut pas tourner : ' + $nr.Hint) }
+        if ($up -in @('off','default')) { [void]$issues.Add('DLSS 5 Neural Rendering demande un upscaler (DLSS, FSR ou XeSS) : il restera éteint.') }
+    }
+    if ((& $get 'frame_warp') -eq 'on') {
+        $fw = Get-FrameWarpState
+        if (-not $fw.Ready) { [void]$issues.Add('Reflex 2 Frame Warp est activé mais ' + $fw.Hint) }
+        if ($fg -notin @('off','default') -and $gen -in @('fsr','xess')) { [void]$issues.Add("Reflex 2 Frame Warp ne marche pas avec la Frame Generation $($gen.ToUpper()) : VODKA le bloquera. Choisis la Frame Generation DLSS.") }
+    }
+    if ($fg -in @('3x','4x') -and -not $script:HardwareProfile.NativeMfg -and -not $script:Config.launch.useMfgUnlocker) { [void]$issues.Add("Frame Generation $fg sans RTX 50 et sans MFG-Unlocker : le pilote la limitera à 2×.") }
+    foreach ($bad in @(Get-InvalidVodkaSettings | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })) { [void]$issues.Add('Valeur que VODKA ignorerait (Nebula la convertit au lancement) : ' + $bad) }
+    return $issues
+}
+
+# Whether VODKA 0.7.5 can run DLSS 5 Neural Rendering here, and why not.
 function Get-NeuralRenderingState {
     $hw = $script:HardwareProfile
     $version = [version]'0.0.0'; [void][version]::TryParse([string]$script:VodkaVersion,[ref]$version)
@@ -904,12 +1031,12 @@ function Get-NeuralRenderingState {
     if (-not $hw.IsNvidiaRtx) { return [pscustomobject]@{ Ready=$false; Hint='Indisponible : DLSS 5 Neural Rendering demande une NVIDIA RTX.' } }
     if ($hw.IsRtx50) {
         if (Test-Path -LiteralPath $signed) { return [pscustomobject]@{ Ready=$true; Hint=$about } }
-        return [pscustomobject]@{ Ready=$false; Hint='RTX 50 : il manque dlss\nvngx_dlssnr.dll. Récupère-le avec « Get Runtimes » (Système) du launcher VODKA, qui vérifie son empreinte, puis rouvre Nebula.' }
+        return [pscustomobject]@{ Ready=$false; Hint='RTX 50 : il manque dlss\nvngx_dlssnr.dll (signé NVIDIA) : bouton ci-dessous, empreinte vérifiée.' }
     }
-    if ($version -lt [version]'0.7.3') { return [pscustomobject]@{ Ready=$false; Hint='Sur RTX 20/30/40, il faut VODKA 0.7.3 ou plus récent.' } }
-    if ($driver -gt 0 -and $driver -lt 610.88) { return [pscustomobject]@{ Ready=$false; Hint=('Pilote NVIDIA {0:0.00} : VODKA 0.7.3 demande 610.88 ou plus récent pour les RTX 20/30/40.' -f $driver) } }
-    if (Test-Path -LiteralPath $compat) { return [pscustomobject]@{ Ready=$true; Hint=('RTX 20/30/40 via le chargeur openNR de VODKA 0.7.3 (empreinte fixée par VODKA). ' + $about) } }
-    return [pscustomobject]@{ Ready=$false; Hint='Ta carte et ton pilote sont compatibles (VODKA 0.7.3). Il manque dlss-nr-compat\nvngx_dlssnr.dll : récupère-le en un clic avec « Get Runtimes » (Système) du launcher VODKA, qui vérifie son SHA-256, puis rouvre Nebula.' }
+    if ($version -lt [version]'0.7.3') { return [pscustomobject]@{ Ready=$false; Hint='Sur RTX 20/30/40, il faut VODKA 0.7.5 ou plus récent.' } }
+    if ($driver -gt 0 -and $driver -lt 610.88) { return [pscustomobject]@{ Ready=$false; Hint=('Pilote NVIDIA {0:0.00} : VODKA 0.7.5 demande 610.88 ou plus récent pour les RTX 20/30/40.' -f $driver) } }
+    if (Test-Path -LiteralPath $compat) { return [pscustomobject]@{ Ready=$true; Hint=('RTX 20/30/40 via le chargeur openNR de VODKA 0.7.5 (empreinte fixée par VODKA). ' + $about) } }
+    return [pscustomobject]@{ Ready=$false; Hint='Ta carte et ton pilote sont compatibles (VODKA 0.7.5). Il manque dlss-nr-compat\nvngx_dlssnr.dll : bouton ci-dessous (archive de 711 Mo, empreintes fixées par VODKA vérifiées).' }
 }
 
 # The output size sent to VODKA. With Ultrawide on, never more than the screen: VODKA still set the title to a saved
@@ -1334,7 +1461,7 @@ function Get-VramGuard {
     return [pscustomobject]@{ Level=$level; Points=$points; Budget=$budget; Summary=$summary; Notes=$notes; RenderW=$renderW; RenderH=$renderH }
 }
 
-# One click for cards of 8 GB or less: keeps ray tracing (VODKA 0.7.3 fixed its memory use) and the sharp
+# One click for cards of 8 GB or less: keeps ray tracing (VODKA 0.7.5 fixed its memory use) and the sharp
 # picture, and removes what fills the card first: full textures, output above the screen, DLAA, the RR model.
 # The engine targets a lower card budget (--card-budget) so its streaming gives memory back before it overflows.
 function Apply-SmallVramGuard {
@@ -1524,6 +1651,23 @@ function Page-Home {
     $data=@(@('IMAGE',($upscaler.ToUpperInvariant() + ' • ' + $mode),'Réglage actuellement sélectionné'),@('MOUVEMENT',($generator.ToUpperInvariant() + ' Frame Gen • ' + $frames),('Cap de base : ' + $($cap=Get-ComboValue $script:Controls['frame_rate']; if([string]::IsNullOrWhiteSpace($cap) -or $cap -eq 'default'){'défaut du jeu'}else{$cap + ' FPS'}))),@('PIPELINES',$script:PipelinePrepStatus,'Cache dédié au GPU et au pilote'))
     for($i=0;$i -lt 3;$i++) { $card=Panel 16; $inner=New-Object System.Windows.Controls.StackPanel; [void]$inner.Children.Add((Txt $data[$i][0] 9 '#58DCC8' 'Bold')); [void]$inner.Children.Add((Txt $data[$i][1] 14 '#EDF4FA' 'SemiBold')); [void]$inner.Children.Add((Txt $data[$i][2] 10 '#899BAD')); $card.Child=$inner; [System.Windows.Controls.Grid]::SetColumn($card,$i); [void]$grid.Children.Add($card) }
     [void]$script:Stack.Children.Add($grid)
+    $session = $null; try { $session = Get-LastSessionReport } catch { Write-NebulaLog ('Analyse de session impossible : ' + $_.Exception.Message) }
+    if ($null -ne $session) {
+        $sp=Panel 18; $sp.BorderBrush=Brush '#62D8C8'; $sv=New-Object System.Windows.Controls.StackPanel
+        [void]$sv.Children.Add((Txt ('ANALYSE DE TA DERNIÈRE SESSION  •  ' + $session.When.ToString('dd/MM HH:mm')) 13 '#62D8C8' 'Bold'))
+        $memory = if ($session.BudgetMb -gt 0) { ' • VRAM max ' + $session.CardMb + ' / ' + $session.BudgetMb + ' Mo' } else { '' }
+        [void]$sv.Children.Add((Txt ('Images calculées par le jeu (avant Frame Generation) : ' + $session.AvgFps + ' FPS en moyenne, ' + $session.LowFps + ' au plus bas' + $memory + ' • saccades : ' + $session.Hitches) 12 '#F3F6FA' 'SemiBold'))
+        [void]$sv.Children.Add((Txt ('Session ' + $session.Verdict + ' (préparation CPU ≈ ' + $session.PrepMs + ' ms par image, attente GPU dans les saccades ≈ ' + $session.GpuWaitMs + ' ms). Lu dans le journal de VODKA, qui ne fait pas ce bilan lui-même.') 11 '#B2BECE'))
+        if ($session.Tips.Count -gt 0) { [void]$sv.Children.Add((Txt ('• ' + ($session.Tips -join ([Environment]::NewLine + '• '))) 11 '#E9D8B8')) }
+        $sp.Child=$sv; [void]$script:Stack.Children.Add($sp)
+    }
+    $preflight = Get-LaunchPreflight $script:Ini
+    if ($preflight.Count -gt 0) {
+        $pf=Panel 18; $pf.BorderBrush=Brush '#EDB7CA'; $p=New-Object System.Windows.Controls.StackPanel
+        [void]$p.Children.Add((Txt 'VÉRIFICATION AVANT LANCEMENT' 13 '#EDB7CA' 'Bold'))
+        [void]$p.Children.Add((Txt ('Nebula a relu tes réglages comme VODKA le fera. VODKA ne le signale que dans son journal, une fois le jeu lancé :' + [Environment]::NewLine + '• ' + ($preflight -join ([Environment]::NewLine + '• '))) 11 '#F3F6FA'))
+        $pf.Child=$p; [void]$script:Stack.Children.Add($pf)
+    }
     $shaderHealth = Get-ShaderReplaceHealth
     if ($shaderHealth.Missing.Count -gt 0) {
         $sh=Panel 18; $sh.BorderBrush=Brush '#FF9D8F'; $s=New-Object System.Windows.Controls.StackPanel
@@ -1538,7 +1682,7 @@ function Page-Home {
         $warn=Panel 18; $w=New-Object System.Windows.Controls.StackPanel
         [void]$w.Children.Add((Txt 'NEBULA CONVERTIT CE QUE VODKA IGNORERAIT' 13 '#FFD18D' 'Bold'))
         if ($legacyPlan.Notes.Count -gt 0) {
-            [void]$w.Children.Add((Txt ('Ton settings.ini contient des valeurs d''une ancienne couche que VODKA 0.7.3 ne lit pas. Au lancement, Nebula leur applique déjà l''équivalent qui marche (sans modifier le fichier). « Convertir » les écrit pour de bon, avec une copie de sécurité :') 11 '#E9D8B8'))
+            [void]$w.Children.Add((Txt ('Ton settings.ini contient des valeurs d''une ancienne couche que VODKA 0.7.5 ne lit pas. Au lancement, Nebula leur applique déjà l''équivalent qui marche (sans modifier le fichier). « Convertir » les écrit pour de bon, avec une copie de sécurité :') 11 '#E9D8B8'))
             [void]$w.Children.Add((Txt ('• ' + ($legacyPlan.Notes -join ([Environment]::NewLine + '• '))) 11 '#F3F6FA'))
             $convert=Button 'CONVERTIR DANS LE FICHIER' { Convert-LegacyVodkaSettings } $true; $convert.Margin=[System.Windows.Thickness]::new(0,10,0,0); $convert.HorizontalAlignment='Left'; [void]$w.Children.Add($convert)
         } elseif ($homeInvalid.Count -gt 0) { [void]$w.Children.Add((Txt ('Valeurs refusées par VODKA : ' + (($homeInvalid | Select-Object -First 4) -join ' • ') + '. Ouvre Réglages graphiques puis Appliquer pour les remplacer.') 11 '#E9D8B8')) }
@@ -1568,7 +1712,7 @@ function Section([string]$Title,[string]$Subtitle) {
 }
 
 function Page-Graphics {
-    [void]$script:Stack.Children.Add((Header 'CONFIGURATION / PRÉSETS' 'Image & performances' 'Chaque option ci-dessous est lue par le moteur VODKA 0.7.3. Rien n''est écrit avant « Appliquer », et une copie de sécurité est faite à chaque fois.'))
+    [void]$script:Stack.Children.Add((Header 'CONFIGURATION / PRÉSETS' 'Image & performances' 'Chaque option ci-dessous est lue par le moteur VODKA 0.7.5. Rien n''est écrit avant « Appliquer », et une copie de sécurité est faite à chaque fois.'))
 
     # Status first: what the game really uses right now, and what it ignores.
     $invalid = Get-InvalidVodkaSettings
@@ -1580,7 +1724,7 @@ function Page-Graphics {
         if ([string]$script:Ini.upscaler -and -not (Test-VodkaValue 'upscaler' ([string]$script:Ini.upscaler))) { [void]$stateBody.Children.Add((Txt ('Avant Nebula 1.3.8, le DLSS / FSR n''était donc pas actif. Maintenant Nebula lance le jeu avec l''équivalent valide, déjà sélectionné ci-dessous (' + [string](Get-LegacyConversion $script:Ini).Edits.upscaler + ') : « Appliquer » ou « Convertir » sur l''accueil l''écrit dans le fichier.') 10 '#FFD18D' 'SemiBold')) }
     } else {
         [void]$stateBody.Children.Add((Txt 'FICHIER DE RÉGLAGES VALIDE' 12 '#6FE0C8' 'Bold'))
-        [void]$stateBody.Children.Add((Txt 'Toutes les valeurs du fichier sont acceptées par VODKA 0.7.3.' 10 '#B2BECE'))
+        [void]$stateBody.Children.Add((Txt 'Toutes les valeurs du fichier sont acceptées par VODKA 0.7.5.' 10 '#B2BECE'))
     }
     [void]$stateBody.Children.Add((Txt ('Fichier lu par le jeu quand Nebula le lance : ' + $script:SettingsPath) 9 '#7F8DA2'))
     if ($script:DataDirDiverges) { [void]$stateBody.Children.Add((Txt ('Attention : le launcher VODKA officiel utilise un autre dossier (' + $script:VodkaLauncherDataDir + '). Voir Outils > Dossier de données.') 10 '#FFD18D' 'SemiBold')) }
@@ -1638,7 +1782,7 @@ function Page-Graphics {
     $upscalerModeOptions = New-Object 'System.Collections.Generic.List[object]'
     if ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasDlss) { [void]$upscalerModeOptions.Add(@('Native / DLAA (×1.00)','native')) }
     foreach($pair in @(@('Ultra Quality (×0.77)','ultra quality'),@('Quality (×0.67)','quality'),@('Balanced (×0.58)','balanced'),@('Performance (×0.50)','performance'),@('Ultra Performance (×0.33)','ultra performance'),@('Défaut','default'))) { [void]$upscalerModeOptions.Add($pair) }
-    [void]$l.Children.Add((ComboRow 'upscaler_mode' 'Mode DLSS / FSR' 'Facteur de rendu interne par côté (valeurs du moteur VODKA 0.7.3). Quality = le meilleur compromis netteté / FPS sur 8 Go en 1440p.' $upscalerModeOptions.ToArray()))
+    [void]$l.Children.Add((ComboRow 'upscaler_mode' 'Mode DLSS / FSR' 'Facteur de rendu interne par côté (valeurs du moteur VODKA 0.7.5). Quality = le meilleur compromis netteté / FPS sur 8 Go en 1440p.' $upscalerModeOptions.ToArray()))
     [void]$l.Children.Add((ComboRow 'dlssPreset' 'DLSS — modèle' 'Modèles du SDK DLSS 310.x installé. M et L (transformer 2e génération) sont les plus nets; RTX 40/50 les exécutent en FP8. K est plus léger sur RTX 20/30.' @(@('Auto / moteur','default'),@('M — transformer récent','M'),@('L — transformer, ultra perf.','L'),@('K — transformer, plus léger','K'),@('J','J'),@('E — CNN','E'),@('D — CNN','D'),@('C — CNN','C'),@('B — CNN','B'),@('A — CNN','A'))))
     if (-not $script:HardwareProfile.IsNvidiaRtx) { $script:Controls['dlssPreset'].IsEnabled = $false }
     [void]$l.Children.Add((ComboRow 'upscaler_sharpening' 'Netteté après upscaling' 'AMD RCAS/CAS sous DLSS, RCAS sous FSR. 0.3 retire le léger voile du DLSS sans halos.' @(@('Défaut','default'),@('Off','off'),@('0.1','0.1'),@('0.2','0.2'),@('0.3','0.3'),@('0.4','0.4'),@('0.5','0.5'),@('0.6','0.6'),@('0.8','0.8'),@('1.0','1'))))
@@ -1651,7 +1795,17 @@ function Page-Graphics {
     $nrReady = $nr.Ready
     $nrHint = $nr.Hint
     [void]$l.Children.Add((ComboRow 'neural_rendering' 'DLSS 5 Neural Rendering' $nrHint @(@('Défaut (désactivé)','default'),@('Activé','on'),@('Désactivé','off'))))
-    [void]$l.Children.Add((ComboRow 'neural_rendering_scale' 'Résolution du rendu neuronal' 'Taille du modèle : plus bas = moins de travail GPU et moins de détails fins; la sortie reste à la même taille.' @(@('Défaut (100 %)','default'),@('100 %','100%'),@('75 %','75%'),@('50 %','50%'))))
+    [void]$l.Children.Add((ComboRow 'neural_rendering_scale' 'Résolution du rendu neuronal' 'Taille du modèle : plus bas = moins de travail GPU et moins de détails fins; la sortie reste à la même taille.' @(@('Défaut (100 %)','default'),@('100 %','100%'),@('75 %','75%'),@('50 %','50%'),@('25 %  •  8 Go et moins','25%'))))
+    $nrPackage = if ($script:HardwareProfile.IsRtx50) { 'dlss-nr' } else { 'dlss-nr-compat' }
+    if (-not $nrReady -and $script:HardwareProfile.IsNvidiaRtx -and $nrHint -like '*bouton ci-dessous*') {
+        $nrButton = Button 'INSTALLER DLSS 5 (NEURAL RENDERING)' ([scriptblock]::Create("Install-VodkaRuntime '$nrPackage'")) $true
+        $nrButton.Margin=[System.Windows.Thickness]::new(0,4,0,10); $nrButton.HorizontalAlignment='Left'; [void]$l.Children.Add($nrButton)
+    }
+    $fw = Get-FrameWarpState
+    [void]$l.Children.Add((ComboRow 'frame_warp' 'Reflex 2 Frame Warp' $fw.Hint @(@('Défaut (désactivé)','default'),@('Activé','on'),@('Désactivé','off'))))
+    [void]$l.Children.Add((ComboRow 'frame_warp_reach' 'Portée du Frame Warp' 'Degrés que Frame Warp peut tourner une image. 1,9° = le noyau le plus propre de NVIDIA; au-dessus, plus de traînées sur les bords.' @(@('Défaut (1,9°)','default'),@('1,0°','1.0'),@('1,5°','1.5'),@('1,9°','1.9'),@('2,5°','2.5'),@('3,0°','3.0'),@('4,0°','4.0'))))
+    if (-not $fw.Ready) { $script:Controls['frame_warp'].IsEnabled = $false; $script:Controls['frame_warp_reach'].IsEnabled = $false }
+    if ($fw.Installable) { $fwButton = Button 'INSTALLER REFLEX 2 FRAME WARP' { Install-VodkaRuntime 'dlss-latewarp' } $true; $fwButton.Margin=[System.Windows.Thickness]::new(0,4,0,10); $fwButton.HorizontalAlignment='Left'; [void]$l.Children.Add($fwButton) }
     if (-not $nrReady) { $script:Controls['neural_rendering'].IsEnabled = $false; $script:Controls['neural_rendering_scale'].IsEnabled = $false }
     [void]$l.Children.Add((ComboRow 'rt' 'Ray tracing' 'Matériel : ombres et éclairage RT du jeu (défaut VODKA). Désactivé (LARP_RT=off) : gros gain de FPS en ville sur 8 Go, éclairage plus plat. Pris en compte au lancement.' @(@('Matériel','hardware'),@('Désactivé','off'))))
     [void]$l.Children.Add((ComboRow 'texture_detail' 'Textures' 'Chaque niveau en moins retire environ les trois quarts de la mémoire des textures proches (doc VODKA). Sur 8 Go en 1440p : 1 niveau en moins évite les textures tardives.' @(@('Défaut','default'),@('Complètes','full'),@('1 niveau en moins','1 level down'),@('2 niveaux en moins','2 levels down'))))
@@ -1678,14 +1832,14 @@ function Page-Graphics {
         $mfgLabel = if ($script:HardwareProfile.NativeMfg) { '' } else { ' — MFG-Unlocker, non officiel NVIDIA' }
         [void]$frameOptions.Add(@(('3×' + $mfgLabel),'3x')); [void]$frameOptions.Add(@(('4×' + $mfgLabel),'4x'))
     }
-    $frameHint = 'VODKA 0.7.3 accepte 2× à 4×. Les images générées doublent ou triplent le compteur, pas la réactivité : vise au moins 50-60 FPS natifs avant de l''activer.'
+    $frameHint = 'VODKA 0.7.5 accepte 2× à 4×. Les images générées doublent ou triplent le compteur, pas la réactivité : vise au moins 50-60 FPS natifs avant de l''activer.'
     if ($script:HardwareProfile.IsRtx40) { $frameHint = 'RTX 40 : 2× est le mode officiel NVIDIA. 3×/4× passent par MFG-Unlocker (tiers, non officiel) : plus d''artefacts possibles. ' + $frameHint }
     [void]$r.Children.Add((ComboRow 'frame_generation' 'Frame Generation' $frameHint $frameOptions.ToArray()))
     [void]$r.Children.Add((ComboRow 'reflex' 'NVIDIA Reflex' 'Réduit la latence. Boost garde aussi la carte à sa fréquence maximale.' @(@('Boost','boost'),@('Activé','on'),@('Désactivé','off'),@('Défaut','default'))))
     if (-not $script:HardwareProfile.IsNvidiaRtx) { $script:Controls['reflex'].IsEnabled = $false }
     [void]$r.Children.Add((ComboRow 'frame_rate' 'Plafond de FPS natifs' 'Le jeu accepte 20, 30, 40 ou 60 FPS natifs. Avec Frame Generation 2×, 60 natifs donnent jusqu''à 120 images affichées sur ton écran 144 Hz.' @(@('Défaut','default'),@('30 FPS','30'),@('40 FPS','40'),@('60 FPS','60'))))
-    [void]$r.Children.Add((ComboRow 'draw_scale' 'Distance de dessin' 'VODKA 0.7.3 va de 20 % à 150 %. Au-dessus de 100 % : plus de détails au loin, plus de charge CPU/GPU. En dessous : moins d''appels de rendu (réglable aussi avec F10).' @(@('150%','1.5'),@('125%','1.25'),@('100%','1.0'),@('90%','0.9'),@('80%','0.8'),@('70%','0.7'),@('60%','0.6'),@('50%','0.5'))))
-    [void]$r.Children.Add((ComboRow 'crowd_density' 'Densité de foule' 'De 0 % à 150 % dans VODKA 0.7.3. Moins de PNJ = moins de charge CPU (IA et rendu); plus = ville plus vivante.' @(@('150%','1.5'),@('125%','1.25'),@('100%','1.0'),@('85%','0.85'),@('75%','0.75'),@('65%','0.65'),@('50%','0.5'),@('25%','0.25'))))
+    [void]$r.Children.Add((ComboRow 'draw_scale' 'Distance de dessin' 'VODKA 0.7.5 va de 20 % à 150 %. Au-dessus de 100 % : plus de détails au loin, plus de charge CPU/GPU. En dessous : moins d''appels de rendu (réglable aussi avec F10).' @(@('150%','1.5'),@('125%','1.25'),@('100%','1.0'),@('90%','0.9'),@('80%','0.8'),@('70%','0.7'),@('60%','0.6'),@('50%','0.5'))))
+    [void]$r.Children.Add((ComboRow 'crowd_density' 'Densité de foule' 'De 0 % à 150 % dans VODKA 0.7.5. Moins de PNJ = moins de charge CPU (IA et rendu); plus = ville plus vivante.' @(@('150%','1.5'),@('125%','1.25'),@('100%','1.0'),@('85%','0.85'),@('75%','0.75'),@('65%','0.65'),@('50%','0.5'),@('25%','0.25'))))
     [void]$r.Children.Add((ComboRow 'traffic_density' 'Densité du trafic' 'De 0 % à 150 %. Moins de véhicules simulés = trajets plus fluides en ville.' @(@('150%','1.5'),@('125%','1.25'),@('100%','1.0'),@('85%','0.85'),@('75%','0.75'),@('65%','0.65'),@('50%','0.5'),@('25%','0.25'))))
     $reserveHint = 'VODKA --card-budget : le moteur se règle sur un budget VRAM plus bas pour laisser de la place au navigateur, à Discord ou à OBS. N''agit que si la valeur est inférieure au budget que Windows donne déjà au jeu. Textures un peu plus basses possibles, moins de risque de saccades quand la carte est pleine.'
     if ([int]$script:HardwareProfile.VramGb -gt 0) { $reserveHint = ('Carte de ' + [int]$script:HardwareProfile.VramGb + ' Go. ') + $reserveHint }
@@ -1716,7 +1870,7 @@ function Page-Graphics {
     [void]$advGrid.Children.Add((ComboRow 'grass_lod' 'Distance de l''herbe' 'Distance d''affichage du détail de l''herbe.' $dist))
     [void]$av.Children.Add($advGrid)
     $expander=New-Object System.Windows.Controls.Expander; $expander.Margin=[System.Windows.Thickness]::new(0,12,0,0); $expander.Foreground=Brush '#62D8C8'
-    $expander.Header=(Txt ('TOUS LES CHAMPS DU JEU EXPOSÉS PAR VODKA 0.7.3 (' + $script:VodkaUntestedKeys.Count + ') — distances de textures, eau, ombres RT, arbres, cheveux, biais de texture…') 11 '#62D8C8' 'Bold')
+    $expander.Header=(Txt ('TOUS LES CHAMPS DU JEU EXPOSÉS PAR VODKA 0.7.5 (' + $script:VodkaUntestedKeys.Count + ') — distances de textures, eau, ombres RT, arbres, cheveux, biais de texture…') 11 '#62D8C8' 'Bold')
     $expander.Add_Expanded({
         param($sender,$eventArgs)
         if ($null -ne $sender.Content) { return }
@@ -1736,10 +1890,10 @@ function Page-Graphics {
 
     $advanced=Panel 20; $a=New-Object System.Windows.Controls.StackPanel
     [void]$a.Children.Add((Section 'MOTEUR VODKA' 'Options de lancement passées au moteur.'))
-    [void]$a.Children.Add((ComboRow 'subrenderWorkers' 'Workers de rendu' ('Profil auto : ' + [string]$script:HardwareProfile.Workers + ' workers pour ' + [string]$script:HardwareProfile.CpuName + '.') @(@('5','5'),@('6','6'),@('7','7'),@('8','8'))))
+    [void]$a.Children.Add((ComboRow 'subrenderWorkers' 'Workers de rendu' ('Profil auto : ' + [string]$script:HardwareProfile.Workers + ' workers pour ' + [string]$script:HardwareProfile.CpuName + '.') @(@('Auto (VODKA 0.7.5 selon le processeur)','0'),@('5','5'),@('6','6'),@('7','7'),@('8','8'))))
     [void]$a.Children.Add((ComboRow 'shaderPrepMode' 'Préparation shaders / pipelines' 'Équilibré prépare les pipelines déjà utilisés; Complet en prépare davantage avant de jouer (moins de saccades de première visite); Rapide compile en jeu. Le cache n''est jamais vidé.' @(@('Équilibré — conseillé','balanced'),@('Complet — plus long','full'),@('Rapide — compilation en jeu','fast'))))
     $mfgHint = if($script:HardwareProfile.IsTarget3070Profile) { 'Activé en MFG 2× pour le profil RTX 3070 si XeMFG est vérifié; les autres RTX 30 le gardent désactivé par défaut.' } else { 'Option tierce (dashdogy/MFG-Unlocker) intégrée par VODKA; nécessaire pour 3×/4× sur RTX 40.' }
-    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Accélère la préparation mais crée des saccades quand un nouveau pipeline arrive; désactivé conseillé.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Décoché : VODKA reçoit LARP_NO_TEARING=1.'),@('perfOverlay','HUD VODKA au lancement','F9 bascule son affichage en jeu (FPS, temps par image, VRAM).'),@('autoMinimize','Réduire Nebula après lancement','Nebula ne dessine plus rien pendant le jeu.'),@('ultrawide','Ultrawide / taille d''écran','VI-Ultrawide intégré à VODKA : sortie à la taille réelle de l''écran.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker',$mfgHint),@('parachuteGuard','Garde-fou mission parachute','LARP_PARACHUTE_GUARD (VODKA 0.7.0) : protection facultative contre un crash connu de la mission en parachute, build Series X 1.0.2.1.'),@('recordPriority','Priorité des threads de rendu (test)','LARP_RECORD_PRIORITY (VODKA 0.7.1, expérimental) : priorité plus haute pendant l''enregistrement du rendu, dans la limite du jeu. À mesurer avec F9.'),@('textureAtCache','Cache de textures par worker (test)','LARP_TEXTURE_AT_CACHE (VODKA 0.7.1, expérimental) : chaque worker réutilise ses recherches de textures récentes. À mesurer avec F9.'),@('gpuCrashDiagnostics','Diagnostic de crash GPU','LARP_D3D12_DRED : détails supplémentaires dans les journaux si la carte plante. Un peu de coût CPU; à activer pour enquêter sur un crash.'),@('batchDetile','Décompression des textures par vagues (test)','VODKA_BATCH_DETILE (VODKA 0.7.3, optionnel) : regroupe le détuilage GPU des textures en streaming. À comparer avec F9 en roulant vite.'),@('scopedBarriers','Barrières GPU ciblées (test)','VODKA_SCOPED_BARRIERS (VODKA 0.7.3, optionnel) : attentes GPU limitées aux ressources concernées. À comparer avec F9; à couper en cas de souci.'))) {
+    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Accélère la préparation mais crée des saccades quand un nouveau pipeline arrive; désactivé conseillé.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Décoché : VODKA reçoit LARP_NO_TEARING=1.'),@('perfOverlay','HUD VODKA au lancement','F9 bascule son affichage en jeu (FPS, temps par image, VRAM).'),@('autoMinimize','Réduire Nebula après lancement','Nebula ne dessine plus rien pendant le jeu.'),@('ultrawide','Ultrawide / taille d''écran','VI-Ultrawide intégré à VODKA : sortie à la taille réelle de l''écran.'),@('weatherFix','Correctif météo','Option de compatibilité VODKA.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('useMfgUnlocker','MFG-Unlocker',$mfgHint),@('parachuteGuard','Garde-fou mission parachute','LARP_PARACHUTE_GUARD (VODKA 0.7.0) : protection facultative contre un crash connu de la mission en parachute, build Series X 1.0.2.1.'),@('recordPriority','Priorité des threads de rendu (test)','LARP_RECORD_PRIORITY (VODKA 0.7.1, expérimental) : priorité plus haute pendant l''enregistrement du rendu, dans la limite du jeu. À mesurer avec F9.'),@('textureAtCache','Cache de textures par worker (test)','LARP_TEXTURE_AT_CACHE (VODKA 0.7.1, expérimental) : chaque worker réutilise ses recherches de textures récentes. À mesurer avec F9.'),@('gpuCrashDiagnostics','Diagnostic de crash GPU','LARP_D3D12_DRED : détails supplémentaires dans les journaux si la carte plante. Un peu de coût CPU; à activer pour enquêter sur un crash.'),@('batchDetile','Décompression des textures par vagues (test)','VODKA_BATCH_DETILE (VODKA 0.7.3, optionnel) : regroupe le détuilage GPU des textures en streaming. À comparer avec F9 en roulant vite.'),@('rainFix','Correctif pluie (VODKA 0.7.4)','LARP_RAIN_FIX : rend la pluie qui manquait en balade libre (préréglages météo humides remplacés par des pluvieux). Missions et cinématiques gardent leur météo. F10 peut le changer en direct.'),@('heapDirect','Envoi GPU direct (test)','LARP_HEAP_DIRECT (VODKA 0.7.4, optionnel) : chemin d''envoi direct vers la carte. À comparer avec F9; à couper en cas de souci.'),@('scopedBarriers','Barrières GPU ciblées (test)','VODKA_SCOPED_BARRIERS (VODKA 0.7.3, optionnel) : attentes GPU limitées aux ressources concernées. À comparer avec F9; à couper en cas de souci.'))) {
         $toggleKey=[string]$entry[0]
         $toggle=ToggleRow $toggleKey $entry[1] $entry[2] ([bool]$script:Config.launch.$toggleKey)
         $toggle.Add_Click({ Update-VramGuard })
@@ -1804,7 +1958,7 @@ function Save-CurrentSettings {
     }
     if($ini.frame_generator -ne 'dlss' -and $ini.frame_generation -in @('3x','4x')){$ini.frame_generation='2x'; Select-Combo $script:Controls.frame_generation '2x'}
     foreach ($key in @($ini.Keys)) {
-        if (-not (Test-VodkaValue $key ([string]$ini[$key]))) { Message ("Valeur refusée par VODKA 0.7.3 : $key = " + $ini[$key] + ". Rien n'a été écrit.") 'Réglage invalide' 'Error'; return $false }
+        if (-not (Test-VodkaValue $key ([string]$ini[$key]))) { Message ("Valeur refusée par VODKA 0.7.5 : $key = " + $ini[$key] + ". Rien n'a été écrit.") 'Réglage invalide' 'Error'; return $false }
     }
     try {
         New-Item -ItemType Directory -Path $script:ConfigBackupPath -Force | Out-Null
@@ -1955,7 +2109,7 @@ function Invoke-PipelinePrewarm {
         param($sender,$eventArgs)
         try {
             if ([version]$prepInfo.Version -ge [version]'0.7.0') {
-                # Same flags as the VODKA 0.7.3 launcher: Full = --pipelines, Balanced = --prepare-mode balanced, Fast = none.
+                # Same flags as the VODKA 0.7.5 launcher: Full = --pipelines, Balanced = --prepare-mode balanced, Fast = none.
                 $argsText = 'prepare-shaders "' + $prepInfo.GameDir + '"' + $(switch($prepInfo.Mode){'balanced'{' --prepare-mode balanced'}'fast'{''}default{' --pipelines'}})
             } else {
                 $argsText = 'prepare-shaders --pipelines --jobs ' + [string]$prepInfo.Jobs + ' "' + $prepInfo.GameDir + '"'
@@ -2048,7 +2202,7 @@ function Start-GameDirect {
         # Names older Nebula versions set that VODKA does not read.
         LARP_RAY_TRACING=$null; LARP_MEMORY_SAVER=$null; LARP_ALLOW_TEARING=$null
         LARP_DLSS_PRESET=$(if($launch.dlssPreset -and $launch.dlssPreset -ne 'default'){[string]$launch.dlssPreset}else{$null})
-        LARP_SUBRENDER_WORKERS=[string]$launch.subrenderWorkers
+        LARP_SUBRENDER_WORKERS=$(if([int]$launch.subrenderWorkers -ge 5){[string]$launch.subrenderWorkers}else{$null})
         LARP_KEEP_GRAPHICS_PIPELINES=$null
         LARP_ASYNC_COMPUTE=$(if($launch.asyncCompute){$null}else{'0'})
         LARP_LAZY_PIPELINES=$(if($launch.lazyPipelines){'1'}else{'0'})
@@ -2061,6 +2215,8 @@ function Start-GameDirect {
         LARP_PARACHUTE_GUARD=$(if($launch.parachuteGuard){'1'}else{$null})
         VODKA_BATCH_DETILE=$(if($launch.batchDetile){'1'}else{$null})
         VODKA_SCOPED_BARRIERS=$(if($launch.scopedBarriers){'1'}else{$null})
+        LARP_RAIN_FIX=$(if($launch.rainFix){'1'}else{$null})
+        LARP_HEAP_DIRECT=$(if($launch.heapDirect){'1'}else{$null})
         LARP_RECORD_PRIORITY=$(if($launch.recordPriority){'1'}else{$null})
         LARP_TEXTURE_AT_CACHE=$(if($launch.textureAtCache){'1'}else{$null})
         # Options of the official VODKA launcher kept in this config (same field names): passed the same way.
@@ -2502,7 +2658,7 @@ function Page-Tools {
     if ($script:HardwareProfile.IsRadeon) { [void]$r.Children.Add((Txt 'AMD Radeon RDNA 2+ : support expérimental dans VODKA 0.7+. Profil FSR, Frame Generation FSR/XeSS 2× facultative; DLSS et Reflex restent indisponibles.' 11 '#FFBD96' 'SemiBold')) }
     $dlssVersion = $null
     try { $dlssVersion = (Get-Item -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlss.dll') -ErrorAction Stop).VersionInfo.FileVersion } catch { }
-    $dlssNote = 'DLSS : VODKA charge ' + $(if($dlssVersion){'nvngx_dlss ' + ($dlssVersion -replace ',\s*','.')}else{'aucun nvngx_dlss.dll trouvé'}) + '. VODKA 0.7.3 ajoute « DLSS 5 Neural Rendering » (expérimental) : RTX 50 uniquement, avec le fichier signé NVIDIA dlss\nvngx_dlssnr.dll que VODKA ne fournit pas' + $(if(Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlssnr.dll')){' (présent ici)'}else{' (absent ici)'}) + '. Nebula ne remplace aucune DLL; il propose seulement les modes que VODKA 0.7.3 accepte (DLSS, préréglages K/L/M, Ray Reconstruction, Frame Generation 2× officielle sur RTX 40, 3×/4× via MFG-Unlocker non officiel).'
+    $dlssNote = 'DLSS : VODKA charge ' + $(if($dlssVersion){'nvngx_dlss ' + ($dlssVersion -replace ',\s*','.')}else{'aucun nvngx_dlss.dll trouvé'}) + '. VODKA 0.7.5 ajoute « DLSS 5 Neural Rendering » (expérimental) : RTX 50 uniquement, avec le fichier signé NVIDIA dlss\nvngx_dlssnr.dll que VODKA ne fournit pas' + $(if(Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlssnr.dll')){' (présent ici)'}else{' (absent ici)'}) + '. Nebula ne remplace aucune DLL; il propose seulement les modes que VODKA 0.7.5 accepte (DLSS, préréglages K/L/M, Ray Reconstruction, Frame Generation 2× officielle sur RTX 40, 3×/4× via MFG-Unlocker non officiel).'
     [void]$r.Children.Add((Txt $dlssNote 11 '#FFBD96' 'SemiBold'))
     [void]$r.Children.Add((Button 'LANCER LE JEU DIRECT' { Start-GameDirect } $true))
     $runtime.Child=$r; [void]$script:Stack.Children.Add($runtime)

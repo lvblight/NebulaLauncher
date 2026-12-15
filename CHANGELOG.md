@@ -1,5 +1,18 @@
 # Notes de version
 
+## 1.5.0
+
+- **Analyse de ta dernière session** sur l'accueil : Nebula lit le journal de VODKA et donne les images calculées par le jeu (moyenne et minimum, avant Frame Generation), la VRAM maximale, les saccades, puis ce qui a limité (carte graphique, processeur ou mémoire) avec les réglages à changer. VODKA ne fait pas ce bilan.
+- **Vérification avant lancement** : Nebula signale avant le départ ce que VODKA refuserait ou ignorerait, alors que VODKA ne l'écrit que dans son journal. Par exemple : DLSS 5 ou Frame Warp activés sans leur fichier ou sans upscaler, Frame Warp avec la Frame Generation FSR ou XeSS, 3×/4× sans RTX 50 ni MFG-Unlocker.
+- **DLSS 5 Neural Rendering et Reflex 2 Frame Warp installables depuis Nebula** : mêmes paquets, adresses et empreintes SHA-256 que « Get Runtimes » de VODKA 0.7.5. Le téléchargement se fait en arrière-plan, après confirmation. Une empreinte fausse n'écrit rien, et aucun fichier existant n'est remplacé.
+- **VODKA 0.7.4 et 0.7.5** :
+  - Reflex 2 Frame Warp et sa portée (1,0° à 4,0°).
+  - DLSS 5 à 25 %.
+  - Correctif pluie (`LARP_RAIN_FIX`).
+  - Workers de rendu en Auto, que VODKA choisit selon le processeur.
+  - Envoi GPU direct en test (`LARP_HEAP_DIRECT`).
+- Zenix passe en 1.5.0 pour rester aligné avec Nebula ; son menu n'a pas changé dans cette version.
+
 ## 1.4.0
 
 - **VODKA 0.7.3** : les libellés et la validation des réglages suivent la 0.7.3. Les carrés noirs de 16×16 pixels sur le sol étaient un bug de VODKA 0.7.2 sur les RTX 40 (deux shaders d'ombres du soleil), corrigé dans la 0.7.3. Nebula ne met plus ces carrés sur le compte de Ray Reconstruction : le profil Qualité max l'active de nouveau avec le DLSS, et le profil Qualité aussi au-delà de 8 Go.
