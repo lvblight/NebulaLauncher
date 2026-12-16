@@ -1,5 +1,14 @@
 # Notes de version
 
+## 1.9.0 — Mode Police et réglages VODKA 0.7.6
+
+- **Mode Police dans Zenix** : service, sélection de personnes, mains en l'air, fouille, arrestation simulée, escorte, placement dans un véhicule, dépôt au commissariat, interventions aléatoires, uniforme, armes et véhicules de service.
+- **Stations** : liste des postes de police et commissariats du fichier de lieux, triée par distance, avec téléportation et casier de service. Le casier peut rester limité aux environs d'une station ou être autorisé partout.
+- **Mission** : le jeu n'expose pas de commande fiable pour passer directement une mission. « Forcer l'échec » ouvre l'écran d'échec du jeu, qui propose les options de reprise ou de saut lorsqu'elles existent.
+- **Graphismes HDR** : quatre nouveaux réglages du moteur VODKA 0.7.6 : luminosité de crête, luminosité générale, niveau des noirs et luminosité du HUD.
+- **Alertes de performance F11** : choix Auto / Toujours / Désactivé repris du moteur VODKA 0.7.6, avec la bannière de limiteur en jeu.
+- Le profil DLSS 5 reste facultatif et désactivé dans le profil net pour les cartes de moins de 16 Go ; le garde-fou de lancement de la 1.8.3 prévient avant toute session à risque.
+
 ## 1.8.4 — Frame Generation 5× et 6×
 
 - **Multiplicateur MFG-Unlocker** : nouveau choix dans Graphiques, juste sous « Frame Generation » : « Comme la Frame Generation », 5× ou 6×.

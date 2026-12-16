@@ -455,6 +455,7 @@ int buildMenu() {
             noclip::off();
             firstperson::off();
             player::reset();
+            police::reset();
             world::reset();
             visuals::reset();
             npc::reset();
@@ -514,6 +515,7 @@ int buildMenu() {
             noclip::off();
             firstperson::off();
             player::reset();
+            police::reset();
             world::reset();
             visuals::reset();
             npc::reset();
