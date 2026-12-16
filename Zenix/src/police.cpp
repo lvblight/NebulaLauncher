@@ -41,6 +41,7 @@ int g_call1Blip = 0, g_call2Blip = 0, g_hostageBlip = 0;
 Vector3 g_robberySite{};
 std::string g_robberyName;
 bool g_robbery = false, g_sceneSpawned = false, g_sceneSpawning = false, g_hostageSafe = false;
+int g_sceneTries = 0;          // failed attempts at making the current robbery scene (3 end the callout)
 int g_arrests = 0, g_callsDone = 0;
 int64_t g_earned = 0;
 double g_nextTick = 0, g_nextCallout = 0;
@@ -117,7 +118,7 @@ void beginPreload() {
         kCars[0].key,
         util::modelKey("a_m_x_aa_criminalcitycrime_casual_mixed_mid_00"),
         util::modelKey("a_m_y_aa_criminalinnercity_casual_mixed_low_00"),
-        util::modelKey("a_f_x_aa_shopping_mixed_mixed_mid_00"),
+        util::modelKey("a_f_x_aa_genpop_casual_mixed_mid_00"),
     };
     for (uint64_t key : keys) {
         if (!key) continue;
@@ -396,6 +397,7 @@ void startRobbery(bool bank) {
     const locations::Place& p = places[size_t(rand()) % places.size()];
     g_robbery = true;
     g_sceneSpawned = g_sceneSpawning = g_hostageSafe = false;
+    g_sceneTries = 0;
     g_robberySite = p.pos;
     g_robberyName = p.name;
     g_call = Ped{};
@@ -408,22 +410,25 @@ void startRobbery(bool bank) {
                  i18n::tr(bank ? "bank" : "store").c_str(), p.name.c_str(), metres);
 }
 
-bool createRobberyPed(uint64_t key, Vector3 pos, Ped* out) {
-    if (!key || !game::loadModel(key, 4000)) {
-        if (key) game::releaseModel(key);
-        return false;
+// Each role tries its models in order (all listed in peds.txt for this build). 1.11.1 and earlier asked for a hostage
+// model this build doesn't have, so every scene failed and the robber already made was removed again.
+bool createRobberyPed(std::initializer_list<const char*> models, Vector3 pos, Ped* out) {
+    for (const char* name : models) {
+        const uint64_t key = util::modelKey(name);
+        if (!key) continue;
+        if (!game::loadModel(key, 8000)) { game::releaseModel(key); continue; }
+        const bool made = game::createPed(key, pos, 0.f, out);
+        game::releaseModel(key);
+        if (made && alive(*out)) {
+            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(*out, TRUE, TRUE);
+            return true;
+        }
     }
-    const bool made = game::createPed(key, pos, 0.f, out);
-    game::releaseModel(key);
-    if (made && alive(*out)) ENTITY::SET_ENTITY_AS_MISSION_ENTITY(*out, TRUE, TRUE);
-    return made && alive(*out);
+    return false;
 }
 
 void spawnRobberyScene() {
     if (!g_robbery || !g_sceneSpawning) return;
-    const uint64_t robberA = util::modelKey("a_m_x_aa_criminalcitycrime_casual_mixed_mid_00");
-    const uint64_t robberB = util::modelKey("a_m_y_aa_criminalinnercity_casual_mixed_low_00");
-    const uint64_t victim = util::modelKey("a_f_x_aa_shopping_mixed_mixed_mid_00");
     auto ground = [&](float dx, float dy) {
         Vector3 p = game::vec(g_robberySite.x + dx, g_robberySite.y + dy, g_robberySite.z);
         float z = 0.f;
@@ -432,31 +437,48 @@ void spawnRobberyScene() {
         return p;
     };
     Ped a, b, h;
-    const bool madeA = createRobberyPed(robberA, ground(-3.f, 2.f), &a);
-    const bool madeB = madeA && createRobberyPed(robberB, ground(3.f, 4.f), &b);
-    const bool madeH = madeB && createRobberyPed(victim, ground(0.f, -3.f), &h);
-    if (!madeA || !madeB || !madeH) {
-        for (Ped p : {a, b, h}) if (game::exists(p)) { Entity e = p; game::deleteEntity(e); }
+    const bool madeA = createRobberyPed({"a_m_x_aa_criminalcitycrime_casual_mixed_mid_00",
+                                         "a_m_x_aa_criminalcity_casual_mixed_mid_00"}, ground(-3.f, 2.f), &a);
+    if (!madeA) {
+        // Streaming is busy (city, high texture use): try again on the next ticks instead of ending the callout.
         g_sceneSpawning = false;
-        clearRobbery(true, "couldn't load the scene models");
+        if (++g_sceneTries >= 3) { g_sceneTries = 0; clearRobbery(true, "couldn't load the scene models"); }
         return;
     }
+    g_sceneTries = 0;
+    // The second robber and the hostage are a bonus: a scene with only the armed robber still plays out.
+    createRobberyPed({"a_m_y_aa_criminalinnercity_casual_mixed_low_00",
+                      "a_m_y_aa_criminalscammer_casual_mixed_low_00"}, ground(3.f, 4.f), &b);
+    createRobberyPed({"a_f_x_aa_genpop_casual_mixed_mid_00",
+                      "a_f_x_aa_daywear_casual_mixed_mid_00"}, ground(0.f, -3.f), &h);
+    if (!alive(h)) g_hostageSafe = true;  // no hostage made: nothing to rescue
     g_call = a;
     g_call2 = b;
     g_hostage = h;
     g_sceneSpawned = true;
     g_sceneSpawning = false;
-    hold(a); hold(b); hold(h);
+    hold(a);
     weapons::giveTo(a, 0xC911BFE8u);  // compact pistol: the armed robber
-    weapons::giveTo(b, 0x304358EDu);  // baton: second robber starts fleeing
     TASK::TASK_COMBAT_PED(a, game::me(), 0, 0, 0, 0);
-    TASK::TASK_FLEE_PED(b, game::me(), 0, 0);
-    TASK::TASK_HANDS_UP(h, 600000, game::me(), -1, 0);
     blipOn(a, g_call1Blip, "blip_style_heat_vehicle");
-    blipOn(b, g_call2Blip, "blip_style_heat_vehicle");
-    blipOn(h, g_hostageBlip, "blip_style_friendly");
-    util::notify("Robbery in progress at %s: 2 suspects, 1 hostage. Stop both suspects and rescue the hostage",
-                 g_robberyName.c_str());
+    if (alive(b)) {
+        hold(b);
+        weapons::giveTo(b, 0x304358EDu);  // baton: second robber starts fleeing
+        TASK::TASK_FLEE_PED(b, game::me(), 0, 0);
+        blipOn(b, g_call2Blip, "blip_style_heat_vehicle");
+    }
+    if (alive(h)) {
+        hold(h);
+        TASK::TASK_HANDS_UP(h, 600000, game::me(), -1, 0);
+        blipOn(h, g_hostageBlip, "blip_style_friendly");
+    }
+    util::log("police: robbery scene at %s: armed robber 1, second robber %d, hostage %d", g_robberyName.c_str(),
+              alive(b) ? 1 : 0, alive(h) ? 1 : 0);
+    if (alive(b) && alive(h))
+        util::notify("Robbery in progress at %s: 2 suspects, 1 hostage. Stop both suspects and rescue the hostage",
+                     g_robberyName.c_str());
+    else
+        util::notify("Robbery in progress at %s: stop the armed suspect", g_robberyName.c_str());
 }
 
 void rescueHostage() {
@@ -662,9 +684,9 @@ void dismissBackup() {
 }
 
 // A pursuit: a driver 40 to 220 m away takes off in their vehicle, fast and reckless, marked red on the map.
-void startPursuit() {
-    if (!g_duty) return util::notify("Go on duty before taking a callout");
-    if (alive(g_pursuit)) return util::notify("Finish the current pursuit first (red on the map)");
+bool startPursuit(bool quiet = false) {
+    if (!g_duty) { util::notify("Go on duty before taking a callout"); return false; }
+    if (alive(g_pursuit)) { util::notify("Finish the current pursuit first (red on the map)"); return false; }
     const Vector3 at = myPos();
     const Vehicle mine = game::vehicle();
     std::vector<Vehicle> pool;
@@ -676,7 +698,10 @@ void startPursuit() {
         if (!alive(drv) || drv == game::me() || storyMission(drv) || bodyguards::isBodyguard(drv) || !PED::IS_PED_HUMAN(drv)) continue;
         pool.push_back(v);
     }
-    if (pool.empty()) return util::notify("Dispatch: no traffic around for a pursuit. Try a busier road");
+    if (pool.empty()) {
+        if (!quiet) util::notify("Dispatch: no traffic around for a pursuit. Try a busier road");
+        return false;
+    }
     const Vehicle v = pool[size_t(rand()) % pool.size()];
     const Ped drv = driverOf(v);
     g_pursuit = drv;
@@ -688,6 +713,7 @@ void startPursuit() {
     g_nextCallout = util::now() + 60.0 * g_calloutMinutes;
     util::notify("Dispatch: stolen vehicle fleeing %d m from you (red on the map). Stop it, then arrest the driver",
                  int(game::dist(game::coords(v), at)));
+    return true;
 }
 
 void clearPursuit(const char* why) {
@@ -703,8 +729,8 @@ void clearPursuit(const char* why) {
 // Random callouts: bank robbery, store robbery or vehicle pursuit.
 void callout() {
     const int r = rand() % 3;
-    if (r == 2 && !alive(g_pursuit)) return startPursuit();
-    startRobbery(r == 0);
+    if (r == 2 && !alive(g_pursuit) && startPursuit(true)) return;
+    startRobbery(r == 0);  // also when no car is around for a pursuit
 }
 
 int buildStations() {

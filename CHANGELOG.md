@@ -1,5 +1,16 @@
 # Notes de version
 
+## 1.11.2 — Interventions de braquage réparées
+
+- **Braquages** : la scène demandait un modèle d'otage qui n'existe pas dans cette version du jeu. Elle échouait donc à chaque fois, et le braqueur déjà apparu était retiré : on n'entendait que l'appel de la centrale. Désormais :
+  - les modèles utilisés existent bien dans le jeu ;
+  - un second modèle sert de secours pour chaque rôle ;
+  - le chargement a plus de temps et la scène est retentée 3 fois avant d'abandonner ;
+  - s'il manque le second braqueur ou l'otage, l'intervention se joue quand même avec le suspect armé.
+- **Appels aléatoires** : s'il n'y a pas de voiture pour une poursuite, la centrale envoie un braquage au lieu de ne rien donner.
+- **Textes de la centrale** : textes de poursuite corrigés en français.
+- **Pas encore testé en jeu.**
+
 ## 1.11.1 — Moins de RAM
 
 Mesuré sur la RTX 4060 de test, sans le jeu.
