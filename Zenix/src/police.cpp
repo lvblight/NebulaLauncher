@@ -1,4 +1,4 @@
-// Zenix - Police Mode (1.10.0): play as a police officer, in the spirit of LSPDFR on GTA V (an ergonomics idea only,
+// Zenix - Police Mode (1.11.0): play as a police officer, in the spirit of LSPDFR on GTA V (an ergonomics idea only,
 // none of its code or files). Built only on what Zenix already uses elsewhere:
 //   - on duty: Police Ignore You (player.cpp) plus a wanted level cleared every second;
 //   - stations: the police stations of Kerosene\locations.txt, teleport and a 60 m range for the locker;
@@ -45,8 +45,18 @@ int g_arrests = 0, g_callsDone = 0;
 int64_t g_earned = 0;
 double g_nextTick = 0, g_nextCallout = 0;
 
+// 1.11.0: traffic stops and tickets, backup officers, vehicle pursuits.
+Ped g_pursuit;                // the driver of the current pursuit callout
+int g_pursuitBlip = 0;
+std::vector<Ped> g_backup;    // officers following you
+std::vector<int> g_backupBlips;
+bool g_backupEngaged = false; // sent at the current robbery's armed suspect already
+int g_tickets = 0;
+
 constexpr float kStationRange = 60.f;
-constexpr int64_t kBookingPay = 500, kCalloutBonus = 1000;
+constexpr int64_t kBookingPay = 500, kCalloutBonus = 1000, kTicketPay = 150, kPursuitBonus = 1500;
+constexpr int kPursuitStyle = 1074528293 | 256 | 512 | 2097152;  // Auto Drive's "Aggressive" style: fast, cuts through
+constexpr int kCalmStyle = 786603;                               // Auto Drive's "Calm" style: obeys traffic
 
 struct Weapon { uint32_t hash; const char* name; };
 const Weapon kServiceWeapons[] = {
@@ -298,6 +308,7 @@ void book() {
     if (distTo(g_sus) > 25.f) return util::notify("Bring them with you (within 25 m)");
     const Ped booked = g_sus;
     const bool wasCall = booked == g_call || booked == g_call2;
+    const bool wasPursuit = booked == g_pursuit;
     Entity e = g_sus;
     dropBlip(g_susBlip);
     if (!game::deleteEntity(e)) return util::notify("The game kept them: try again in a moment");
@@ -310,6 +321,12 @@ void book() {
         if (booked == g_call2) { g_call2 = Ped{}; dropBlip(g_call2Blip); }
         pay += kCalloutBonus;
         finishRobberyIfReady();
+    }
+    if (wasPursuit) {
+        g_pursuit = Ped{};
+        dropBlip(g_pursuitBlip);
+        ++g_callsDone;
+        pay += kPursuitBonus;
     }
     util::notify("Booked at %s. Arrests: %d", st.name.c_str(), g_arrests);
     std::string why;
@@ -465,7 +482,230 @@ void finishRobberyIfReady() {
 
 // Every intervention is an actual bank / convenience-store robbery. The dispatch marker leads to the business;
 // suspects and a hostage are created when the player gets close enough for the scene to stream correctly.
-void callout() { startRobbery((rand() % 2) != 0); }
+// ---- 1.11.0: traffic stops, tickets, backup, pursuits -------------------------------------------------------------
+
+void blipFollow(const Ped& p, int& b, const char* style, const char* icon) {
+    dropBlip(b);
+    if (!engine::blips::available()) return;
+    b = engine::blips::addAt(toVec3(game::coords(p)), util::joaat(style));
+    if (!b) return;
+    engine::blips::setIcon(b, util::joaat(icon));
+    engine::blips::attach(b, toHandle(p));
+}
+
+void payOfficer(int64_t amount, const char* what) {
+    std::string why;
+    if (!wallet::creditSupported(&why)) return;
+    const std::string label = what;
+    jobs::post("Police pay", [amount, label] {
+        if (wallet::credit(game::me(), amount) == wallet::Result::Ok) {
+            g_earned += amount;
+            util::notify("Paid $%lld (%s)", (long long)amount, i18n::tr(label).c_str());
+        }
+    });
+}
+
+Ped driverOf(const Vehicle& v) { return toEntity(engine::vehicle::pedInSeat(toHandle(v), -1)); }
+
+// The vehicle to pull over: the one the person you aim at drives, else the nearest one with a driver ahead of you.
+Vehicle stopTargetVehicle() {
+    const Ped aimed = game::recentAimedPed(3.0);
+    if (alive(aimed) && engine::ped::inAnyVehicle(toHandle(aimed))) {
+        const Handle v = engine::ped::vehicleUsing(toHandle(aimed));
+        if (v.valid()) return toEntity(v);
+    }
+    const Vehicle mine = game::vehicle();
+    const Vector3 ahead = game::offset(game::me(), 0.f, 14.f, 0.f);
+    Vehicle best;
+    float bestDist = 1e9f;
+    for (const Vehicle& v : game::nearbyVehicles(35.f, 16)) {
+        if (!game::exists(v) || v == mine) continue;
+        const Ped d = driverOf(v);
+        if (!alive(d) || d == game::me()) continue;
+        const float dd = game::dist(game::coords(v), ahead);
+        if (dd < bestDist) { bestDist = dd; best = v; }
+    }
+    return best;
+}
+
+void trafficStop() {
+    if (!g_duty) return util::notify("Go on duty first");
+    const Vehicle v = stopTargetVehicle();
+    if (!game::exists(v)) return util::notify("No vehicle with a driver ahead of you (35 m): drive behind it, or aim at the driver");
+    const Ped driver = driverOf(v);
+    if (!alive(driver) || storyMission(driver)) return util::notify("That driver can't be stopped");
+    if (!(g_sus == driver)) forgetSuspect();
+    g_sus = driver;
+    hold(driver);
+    TASK::TASK_VEHICLE_TEMP_ACTION(driver, v, 27, 30000);  // brake and stay stopped for 30 s
+    VEHICLE::BRING_VEHICLE_TO_HALT(v, 6.f, 30, FALSE, FALSE);
+    g_step = 1;
+    blipOn(driver, g_susBlip, "blip_style_heat_vehicle");
+    util::notify("Traffic stop: the vehicle pulls over. Stop the Person orders the driver out; Give a Ticket ends the stop");
+}
+
+void giveTicket() {
+    if (!needSuspect()) return;
+    if (distTo(g_sus) > 8.f) return util::notify("Walk up to them to write the ticket (8 m)");
+    if (g_sus == g_call || g_sus == g_call2 || g_sus == g_pursuit)
+        return util::notify("A callout suspect is arrested, not ticketed: Cuff, then Book Them");
+    const Ped p = g_sus;
+    engine::ped::clearTasks(toHandle(p), false);
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, FALSE);
+    PED::SET_PED_KEEP_TASK(p, FALSE);
+    const Handle v = engine::ped::inAnyVehicle(toHandle(p)) ? engine::ped::vehicleUsing(toHandle(p)) : Handle{};
+    if (v.valid()) TASK::TASK_VEHICLE_DRIVE_WANDER(p, toEntity(v), 12.f, Hash(kCalmStyle), FALSE);
+    else TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
+    forgetSuspect();
+    ++g_tickets;
+    util::notify("Ticket written (%d this shift): they go on their way", g_tickets);
+    payOfficer(kTicketPay, "ticket");
+}
+
+// The stopped driver (not whoever you aim at): out of the vehicle, then hands up.
+void orderOut() {
+    if (!needSuspect()) return;
+    if (distTo(g_sus) > 12.f) return util::notify("Walk up to the vehicle first (12 m)");
+    hold(g_sus);
+    if (engine::ped::inAnyVehicle(toHandle(g_sus))) {
+        engine::ped::leaveVehicle(toHandle(g_sus));
+        util::notify("Step out of the vehicle! Use this again once they're out: hands up");
+    } else {
+        TASK::TASK_HANDS_UP(g_sus, 60000, game::me(), -1, 0);
+        util::notify("Police! Hands up");
+    }
+    if (g_step < 1) g_step = 1;
+}
+
+int backupAlive() {
+    int n = 0;
+    for (const Ped& p : g_backup) n += alive(p) ? 1 : 0;
+    return n;
+}
+
+// Worker fiber: two officers appear behind you and follow you. Their law role is removed (engine::ped::stripLaw),
+// as a police model kept as a follower otherwise turns on the player (KNOWN-LIMITS.md).
+void callBackup() {
+    if (!g_duty) return util::notify("Go on duty first");
+    if (backupAlive() >= 4) return util::notify("4 officers are already with you: Dismiss Backup first");
+    const uint64_t model = util::modelKey((rand() % 2) ? "ie_copsc_m_00" : "ie_copsc_f_00");
+    if (!game::loadModel(model, 4000)) {
+        game::releaseModel(model);
+        return util::notify("Couldn't load the officer model");
+    }
+    int made = 0;
+    for (int i = 0; i < 2; ++i) {
+        Vector3 pos = game::offset(game::me(), i ? 2.5f : -2.5f, -3.f, 0.f);
+        float z = 0.f;
+        if (game::groundZ(pos, &z)) pos.z = z + 0.1f;
+        Ped cop;
+        if (!game::createPed(model, pos, 0.f, &cop) || !alive(cop)) continue;
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(cop, TRUE, TRUE);
+        engine::ped::stripLaw(toHandle(cop));
+        hold(cop);
+        weapons::giveTo(cop, 0xC911BFE8u);
+        engine::ped::follow(toHandle(cop), toHandle(game::me()), engine::Vec3{i ? 1.8f : -1.8f, -2.5f, 0.f}, 2.f);
+        int b = 0;
+        blipFollow(cop, b, "blip_style_cop_persistent", "blip_npc");
+        g_backup.push_back(cop);
+        g_backupBlips.push_back(b);
+        ++made;
+    }
+    game::releaseModel(model);
+    if (!made) return util::notify("Backup couldn't be placed here");
+    util::notify("Backup on scene: %d officers follow you (blue on the map)", made);
+}
+
+// The suspect the backup goes after: the armed robber, the pursuit driver, else the person you stopped.
+Ped backupTarget() {
+    if (alive(g_call)) return g_call;
+    if (alive(g_call2)) return g_call2;
+    if (alive(g_pursuit) && !engine::ped::inAnyVehicle(toHandle(g_pursuit))) return g_pursuit;
+    if (alive(g_sus) && g_step < 2) return g_sus;
+    return Ped{};
+}
+
+void backupEngage() {
+    const Ped target = backupTarget();
+    if (!alive(target)) return util::notify("No suspect for the backup: stop someone or take a callout");
+    int sent = 0;
+    for (const Ped& cop : g_backup) {
+        if (!alive(cop)) continue;
+        engine::ped::clearTasks(toHandle(cop), false);
+        TASK::TASK_COMBAT_PED(cop, target, 0, 0, 0, 0);
+        ++sent;
+    }
+    if (!sent) return util::notify("No backup with you: Call Backup first");
+    util::notify("Backup: %d officers go after the suspect", sent);
+}
+
+void backupFollow() {
+    int n = 0;
+    for (size_t i = 0; i < g_backup.size(); ++i) {
+        const Ped& cop = g_backup[i];
+        if (!alive(cop)) continue;
+        engine::ped::clearTasks(toHandle(cop), false);
+        engine::ped::follow(toHandle(cop), toHandle(game::me()), engine::Vec3{(i % 2) ? 1.8f : -1.8f, -2.5f - float(i / 2), 0.f}, 2.f);
+        ++n;
+    }
+    util::notify(n ? "Backup: back on you" : "No backup with you: Call Backup first");
+}
+
+void dismissBackup() {
+    for (int& b : g_backupBlips) dropBlip(b);
+    for (const Ped& cop : g_backup)
+        if (game::exists(cop) && game::spawnedByKerosene(cop)) { Entity e = cop; game::deleteEntity(e); }
+    const bool any = !g_backup.empty();
+    g_backup.clear();
+    g_backupBlips.clear();
+    if (any) util::notify("Backup dismissed");
+}
+
+// A pursuit: a driver 40 to 220 m away takes off in their vehicle, fast and reckless, marked red on the map.
+void startPursuit() {
+    if (!g_duty) return util::notify("Go on duty before taking a callout");
+    if (alive(g_pursuit)) return util::notify("Finish the current pursuit first (red on the map)");
+    const Vector3 at = myPos();
+    const Vehicle mine = game::vehicle();
+    std::vector<Vehicle> pool;
+    for (const Vehicle& v : game::nearbyVehicles(220.f, 48)) {
+        if (!game::exists(v) || v == mine) continue;
+        const float d = game::dist(game::coords(v), at);
+        if (d < 40.f || d > 220.f) continue;
+        const Ped drv = driverOf(v);
+        if (!alive(drv) || drv == game::me() || storyMission(drv) || bodyguards::isBodyguard(drv) || !PED::IS_PED_HUMAN(drv)) continue;
+        pool.push_back(v);
+    }
+    if (pool.empty()) return util::notify("Dispatch: no traffic around for a pursuit. Try a busier road");
+    const Vehicle v = pool[size_t(rand()) % pool.size()];
+    const Ped drv = driverOf(v);
+    g_pursuit = drv;
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(drv, TRUE, TRUE);
+    hold(drv);
+    TASK::TASK_VEHICLE_DRIVE_WANDER(drv, v, 32.f, Hash(kPursuitStyle), FALSE);
+    TASK::SET_DRIVE_TASK_CRUISE_SPEED(drv, 32.f);
+    blipFollow(drv, g_pursuitBlip, "blip_style_heat_vehicle", "blip_npc_target");
+    g_nextCallout = util::now() + 60.0 * g_calloutMinutes;
+    util::notify("Dispatch: stolen vehicle fleeing %d m from you (red on the map). Stop it, then arrest the driver",
+                 int(game::dist(game::coords(v), at)));
+}
+
+void clearPursuit(const char* why) {
+    if (alive(g_pursuit) && !(g_pursuit == g_sus)) {
+        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(g_pursuit, FALSE);
+        PED::SET_PED_KEEP_TASK(g_pursuit, FALSE);
+    }
+    dropBlip(g_pursuitBlip);
+    g_pursuit = Ped{};
+    if (why) util::notify("Pursuit over: %s", i18n::tr(why).c_str());
+}
+
+// Random callouts: bank robbery, store robbery or vehicle pursuit.
+void callout() {
+    const int r = rand() % 3;
+    if (r == 2 && !alive(g_pursuit)) return startPursuit();
+    startRobbery(r == 0);
+}
 
 int buildStations() {
     const int id = ui::create("Police Stations", "police_stations");
@@ -570,14 +810,35 @@ int buildMenu() {
                 [] { startRobbery(true); })
         .action("Store Robbery", "Dispatch you to a nearby convenience store or market, with two suspects and a hostage.",
                 [] { startRobbery(false); })
-        .action("Random Robbery", "Dispatch chooses a nearby bank or store robbery.", [] { callout(); });
+        .action("Vehicle Pursuit", "A driver near you takes off in their vehicle: chase them, stop them and arrest the driver "
+                                   "($1,500 bonus at the station).", [] { startPursuit(); }).exp()
+        .action("Random Callout", "Dispatch chooses a bank robbery, a store robbery or a pursuit.", [] { callout(); });
+    const int backup = ui::create("Backup", "police_backup");
+    ui::get(backup)
+        .action("Call Backup", "Two officers appear behind you and follow you (up to 4). They only fight your suspects.",
+                [] { jobs::post("Police backup", [] { callBackup(); }); }).exp()
+        .action("Backup: Go After the Suspect", "The armed robber, the pursuit driver once out of the vehicle, or the person you stopped.",
+                [] { backupEngage(); }).exp()
+        .action("Backup: Follow Me", "The officers come back and follow you.", [] { backupFollow(); }).exp()
+        .action("Dismiss Backup", "The officers leave.", [] { dismissBackup(); })
+        .info("Officers With You", "Backup officers still standing.", [] { return util::fmt("%d", backupAlive()); });
+    const int traffic = ui::create("Traffic Stop", "police_traffic");
+    ui::get(traffic)
+        .action("Pull Over the Vehicle", "The vehicle ahead of you (35 m), or the one whose driver you aim at, brakes and stops.",
+                [] { trafficStop(); }).exp()
+        .action("Order Out, Hands Up", "The stopped driver steps out of the vehicle; use it again for hands up.", [] { orderOut(); }).exp()
+        .action("Search", "What they really carry (their weapons).", [] { search(); })
+        .action("Give a Ticket", "Ends the stop: they drive or walk off, and the game pays you $150.", [] { giveTicket(); }).exp()
+        .action("Cuff", "Arrest them instead: they stay put with their hands up.", [] { cuff(); });
     const int id = ui::create("Police Mode", "police");
     ui::get(id)
         .toggle("On Duty", &g_duty, "You're a police officer: the police ignore you and your wanted level stays at 0. Off "
                                     "puts Police Ignore You back as it was.", [] { dutyChanged(); }).noSave()
         .link("Police Stations", stations, "Every police and sheriff station, nearest first: teleport there.")
         .link("Station Locker", locker, "Call a real desk officer at the station, talk to them, and use the uniform, weapons and vehicle locker.")
-        .link("Dispatch Calls", dispatch, "Bank and store robberies with two suspects, a hostage, and objectives at the scene.")
+        .link("Dispatch Calls", dispatch, "Bank and store robberies with two suspects and a hostage, and vehicle pursuits.")
+        .link("Traffic Stop", traffic, "Pull a vehicle over, order the driver out, search, ticket or arrest.")
+        .link("Backup", backup, "Officers who follow you and go after your suspects.")
         .action("Stop the Person", "Aim at someone (or face them): hands up. A driver steps out of the vehicle first.",
                 [] { stopPerson(); })
         .action("Search", "What they really carry (their weapons).", [] { search(); })
@@ -597,8 +858,9 @@ int buildMenu() {
             return util::fmt(i18n::tr("%d suspects remaining; hostage %s").c_str(), int(alive(g_call)) + int(alive(g_call2)),
                              g_hostageSafe ? i18n::tr("safe").c_str() : alive(g_hostage) ? i18n::tr("held").c_str() : i18n::tr("down").c_str());
         })
-        .info("Shift", "Arrests and callouts since the game started, and what the force paid you.", [] {
-            return util::fmt("%d arrests, %d callouts, $%lld", g_arrests, g_callsDone, (long long)g_earned);
+        .info("Shift", "Arrests, tickets and callouts since the game started, and what the force paid you.", [] {
+            return util::fmt(i18n::tr("%d arrests, %d tickets, %d callouts, $%lld").c_str(), g_arrests, g_tickets, g_callsDone,
+                             (long long)g_earned);
         });
     return id;
 }
@@ -651,7 +913,28 @@ void tick(double now) {
             clearRobbery(true, "abandoned");
         }
     }
-    if (g_duty && g_callouts && !g_robbery && now >= g_nextCallout) {
+    if (g_pursuit.valid()) {
+        if (!alive(g_pursuit)) {
+            const bool existed = game::exists(g_pursuit);
+            if (existed) ++g_callsDone;
+            if (g_sus == g_pursuit) forgetSuspect();
+            clearPursuit(existed ? "suspect down" : nullptr);
+        } else if (!(g_sus == g_pursuit) && distTo(g_pursuit) > 700.f) {
+            clearPursuit("the suspect got away");
+        }
+    }
+    for (size_t i = 0; i < g_backup.size();) {
+        if (alive(g_backup[i])) { ++i; continue; }
+        if (i < g_backupBlips.size()) { dropBlip(g_backupBlips[i]); g_backupBlips.erase(g_backupBlips.begin() + long(i)); }
+        g_backup.erase(g_backup.begin() + long(i));
+    }
+    if (!g_robbery) g_backupEngaged = false;
+    else if (g_sceneSpawned && !g_backupEngaged && backupAlive() > 0 && alive(g_call) &&
+             game::dist(myPos(), g_robberySite) < 100.f) {
+        g_backupEngaged = true;  // once per scene: the backup goes after the armed robber by itself
+        backupEngage();
+    }
+    if (g_duty && g_callouts && !g_robbery && !alive(g_pursuit) && now >= g_nextCallout) {
         g_nextCallout = now + 60.0 * g_calloutMinutes;
         callout();
     }
@@ -676,6 +959,11 @@ void reset() {
     dropBlip(g_susBlip);
     clearRobberyBlips();
     dropBlip(g_deskBlip);
+    dismissBackup();
+    dropBlip(g_pursuitBlip);
+    g_pursuit = Ped{};
+    g_backupEngaged = false;
+    g_tickets = 0;
     for (uint64_t key : g_preloaded) game::releaseModel(key);
     g_preloaded.clear();
     g_preloadReadyReported = false;

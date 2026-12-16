@@ -375,6 +375,8 @@ function Repair-ShaderReplace {
 
 # VODKA's F9 / F10 / pipeline banner take the launcher palette from LARP_OVERLAY_THEME (preset;token=#hex).
 function Get-OverlayThemeEnv {
+    # Ember theme: VODKA's own "ember" preset (launcher/src/theme.css), so F9 / F10 match the launcher.
+    if ($script:UiTheme -eq 'ember') { return 'ember;bg=#0C0B0A;bg-elevated=#141210;surface=#1C1917;surface-hover=#26221F;border=#2A2522;border-strong=#433B35;fg=#F5F2EE;fg-muted=#A89F96;fg-subtle=#736A62;accent=#F97316;accent-fg=#140900;ok=#4ADE80;warn=#FBBF24;danger=#F87171' }
     return 'obsidian;bg=#0B111A;bg-elevated=#121A27;surface=#171F2C;surface-hover=#1E2735;border=#2D3C53;border-strong=#414D69;fg=#F3F6FA;fg-muted=#B2BECE;fg-subtle=#8C9BB0;accent=#62D8C8;accent-fg=#0B111A;ok=#6FE0C8;warn=#EDB7CA;danger=#EA7694'
 }
 
@@ -1481,6 +1483,62 @@ function Get-GameProcess {
     @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(vodka|game_scarlett_master|gta6)$' })
 }
 
+$script:UiThemePath = Join-Path $script:AppDataPath 'ui-theme.txt'
+$script:UiTheme = 'ember'
+try { if (Test-Path -LiteralPath $script:UiThemePath) { $savedTheme = ([IO.File]::ReadAllText($script:UiThemePath)).Trim(); if ($savedTheme -in @('ember','hologramme')) { $script:UiTheme = $savedTheme } } } catch { }
+$script:ThemeCache = @{}
+
+# Ember palette, from VODKA 0.7.6 launcher/src/theme.css ("ember"): warm neutrals (hue 30) and accent #F97316.
+# Status colours (green, yellow, red) keep their meaning and are not changed.
+function Convert-ThemeColor([string]$Color) {
+    if ($script:UiTheme -ne 'ember' -or [string]::IsNullOrWhiteSpace($Color) -or $Color[0] -ne '#') { return $Color }
+    if ($script:ThemeCache.ContainsKey($Color)) { return $script:ThemeCache[$Color] }
+    $hex = $Color.Substring(1)
+    if ($hex.Length -eq 6) { $alpha = 'FF' } elseif ($hex.Length -eq 8) { $alpha = $hex.Substring(0,2); $hex = $hex.Substring(2) } else { return $Color }
+    $r = [Convert]::ToInt32($hex.Substring(0,2),16) / 255.0; $g = [Convert]::ToInt32($hex.Substring(2,2),16) / 255.0; $b = [Convert]::ToInt32($hex.Substring(4,2),16) / 255.0
+    $max = [Math]::Max($r,[Math]::Max($g,$b)); $min = [Math]::Min($r,[Math]::Min($g,$b)); $l = ($max + $min) / 2; $d = $max - $min
+    $h = 0.0; $s = 0.0
+    if ($d -gt 0.0001) {
+        $s = if ($l -gt 0.5) { $d / (2 - $max - $min) } else { $d / ($max + $min) }
+        if ($max -eq $r) { $h = (($g - $b) / $d) % 6 } elseif ($max -eq $g) { $h = ($b - $r) / $d + 2 } else { $h = ($r - $g) / $d + 4 }
+        $h = $h * 60; if ($h -lt 0) { $h += 360 }
+    }
+    $status = ($s -ge 0.35) -and ($h -lt 35 -or $h -ge 345 -or ($h -ge 35 -and $h -lt 160))
+    if ($status -and $l -ge 0.32) { $script:ThemeCache[$Color] = $Color; return $Color }
+    if ($l -lt 0.32 -or $l -ge 0.78 -or $s -lt 0.35) { $nh = 30.0; $ns = [Math]::Min($s,0.10) + 0.04 }   # structure and text: warm neutral
+    else { $nh = 25.0; $ns = [Math]::Max(0.80,[Math]::Min(0.95,$s)) }                                   # accent: VODKA orange
+    $c = (1 - [Math]::Abs(2 * $l - 1)) * $ns; $x = $c * (1 - [Math]::Abs((($nh / 60) % 2) - 1)); $m = $l - $c / 2
+    $rgb = if ($nh -lt 60) { @($c,$x,0) } else { @($x,$c,0) }
+    $out = '#' + $alpha + (($rgb | ForEach-Object { '{0:X2}' -f [int][Math]::Round([Math]::Max(0.0,[Math]::Min(1.0,[double]$_ + $m)) * 255.0) }) -join '')
+    $script:ThemeCache[$Color] = $out
+    return $out
+}
+function ThemeColor([int[]]$Argb) {
+    $c = if ($Argb.Count -eq 4) { [System.Windows.Media.Color]::FromArgb($Argb[0],$Argb[1],$Argb[2],$Argb[3]) } else { [System.Windows.Media.Color]::FromRgb($Argb[0],$Argb[1],$Argb[2]) }
+    if ($script:UiTheme -ne 'ember') { return $c }
+    return [System.Windows.Media.Color]([System.Windows.Media.ColorConverter]::ConvertFromString((Convert-ThemeColor $c.ToString())))
+}
+function Convert-ThemeXaml([string]$Xaml) {
+    if ($script:UiTheme -ne 'ember') { return $Xaml }
+    $Xaml = [regex]::Replace($Xaml,'#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6})\b',{ param($m) Convert-ThemeColor $m.Value.ToUpperInvariant() })
+    $Xaml = $Xaml.Replace('CornerRadius="2,12,2,12"','CornerRadius="8"').Replace('CornerRadius="2,8,2,8"','CornerRadius="6"')
+    $Xaml = [regex]::Replace($Xaml,'(<DropShadowEffect[^>]*?Opacity=")([0-9.]+)(")',{ param($m) $m.Groups[1].Value + ([double]::Parse($m.Groups[2].Value,[Globalization.CultureInfo]::InvariantCulture) * 0.3).ToString('0.##',[Globalization.CultureInfo]::InvariantCulture) + $m.Groups[3].Value })
+    return $Xaml.Replace('FontFamily="Bahnschrift"','FontFamily="Segoe UI Variable Display, Segoe UI"')
+}
+# Main window in Ember: only the accent and background colours are swapped (a full conversion of this window
+# left white patches over the background picture in WPF; pages and controls are converted by Convert-ThemeXaml).
+function Convert-MainWindowXaml([string]$Xaml) {
+    if ($script:UiTheme -ne 'ember') { return $Xaml }
+    foreach ($pair in @(@('39F0FF','F97316'),@('8B6CFF','EA580C'),@('8CF6FF','FDBA74'),@('5FD9EA','FB923C'),@('7FCFDD','FB923C'),@('4FA9BA','C2410C'),@('E6FBFF','F5F2EE'),@('F3FDFF','F5F2EE'),@('03050B','0C0B0A'),@('03060D','0C0B0A'),@('061424','141210'),@('110A26','1C1917'),@('03070F','0C0B0A'),@('10082A','141210'),@('102A3A','1C1917'),@('1B2230','1C1917'),@('344158','433B35'),@('382735','2A1D18'),@('604456','5A3A2A'))) {
+        $Xaml = $Xaml.Replace($pair[0],$pair[1])
+    }
+    return $Xaml.Replace('CornerRadius="2,8,2,8"','CornerRadius="6"')
+}function Set-UiTheme([string]$Theme) {
+    New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
+    [IO.File]::WriteAllText($script:UiThemePath,$Theme,$script:Utf8NoBom)
+    [void][System.Windows.MessageBox]::Show(('Thème « ' + $(if ($Theme -eq 'ember') { 'Ember (style VODKA)' } else { 'Hologramme' }) + ' » enregistré. Il s''affiche au prochain démarrage de Nebula.'),'Nebula Launcher','OK','Information')
+}
+
 $script:ColorMap = @{
     '#101B2A'='#17111C'; '#111B2A'='#1A1420'; '#111E2B'='#1C1421'; '#0A1421'='#15101C'; '#0A1420'='#15101C'; '#0A1320'='#15101C'; '#0B1421'='#17111D'; '#0B1420'='#17111D'; '#142031'='#201824'; '#142338'='#241427'; '#14283A'='#2A1728'; '#101827'='#17101C'; '#101A28'='#17101C'; '#10243C'='#211227'; '#0C1A2A'='#17101D'; '#0B1B2A'='#160B1B'; '#080F1A'='#0C0810'; '#07101C'='#0B0711'; '#07101A'='#0B0711'; '#0D1725'='#170D1C'; '#131326'='#271122'; '#1A2030'='#211725'; '#172A3B'='#29192D'; '#1D5362'='#A62D64'; '#26384B'='#423149'; '#263A4D'='#423149'; '#2B3C4F'='#423149'; '#34485C'='#503A54'; '#2A3A4B'='#49354D'; '#1D2D3E'='#3D2A42'; '#2C4054'='#493249'; '#17283A'='#3A2439'; '#1B2B3C'='#3C263B'; '#3A938B'='#D84890'; '#397D7A'='#D84890'; '#3C9C91'='#F55DA4'; '#17484A'='#702343'; '#193943'='#54213E'; '#154445'='#48203A'; '#161E2B'='#241523'; '#503141'='#6E3150'; '#2A1D2A'='#3B1A2A'; '#483454'='#572A51'; '#743A67'='#8E3974'; '#326F83'='#6A3167'; '#00743A'='#8E3974';
     '#58DCC8'='#FF65A8'; '#60DFCE'='#FF73B7'; '#8AF0DE'='#FFABD0'; '#7BE6D6'='#FF8FC4'; '#68E8D6'='#FF5FA2'; '#69D8D0'='#FF5FA2'; '#68DCD0'='#FF6AAE'; '#56D6D0'='#FF61A7'; '#79EFDC'='#FFB3D2'; '#79C1B5'='#FB7FB4'; '#8BD7D0'='#FFB4D3'; '#74AAA9'='#B06D8F'; '#42D5C2'='#FF5FA2'; '#84D9C9'='#FF85BE'; '#6EDBCB'='#FF7AB6'; '#6FE0C8'='#FF82BA'; '#75DACA'='#FF99C7'; '#87DCCD'='#FF91C4'; '#61DCC9'='#FF7EB8'; '#7C91A6'='#B7A5B6'; '#62778D'='#A08FA5'; '#61758A'='#A08FA5'; '#73869A'='#A998A8'; '#8294A7'='#A998A8'; '#8596A8'='#A998A8'; '#899BAD'='#AE9BAE'; '#91A5B8'='#B6A5B5'; '#95A6B8'='#B7A7B7'; '#A6B7C7'='#C0AFC0'; '#A8B7C6'='#BDAEBC'; '#A8B7C7'='#BDAEBC'; '#A9B8C6'='#C2B2C1'; '#AAB8C6'='#C2B2C1'; '#AFC2D2'='#CDBBCC'; '#B6C5D2'='#D1C0CF'; '#B8C8D6'='#D0BFCE'; '#B9C9D6'='#D1C2D0'; '#BBC8D6'='#D0C0CE'; '#C0CCD8'='#DDCAD8'; '#C1CEDA'='#DDCAD8'; '#C5D0DC'='#DDCDD9'; '#D1A889'='#E7A8BF'; '#D5E0EA'='#E7DDE6'; '#D7E2EC'='#F0E5EF'; '#E1E9F1'='#F6EDF5'; '#E1EAF2'='#F6EDF5'; '#E4FFF8'='#FFF2FA'; '#E5EDF5'='#F7F1F6'; '#E7EDF5'='#F7F1F6'; '#E8F0F7'='#F4ECF3'; '#EDF4FA'='#F7EFF6'; '#EEF4FA'='#F7EFF6'; '#F0F5F9'='#FFF7FC'; '#F1F6FA'='#FFF7FC'; '#F3F7FB'='#FFF7FC'; '#F4F7FB'='#FFF7FC'; '#FFBF98'='#FF9BBA'; '#FFBD96'='#FF9BBA'; '#FF9D8F'='#FF6D96'; '#FFD18D'='#F6B1D0';
@@ -1511,6 +1569,7 @@ $script:ModernColorMap = @{
 function Brush([string]$Color) {
     if ($script:ColorMap.ContainsKey($Color)) { $Color = $script:ColorMap[$Color] }
     if ($script:ModernColorMap.ContainsKey($Color)) { $Color = $script:ModernColorMap[$Color] }
+    $Color = Convert-ThemeColor $Color
     $converter=New-Object System.Windows.Media.BrushConverter
     return $converter.ConvertFromString($Color)
 }
@@ -1523,7 +1582,7 @@ function Txt([string]$Text,[double]$Size=13,[string]$Color='#E5EDF5',[string]$We
         'SemiBold' { $t.FontWeight = [System.Windows.FontWeights]::SemiBold }
         default { $t.FontWeight = [System.Windows.FontWeights]::Normal }
     }
-    $t.FontFamily = [System.Windows.Media.FontFamily]::new($(if ($Weight -in @('Bold','SemiBold')) { 'Bahnschrift, Segoe UI' } else { 'Segoe UI' }))
+    $t.FontFamily = [System.Windows.Media.FontFamily]::new($(if ($Weight -in @('Bold','SemiBold')) { if ($script:UiTheme -eq 'ember') { 'Segoe UI Variable Display, Segoe UI' } else { 'Bahnschrift, Segoe UI' } } else { 'Segoe UI' }))
     $t.TextWrapping = 'Wrap'
     return $t
 }
@@ -1535,23 +1594,24 @@ function Panel([double]$Padding=20) {
     $b.Margin = [System.Windows.Thickness]::new(0,0,12,12)
     $glass = New-Object System.Windows.Media.LinearGradientBrush
     $glass.StartPoint = [System.Windows.Point]::new(0,0); $glass.EndPoint = [System.Windows.Point]::new(1,1)
-    [void]$glass.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(230,9,20,34),0))
-    [void]$glass.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(220,8,10,24),1))
+    [void]$glass.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(230,9,20,34)),0))
+    [void]$glass.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(220,8,10,24)),1))
     $glass.Freeze()
     if ($null -eq $script:PanelEdge) {
         $script:PanelEdge = New-Object System.Windows.Media.LinearGradientBrush; $script:PanelEdge.StartPoint = [System.Windows.Point]::new(0,0); $script:PanelEdge.EndPoint = [System.Windows.Point]::new(1,1)
-        [void]$script:PanelEdge.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(170,57,240,255),0))
-        [void]$script:PanelEdge.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(40,57,240,255),0.45))
-        [void]$script:PanelEdge.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(150,139,108,255),1))
+        [void]$script:PanelEdge.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(170,57,240,255)),0))
+        [void]$script:PanelEdge.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(40,57,240,255)),0.45))
+        [void]$script:PanelEdge.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(150,139,108,255)),1))
         $script:PanelEdge.Freeze()
     }
     $b.Background = $glass; $b.BorderBrush = $script:PanelEdge; $b.BorderThickness = [System.Windows.Thickness]::new(1)
     if ($null -eq $script:PanelGlow) {
         $script:PanelGlow = New-Object System.Windows.Media.Effects.DropShadowEffect
-        $script:PanelGlow.Color = [System.Windows.Media.Color]::FromRgb(57,240,255); $script:PanelGlow.BlurRadius = 22; $script:PanelGlow.ShadowDepth = 0; $script:PanelGlow.Opacity = 0.16
+        $script:PanelGlow.Color = (ThemeColor @(57,240,255)); $script:PanelGlow.BlurRadius = 22; $script:PanelGlow.ShadowDepth = 0; $script:PanelGlow.Opacity = 0.16
         $script:PanelGlow.Freeze()
     }
     $b.Effect = $script:PanelGlow
+    if ($script:UiTheme -eq 'ember') { $b.CornerRadius = [System.Windows.CornerRadius]::new(10); $b.Effect = $null }
     return $b
 }
 
@@ -1560,14 +1620,18 @@ function Button([string]$Label,[scriptblock]$Click,[bool]$Primary=$false) {
     $b.Content = $Label; $b.Padding = [System.Windows.Thickness]::new(16,10,16,10)
     $b.Margin = [System.Windows.Thickness]::new(0,0,9,8); $b.BorderThickness = [System.Windows.Thickness]::new(1)
     if ($Primary) {
-        $accentFill = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromRgb(0x0A,0x8F,0xB0),[System.Windows.Media.Color]::FromRgb(0x6A,0x4C,0xE8),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,1))
+        $accentFill = [System.Windows.Media.LinearGradientBrush]::new((ThemeColor @(0x0A,0x8F,0xB0)),(ThemeColor @(0x6A,0x4C,0xE8)),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,1))
         $accentFill.Freeze(); $b.Background = $accentFill
-        $btnGlow = New-Object System.Windows.Media.Effects.DropShadowEffect; $btnGlow.Color = [System.Windows.Media.Color]::FromRgb(57,240,255); $btnGlow.BlurRadius = 18; $btnGlow.ShadowDepth = 0; $btnGlow.Opacity = 0.35; $b.Effect = $btnGlow
-    } else { $b.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(200,10,24,38)) }
-    $b.BorderBrush = [System.Windows.Media.SolidColorBrush]::new($(if($Primary){[System.Windows.Media.Color]::FromRgb(0x8C,0xF6,0xFF)}else{[System.Windows.Media.Color]::FromRgb(0x1F,0x4A,0x5E)}))
-    $b.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if($Primary){[System.Windows.Media.Color]::FromRgb(255,255,255)}else{[System.Windows.Media.Color]::FromRgb(0xBF,0xEE,0xF6)}))
+        $btnGlow = New-Object System.Windows.Media.Effects.DropShadowEffect; $btnGlow.Color = (ThemeColor @(57,240,255)); $btnGlow.BlurRadius = 18; $btnGlow.ShadowDepth = 0; $btnGlow.Opacity = 0.35; $b.Effect = $btnGlow
+    } else { $b.Background = [System.Windows.Media.SolidColorBrush]::new((ThemeColor @(200,10,24,38))) }
+    $b.BorderBrush = [System.Windows.Media.SolidColorBrush]::new($(if($Primary){(ThemeColor @(0x8C,0xF6,0xFF))}else{(ThemeColor @(0x1F,0x4A,0x5E))}))
+    $b.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if($Primary){(ThemeColor @(255,255,255))}else{(ThemeColor @(0xBF,0xEE,0xF6))}))
     $b.FontWeight = [System.Windows.FontWeights]::SemiBold; $b.Cursor = [System.Windows.Input.Cursors]::Hand
     $b.FontFamily = [System.Windows.Media.FontFamily]::new('Bahnschrift, Segoe UI'); $b.FontSize = 12.5
+    if ($script:UiTheme -eq 'ember') {
+        $b.FontFamily = [System.Windows.Media.FontFamily]::new('Segoe UI Variable Display, Segoe UI'); $b.FontWeight = [System.Windows.FontWeights]::SemiBold
+        if ($Primary) { $b.Background = Brush '#F97316'; $b.Foreground = Brush '#140900'; $b.BorderBrush = Brush '#F97316'; $b.Effect = $null }
+    }
     $b.MinHeight=40; $b.FocusVisualStyle=$null
     if ($null -eq $script:ModernButtonTemplate) {
         $template = @'
@@ -1582,7 +1646,7 @@ function Button([string]$Label,[scriptblock]$Click,[bool]$Primary=$false) {
   </ControlTemplate.Triggers>
 </ControlTemplate>
 '@
-        $script:ModernButtonTemplate = [System.Windows.Markup.XamlReader]::Parse($template)
+        $script:ModernButtonTemplate = [System.Windows.Markup.XamlReader]::Parse((Convert-ThemeXaml $template))
     }
     $b.Template=$script:ModernButtonTemplate
     $handler = {
@@ -1631,7 +1695,7 @@ function Set-DarkCombo($Combo) {
   </ControlTemplate.Triggers>
 </ControlTemplate>
 "@
-        $script:DarkComboTemplate = [System.Windows.Markup.XamlReader]::Parse($xaml)
+        $script:DarkComboTemplate = [System.Windows.Markup.XamlReader]::Parse((Convert-ThemeXaml $xaml))
         $itemXaml = @"
 <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="{x:Type ComboBoxItem}">
   <Setter Property="Foreground" Value="#E3E9F0"/>
@@ -1648,7 +1712,7 @@ function Set-DarkCombo($Combo) {
   </Setter>
 </Style>
 "@
-        $script:DarkComboItemStyle = [System.Windows.Markup.XamlReader]::Parse($itemXaml)
+        $script:DarkComboItemStyle = [System.Windows.Markup.XamlReader]::Parse((Convert-ThemeXaml $itemXaml))
     }
     $Combo.Template = $script:DarkComboTemplate
     $Combo.ItemContainerStyle = $script:DarkComboItemStyle
@@ -1900,6 +1964,33 @@ function Get-VramGuard {
 # One click for cards of 8 GB or less: keeps ray tracing (VODKA 0.7.6 fixed its memory use) and the sharp
 # picture, and removes what fills the card first: full textures, output above the screen, DLAA, the RR model.
 # The engine targets a lower card budget (--card-budget) so its streaming gives memory back before it overflows.
+# One click for 8 GB cards at 1440p: less VRAM, sharper picture, more real frames, less latency.
+# What weighs most on an 8 GB card in VODKA 0.7.6 is hardware ray tracing (BVH in VRAM, GPU time) and
+# Frame Generation 3x/4x (buffers, and on RTX 40 three generated frames for one real frame). Without them,
+# the memory goes back to the textures (1 level down instead of 2), and the real frame rate rises, which is
+# what lowers latency. DLSS stays on (Quality); sharpening 0.3 instead of 1 avoids halos and shimmer.
+function Apply-SharpFluidProfile {
+    $set = { param($k,$v) if ($script:Controls.ContainsKey($k) -and $script:Controls[$k] -is [System.Windows.Controls.ComboBox] -and $script:Controls[$k].IsEnabled) { Select-Combo $script:Controls[$k] $v } }
+    & $set 'rt' 'off'
+    & $set 'texture_detail' '1 level down'
+    & $set 'upscaler' 'dlss'
+    & $set 'upscaler_mode' 'quality'
+    & $set 'upscaler_sharpening' '0.3'
+    & $set 'upscaler_sharpener' 'rcas'
+    & $set 'mipBias' 'auto'
+    & $set 'ray_reconstruction' 'off'
+    & $set 'neural_rendering' 'off'
+    $fgNow = if ($script:Controls.ContainsKey('frame_generation')) { Get-ComboValue $script:Controls.frame_generation } else { 'off' }
+    if ($fgNow -in @('3x','4x')) { & $set 'frame_generation' '2x' }
+    & $set 'reflex' 'boost'
+    & $set 'crowd_density' '1.0'
+    & $set 'vramReserveMb' '1024'
+    foreach ($key in @('motion_blur','depth_of_field','heat_haze')) { & $set $key 'off' }
+    $script:VramTrimUndo = @()
+    Update-VramGuard
+    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Net + fluide sélectionné : ray tracing coupé (le plus gros poids en VRAM et en temps GPU sur 8 Go), textures 1 niveau en moins au lieu de 2 (plus nettes), DLSS Quality gardé, netteté 0.3 au lieu de 1 (pas de halos ni de scintillement), Frame Generation 2× au lieu de 3×/4× (moins de latence), Reflex Boost, foule 100 %, réserve 1 Go, flous coupés. Éclairage plus simple sans ray tracing. Rien n''est écrit avant « Appliquer ».' }
+}
+
 function Apply-SmallVramGuard {
     $hw = $script:HardwareProfile
     if ($script:Controls.ContainsKey('texture_detail') -and (Get-ComboValue $script:Controls.texture_detail) -in @('full','default')) { Select-Combo $script:Controls.texture_detail '1 level down' }
@@ -1914,12 +2005,120 @@ function Apply-SmallVramGuard {
     if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Garde-fou ' + [int]$hw.VramGb + ' Go sélectionné : textures 1 niveau en moins (≈ −75 % sur les textures proches selon VODKA), sortie pas plus grande que l''écran, Quality au lieu de DLAA, Ray Reconstruction coupée, reflets ultra → élevés, budget VRAM du moteur abaissé de 1 Go (--card-budget), netteté des textures NVIDIA. Ray tracing et image nette gardés. Rien n''est écrit avant « Appliquer ».' }
 }
 
+function Get-VramFit([hashtable]$Override = @{}) {
+    $hw = $script:HardwareProfile
+    $get = { param($k,$d) if ($Override.ContainsKey($k)) { return [string]$Override[$k] }; if ($script:Controls.ContainsKey($k)) { $v = Get-ComboValue $script:Controls[$k]; if ([string]::IsNullOrWhiteSpace($v)) { $d } else { $v } } else { $d } }
+    $console = & $get 'console' ([string]$script:Config.launch.console); $x = $console -eq 'series-x'
+    $res = & $get 'resolution' ([string]$script:Config.launch.resolution)
+    $ultra = if ($script:Controls.ContainsKey('ultrawide')) { [bool]$script:Controls.ultrawide.IsChecked } else { [bool]$script:Config.launch.ultrawide }
+    $outW = [int]$hw.DisplayWidth; $outH = [int]$hw.DisplayHeight
+    $sent = Get-LaunchResolution ([pscustomobject]@{ resolution=$res; ultrawide=$ultra })
+    if ($sent -match '^(\d+)x(\d+)$') { $outW = [int]$Matches[1]; $outH = [int]$Matches[2] }
+    $nvidia = [bool]$hw.IsNvidiaRtx
+    $up = & $get 'upscaler' 'default'
+    $dlss = $nvidia -and $up -in @('dlss','default')
+    $mode = & $get 'upscaler_mode' 'default'
+    $eff = if ($mode -in @('default','auto')) { if ($x) { 'performance' } else { 'quality' } } else { $mode }
+    $fgSel = & $get 'frame_generation' 'off'
+    $fg = switch ($fgSel) { '2x' { 45 } '3x' { 60 } '4x' { 75 } default { 0 } }
+    $segs = New-Object 'System.Collections.Generic.List[object]'
+    $add = { param($id,$label,$cost,$kind) if ($cost -gt 0) { [void]$segs.Add([pscustomobject]@{ Id=$id; Label=$label; Cost=[int]$cost; Kind=$kind }) } }
+    & $add 'console' $(if ($x) { 'Base Series X' } else { 'Base Series S' }) $(if ($x) { 570 } else { 540 }) 'base'
+    $pixels = [double]$outW * $outH
+    $outCost = if ($pixels -le 0) { 0 } elseif ($pixels -le 3686400) { [Math]::Round([Math]::Max(0.0,$pixels - 2073600) * 50 / 1612800) } else { 50 + [Math]::Round(($pixels - 3686400) * 60 / 4608000) }
+    & $add 'resolution' ("Sortie ${outW}×${outH}") $outCost 'base'
+    if ($dlss -and (& $get 'ray_reconstruction' 'default') -eq 'on') { & $add 'ray_reconstruction' 'Ray Reconstruction' 90 'experimental' }
+    if ($nvidia -and $up -ne 'off' -and (& $get 'neural_rendering' 'default') -eq 'on') { & $add 'neural_rendering' 'Neural Rendering (DLSS 5)' 80 'experimental' }
+    & $add 'frame_generation' ('Frame Generation ' + $fgSel) $fg 'feature'
+    if ($nvidia -and $up -ne 'off' -and (& $get 'frame_warp' 'default') -eq 'on' -and ($fg -eq 0 -or (& $get 'frame_generator' 'default') -in @('default','dlss'))) { & $add 'frame_warp' 'Reflex 2 Frame Warp' 25 'experimental' }
+    if ($dlss) { & $add 'upscaler_mode' ('Mode DLSS ' + $eff) $(switch ($eff) { 'quality' { 15 } 'ultra quality' { 30 } 'native' { 45 } default { 0 } }) 'feature' }
+    $estimate = 0; foreach ($s in $segs) { $estimate += $s.Cost }
+    $total = [int][Math]::Round([double]$hw.VramGb * 100)
+    $budget = [int][Math]::Round($total * 88 / 100)
+    $over = $budget -gt 0 -and $estimate -ge $budget
+    $tight = $budget -gt 0 -and $estimate + 55 -ge $budget
+    $verdict = if ($over) { 'over' } elseif ($tight) { 'tight' } else { 'fits' }
+    return [pscustomobject]@{ Verdict=$verdict; Estimate=$estimate; Budget=$budget; Total=$total; Segments=$segs; IsSeriesX=$x; Values=@{} }
+}
+
+# VODKA's trim order: the costliest optional features first; DLSS itself is never switched off.
+$script:VramTrimOrder = @(@('neural_rendering','off','Neural Rendering'),@('ray_reconstruction','off','Ray Reconstruction'),@('frame_warp','off','Frame Warp'),@('frame_generation','off','Frame Generation'),@('upscaler_mode','performance','Mode DLSS Performance'),@('console','series-s','Profil Series S'))
+$script:VramTrimUndo = @()
+function Get-VramTrimPlan {
+    $plan = New-Object 'System.Collections.Generic.List[object]'
+    $override = @{}
+    $fit = Get-VramFit $override
+    foreach ($step in $script:VramTrimOrder) {
+        if ($fit.Verdict -ne 'over') { break }
+        $key = $step[0]
+        if (-not $script:Controls.ContainsKey($key) -or -not $script:Controls[$key].IsEnabled) { continue }
+        if (-not ($fit.Segments | Where-Object { $_.Id -eq $key })) { continue }
+        $override[$key] = $step[1]
+        [void]$plan.Add([pscustomobject]@{ Key=$key; To=$step[1]; Label=$step[2] })
+        $fit = Get-VramFit $override
+    }
+    return [pscustomobject]@{ Steps=$plan; After=$fit }
+}
+function Invoke-VramTrim {
+    $plan = Get-VramTrimPlan
+    if ($plan.Steps.Count -eq 0) { return }
+    $undo = @()
+    foreach ($s in $plan.Steps) { $undo += ,@($s.Key,(Get-ComboValue $script:Controls[$s.Key])); Select-Combo $script:Controls[$s.Key] $s.To }
+    $script:VramTrimUndo = $undo
+    Update-VramGuard
+    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Ajusté pour tenir en VRAM : ' + (($plan.Steps | ForEach-Object { $_.Label }) -join ', ') + '. « Annuler l''ajustement » remet les valeurs d''avant. Rien n''est écrit avant « Appliquer ».' }
+}
+function Undo-VramTrim {
+    foreach ($u in $script:VramTrimUndo) { if ($script:Controls.ContainsKey($u[0])) { Select-Combo $script:Controls[$u[0]] $u[1] } }
+    $script:VramTrimUndo = @()
+    Update-VramGuard
+    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Ajustement annulé : les valeurs d''avant sont de retour dans Nebula.' }
+}
+function Update-VramFit {
+    if (-not $script:Controls.ContainsKey('vramFitBar')) { return }
+    $f = Get-VramFit
+    $color = switch ($f.Verdict) { 'over' { '#F87171' } 'tight' { '#FBBF24' } default { '#4ADE80' } }
+    $word = switch ($f.Verdict) { 'over' { 'DÉPASSE' } 'tight' { 'JUSTE' } default { 'TIENT' } }
+    $inv = [Globalization.CultureInfo]::GetCultureInfo('fr-FR')
+    $script:Controls.vramFitText.Text = if ($f.Budget -gt 0) { [string]::Format($inv,'{0} • ≈ {1:0.00} Go estimés sur {2:0.00} Go utilisables ({3:0} Go × 88 %)',$word,$f.Estimate / 100.0,$f.Budget / 100.0,$f.Total / 100.0) } else { 'Mémoire de la carte inconnue : pas d''estimation' }
+    $script:Controls.vramFitText.Foreground = Brush $color
+    $bar = $script:Controls.vramFitBar; $bar.Children.Clear(); $bar.ColumnDefinitions.Clear()
+    $scale = [Math]::Max($f.Total,$f.Estimate); if ($scale -le 0) { $scale = 1 }
+    $col = 0
+    foreach ($s in $f.Segments) {
+        $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = [System.Windows.GridLength]::new([double]$s.Cost,[System.Windows.GridUnitType]::Star); [void]$bar.ColumnDefinitions.Add($cd)
+        $cell = New-Object System.Windows.Controls.Border; $cell.CornerRadius = [System.Windows.CornerRadius]::new(2); $cell.Margin = [System.Windows.Thickness]::new(0,0,1,0)
+        $shade = switch ($s.Kind) { 'base' { '73' } 'feature' { 'B3' } default { 'FF' } }
+        $cell.Background = Brush ('#' + $shade + $color.Substring(1)); $cell.ToolTip = [string]::Format($inv,'{0} : {1:0.00} Go',$s.Label,$s.Cost / 100.0)
+        [System.Windows.Controls.Grid]::SetColumn($cell,$col); [void]$bar.Children.Add($cell); $col++
+    }
+    if ($scale -gt $f.Estimate) {
+        $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = [System.Windows.GridLength]::new([double]($scale - $f.Estimate),[System.Windows.GridUnitType]::Star); [void]$bar.ColumnDefinitions.Add($cd)
+        $free = New-Object System.Windows.Controls.Border; $free.CornerRadius = [System.Windows.CornerRadius]::new(2); $free.Background = Brush '#2A2522'; $free.ToolTip = 'Libre'
+        [System.Windows.Controls.Grid]::SetColumn($free,$col); [void]$bar.Children.Add($free)
+    }
+    $mark = $script:Controls.vramFitMark; $mark.ColumnDefinitions.Clear(); $mark.Children.Clear()
+    if ($f.Budget -gt 0) {
+        $m1 = New-Object System.Windows.Controls.ColumnDefinition; $m1.Width = [System.Windows.GridLength]::new([double]$f.Budget,[System.Windows.GridUnitType]::Star)
+        $m2 = New-Object System.Windows.Controls.ColumnDefinition; $m2.Width = [System.Windows.GridLength]::new([double][Math]::Max(1,$scale - $f.Budget),[System.Windows.GridUnitType]::Star)
+        [void]$mark.ColumnDefinitions.Add($m1); [void]$mark.ColumnDefinitions.Add($m2)
+        $line = New-Object System.Windows.Controls.Border; $line.BorderBrush = Brush '#F5F2EE'; $line.BorderThickness = [System.Windows.Thickness]::new(1,0,0,0); $line.ToolTip = 'Limite utilisable (88 %)'
+        [System.Windows.Controls.Grid]::SetColumn($line,1); [void]$mark.Children.Add($line)
+    }
+    $script:Controls.vramFitLegend.Text = (($f.Segments | ForEach-Object { [string]::Format($inv,'{0} {1:0.00} Go',$_.Label,$_.Cost / 100.0) }) -join '   •   ')
+    $plan = Get-VramTrimPlan
+    $script:Controls.vramFitTrim.IsEnabled = $plan.Steps.Count -gt 0
+    $script:Controls.vramFitUndo.IsEnabled = @($script:VramTrimUndo).Count -gt 0
+    $script:Controls.vramFitHint.Text = if ($plan.Steps.Count -gt 0) { 'Ajuster couperait : ' + (($plan.Steps | ForEach-Object { $_.Label }) -join ', ') + [string]::Format($inv,' → ≈ {0:0.00} Go.',$plan.After.Estimate / 100.0) } elseif ($f.Verdict -eq 'tight') { 'Moins de 0,55 Go de marge : ça passe, mais un navigateur ou OBS ouvert peut faire déborder la carte.' } else { 'De la marge : rien à couper.' }
+}
+
 function Update-VramGuard {
     if (-not $script:Controls.ContainsKey('vramGuardText')) { return }
+    try { Update-VramFit } catch { }
     try {
         $g = Get-VramGuard
         $script:Controls.vramGuardText.Text = $g.Summary
-        $script:Controls.vramGuardText.Foreground = Brush $(switch($g.Level){'ÉLEVÉ'{'#FF9D8F'}'MOYEN'{'#FFD18D'}default{'#6FE0C8'}})
+        $script:Controls.vramGuardText.Foreground = Brush $(switch($g.Level){'ÉLEVÉ'{'#FF9D8F'}'MOYEN'{'#FFD18D'}default{'#4ADE80'}})
         $script:Controls.vramGuardNotes.Text = if ($g.Notes.Count -gt 0) { '• ' + ($g.Notes -join [Environment]::NewLine + '• ') } else { 'Aucun facteur lourd sélectionné.' }
     } catch { }
 }
@@ -1996,18 +2195,18 @@ function Header([string]$Tag,[string]$Title,[string]$Description) {
     $tagText = Txt ('◢ ' + $Tag) 9 '#60DFCE' 'Bold'; $tagText.FontFamily = [System.Windows.Media.FontFamily]::new('Consolas'); [void]$s.Children.Add($tagText)
     $titleText = Txt $Title 30 '#F1F6FA' 'SemiBold'
     $holo = New-Object System.Windows.Media.LinearGradientBrush; $holo.StartPoint = [System.Windows.Point]::new(0,0); $holo.EndPoint = [System.Windows.Point]::new(1,0)
-    [void]$holo.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromRgb(230,251,255),0))
-    [void]$holo.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromRgb(57,240,255),0.55))
-    [void]$holo.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromRgb(139,108,255),1))
+    [void]$holo.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(230,251,255)),0))
+    [void]$holo.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(57,240,255)),0.55))
+    [void]$holo.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(139,108,255)),1))
     $titleText.Foreground = $holo
-    $glow = New-Object System.Windows.Media.Effects.DropShadowEffect; $glow.Color = [System.Windows.Media.Color]::FromRgb(57,240,255); $glow.BlurRadius = 16; $glow.ShadowDepth = 0; $glow.Opacity = 0.45
+    $glow = New-Object System.Windows.Media.Effects.DropShadowEffect; $glow.Color = (ThemeColor @(57,240,255)); $glow.BlurRadius = 16; $glow.ShadowDepth = 0; $glow.Opacity = 0.45
     $titleText.Effect = $glow
     [void]$s.Children.Add($titleText); [void]$s.Children.Add((Txt $Description 12 '#95A6B8'))
     $line = New-Object System.Windows.Controls.Border; $line.Height = 1; $line.Margin = [System.Windows.Thickness]::new(0,10,0,0)
     $lineBrush = New-Object System.Windows.Media.LinearGradientBrush; $lineBrush.StartPoint = [System.Windows.Point]::new(0,0); $lineBrush.EndPoint = [System.Windows.Point]::new(1,0)
-    [void]$lineBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(220,57,240,255),0))
-    [void]$lineBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(120,139,108,255),0.5))
-    [void]$lineBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(0,139,108,255),1))
+    [void]$lineBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(220,57,240,255)),0))
+    [void]$lineBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(120,139,108,255)),0.5))
+    [void]$lineBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(0,139,108,255)),1))
     $line.Background = $lineBrush; [void]$s.Children.Add($line)
     return $s
 }
@@ -2016,12 +2215,12 @@ function Set-Page([string]$Name) {
     foreach($key in $script:NavButtons.Keys) {
         $active = $key -eq $Name
         if ($active) {
-            $navFill = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromArgb(150,12,120,150),[System.Windows.Media.Color]::FromArgb(40,106,76,232),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,0))
+            $navFill = [System.Windows.Media.LinearGradientBrush]::new((ThemeColor @(150,12,120,150)),(ThemeColor @(40,106,76,232)),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,0))
             $script:NavButtons[$key].Background = $navFill
-        } else { $script:NavButtons[$key].Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(0,0,0,0)) }
-        $script:NavButtons[$key].Foreground = [System.Windows.Media.SolidColorBrush]::new($(if($active){[System.Windows.Media.Color]::FromRgb(255,255,255)}else{[System.Windows.Media.Color]::FromRgb(0x86,0xA9,0xB8)}))
-        $script:NavButtons[$key].BorderBrush = [System.Windows.Media.SolidColorBrush]::new($(if($active){[System.Windows.Media.Color]::FromRgb(0x39,0xF0,0xFF)}else{[System.Windows.Media.Color]::FromArgb(0,0,0,0)}))
-        if ($active) { $navGlow = New-Object System.Windows.Media.Effects.DropShadowEffect; $navGlow.Color = [System.Windows.Media.Color]::FromRgb(57,240,255); $navGlow.BlurRadius = 14; $navGlow.ShadowDepth = 0; $navGlow.Opacity = 0.5; $script:NavButtons[$key].Effect = $navGlow } else { $script:NavButtons[$key].Effect = $null }
+        } else { $script:NavButtons[$key].Background = [System.Windows.Media.SolidColorBrush]::new((ThemeColor @(0,0,0,0))) }
+        $script:NavButtons[$key].Foreground = [System.Windows.Media.SolidColorBrush]::new($(if($active){(ThemeColor @(255,255,255))}else{(ThemeColor @(0x86,0xA9,0xB8))}))
+        $script:NavButtons[$key].BorderBrush = [System.Windows.Media.SolidColorBrush]::new($(if($active){(ThemeColor @(0x39,0xF0,0xFF))}else{(ThemeColor @(0,0,0,0))}))
+        if ($active) { $navGlow = New-Object System.Windows.Media.Effects.DropShadowEffect; $navGlow.Color = (ThemeColor @(57,240,255)); $navGlow.BlurRadius = 14; $navGlow.ShadowDepth = 0; $navGlow.Opacity = 0.5; $script:NavButtons[$key].Effect = $navGlow } else { $script:NavButtons[$key].Effect = $null }
     }
     $root = New-Object System.Windows.Controls.StackPanel
     $scroll = New-Object System.Windows.Controls.ScrollViewer; $scroll.VerticalScrollBarVisibility='Auto'; $scroll.Padding=[System.Windows.Thickness]::new(25,20,16,18); $scroll.Content=$root
@@ -2061,20 +2260,20 @@ function New-CinematicBackdrop {
 
     $shade=New-Object System.Windows.Controls.Border
     $shadeBrush=New-Object System.Windows.Media.LinearGradientBrush; $shadeBrush.StartPoint=[System.Windows.Point]::new(0,0); $shadeBrush.EndPoint=[System.Windows.Point]::new(1,0)
-    [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(238,12,14,28),0))
-    [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(170,18,16,38),0.42))
-    [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(0,18,16,38),0.78))
+    [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(238,12,14,28)),0))
+    [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(170,18,16,38)),0.42))
+    [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(0,18,16,38)),0.78))
     $shade.Background=$shadeBrush
     [void]$layout.Children.Add($shade)
     $floor=New-Object System.Windows.Controls.Border; $floor.VerticalAlignment='Bottom'; $floor.Height=90
-    $floor.Background=[System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromArgb(0,11,16,24),[System.Windows.Media.Color]::FromArgb(200,11,16,24),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(0,1))
+    $floor.Background=[System.Windows.Media.LinearGradientBrush]::new((ThemeColor @(0,11,16,24)),(ThemeColor @(200,11,16,24)),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(0,1))
     [void]$layout.Children.Add($floor)
 
     $glow=New-Object System.Windows.Shapes.Ellipse
     $glow.Width=520; $glow.Height=250; $glow.Opacity=.54
     $glow.Fill=[System.Windows.Media.RadialGradientBrush]::new(
-        [System.Windows.Media.Color]::FromArgb(82,91,131,255),
-        [System.Windows.Media.Color]::FromArgb(0,91,131,255))
+        (ThemeColor @(82,91,131,255)),
+        (ThemeColor @(0,91,131,255)))
     [System.Windows.Controls.Grid]::SetColumn($glow,1)
     $glow.HorizontalAlignment='Right'; $glow.VerticalAlignment='Top'
     $glow.Margin=[System.Windows.Thickness]::new(0,-90,-60,0)
@@ -2247,6 +2446,7 @@ function Page-Graphics {
     if ($script:HardwareProfile.IsNvidiaRtx) { [void]$quickButtons.Children.Add((Button 'DLSS 5 + FPS' { Start-Dlss5Graphics } $true)) }
     [void]$quickButtons.Children.Add((Button 'IMAGE NETTE (SANS FLOU)' { Apply-SharpImage } $true))
     if ([int]$script:HardwareProfile.VramGb -gt 0 -and [int]$script:HardwareProfile.VramGb -le 8) { [void]$quickButtons.Children.Add((Button ('GARDE-FOU ' + [int]$script:HardwareProfile.VramGb + ' GO (VRAM)') { Apply-SmallVramGuard } $true)) }
+    if ($script:HardwareProfile.IsNvidiaRtx -and [int]$script:HardwareProfile.VramGb -gt 0 -and [int]$script:HardwareProfile.VramGb -le 8) { [void]$quickButtons.Children.Add((Button ('NET + FLUIDE ' + [int]$script:HardwareProfile.VramGb + ' GO (MOINS DE VRAM)') { Apply-SharpFluidProfile } $true)) }
     [void]$quickBody.Children.Add($quickButtons)
     $script:Controls['presetStatus']=Txt 'Les profils changent seulement les contrôles ci-dessous. « Appliquer » écrit les fichiers après une copie de sécurité.' 10 '#91A5B8'
     [void]$quickBody.Children.Add($script:Controls['presetStatus'])
@@ -2254,6 +2454,23 @@ function Page-Graphics {
 
     $memoryCard=Panel 14; $memoryBody=New-Object System.Windows.Controls.StackPanel
     [void]$memoryBody.Children.Add((Txt 'GARDE-FOU VRAM • ESTIMATION EN DIRECT' 12 '#60DFCE' 'Bold'))
+    $script:Controls['vramFitText']=Txt '' 13 '#F0F5F9' 'SemiBold'
+    [void]$memoryBody.Children.Add($script:Controls['vramFitText'])
+    $fitTrack=New-Object System.Windows.Controls.Grid; $fitTrack.Height=12; $fitTrack.Margin=[System.Windows.Thickness]::new(0,7,0,6)
+    $script:Controls['vramFitBar']=New-Object System.Windows.Controls.Grid
+    $script:Controls['vramFitMark']=New-Object System.Windows.Controls.Grid; $script:Controls['vramFitMark'].Margin=[System.Windows.Thickness]::new(0,-2,0,-2)
+    [void]$fitTrack.Children.Add($script:Controls['vramFitBar']); [void]$fitTrack.Children.Add($script:Controls['vramFitMark'])
+    [void]$memoryBody.Children.Add($fitTrack)
+    $script:Controls['vramFitLegend']=Txt '' 10 '#A8B7C6'
+    [void]$memoryBody.Children.Add($script:Controls['vramFitLegend'])
+    $script:Controls['vramFitHint']=Txt '' 10 '#D0D9E5'
+    [void]$memoryBody.Children.Add($script:Controls['vramFitHint'])
+    $fitButtons=New-Object System.Windows.Controls.WrapPanel; $fitButtons.Margin=[System.Windows.Thickness]::new(0,6,0,4)
+    $script:Controls['vramFitTrim']=Button 'AJUSTER POUR TENIR EN VRAM' { Invoke-VramTrim } $true
+    $script:Controls['vramFitUndo']=Button 'ANNULER L''AJUSTEMENT' { Undo-VramTrim }
+    [void]$fitButtons.Children.Add($script:Controls['vramFitTrim']); [void]$fitButtons.Children.Add($script:Controls['vramFitUndo'])
+    [void]$memoryBody.Children.Add($fitButtons)
+    [void]$memoryBody.Children.Add((Txt 'Estimation du launcher VODKA 0.7.6 : chaque réglage lourd coûte un nombre fixe de Go (base console, taille de sortie, Ray Reconstruction, DLSS 5, Frame Generation, Frame Warp, mode DLSS), comparé à 88 % de la mémoire de la carte. Le détail par facteur suit.' 10 '#8596A8'))
     $script:Controls['vramGuardText']=Txt '' 12 '#F0F5F9' 'SemiBold'
     $script:Controls['vramGuardNotes']=Txt '' 10 '#B2BECE'
     [void]$memoryBody.Children.Add($script:Controls['vramGuardText'])
@@ -3134,6 +3351,14 @@ function Page-Tools {
     [void]$p.Children.Add((Txt ('SAUVEGARDES : ' + $script:SaveRoot) 10 '#BBC8D6'))
     [void]$p.Children.Add((Button 'METTRE À JOUR VODKA (SUR PLACE, AVEC SAUVEGARDE)' { Update-NebulaEngine } $true))
     $paths.Child=$p; [void]$script:Stack.Children.Add($paths)
+    $themePanel=Panel 20; $tp=New-Object System.Windows.Controls.StackPanel
+    [void]$tp.Children.Add((Txt 'APPARENCE DU LAUNCHER' 15 '#F0F5F9' 'SemiBold'))
+    [void]$tp.Children.Add((Txt ('Thème actuel : ' + $(if ($script:UiTheme -eq 'ember') { 'Ember, le style du launcher VODKA 0.7.6 (noir chaud, accent orange, cartes arrondies)' } else { 'Hologramme (cyan et violet, grille animée)' }) + '. Le changement s''affiche au prochain démarrage de Nebula; il ne touche à aucun réglage du jeu.') 10 '#A8B7C6'))
+    $themeButtons=New-Object System.Windows.Controls.WrapPanel
+    [void]$themeButtons.Children.Add((Button 'THÈME EMBER (STYLE VODKA)' { Set-UiTheme 'ember' } ($script:UiTheme -eq 'ember')))
+    [void]$themeButtons.Children.Add((Button 'THÈME HOLOGRAMME' { Set-UiTheme 'hologramme' } ($script:UiTheme -ne 'ember')))
+    [void]$tp.Children.Add($themeButtons)
+    $themePanel.Child=$tp; [void]$script:Stack.Children.Add($themePanel)
     $rtPanel=Panel 20; $rt=New-Object System.Windows.Controls.StackPanel
     [void]$rt.Children.Add((Txt 'RUNTIMES : TOUS LES DLSS, FSR, XESS ET LE RESTE' 15 '#F0F5F9' 'SemiBold'))
     [void]$rt.Children.Add((Txt 'Contrôlés avec les empreintes SHA-256 fixées par VODKA 0.7.6. « Autre version » : fichier gardé tel quel, Nebula ne le remplace jamais.' 10 '#A8B7C6'))
@@ -3218,7 +3443,7 @@ try {
     if ([version]::TryParse([string]$script:VodkaVersion,[ref]$parsedVodkaVersion) -and $parsedVodkaVersion -lt [version]'0.6.3') { Invoke-PipelinePrewarm }
     elseif (Test-ExistingVodkaPipelineCache -CacheDir ([string]$script:Config.paths.cacheDir)) { $script:PipelinePrepStatus = 'Cache VODKA existant détecté; réutilisation active.' }
     else { $script:PipelinePrepStatus = 'Cache VODKA vide; préparation des shaders avant la première session.' }
-    [xml]$xaml=@'
+    [xml]$xaml=Convert-MainWindowXaml @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Nebula Launcher" Width="1320" Height="860" MinWidth="1080" MinHeight="700"
@@ -3251,7 +3476,7 @@ try {
           </LinearGradientBrush>
         </Rectangle.Fill>
       </Rectangle>
-      <Rectangle IsHitTestVisible="False" Opacity="0.55">
+      <Rectangle x:Name="HoloGrid" IsHitTestVisible="False" Opacity="0.55">
         <Rectangle.Fill>
           <DrawingBrush TileMode="Tile" Viewport="0,0,44,44" ViewportUnits="Absolute">
             <DrawingBrush.Drawing>
@@ -3262,7 +3487,7 @@ try {
           </DrawingBrush>
         </Rectangle.Fill>
       </Rectangle>
-      <Canvas IsHitTestVisible="False" Opacity="0.55" ClipToBounds="True">
+      <Canvas x:Name="HoloGlow" IsHitTestVisible="False" Opacity="0.55" ClipToBounds="True">
         <Ellipse Width="620" Height="320" Canvas.Left="640" Canvas.Top="-170">
           <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#5539F0FF" Offset="0"/><GradientStop Color="#0039F0FF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
         </Ellipse>
@@ -3270,7 +3495,7 @@ try {
           <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#558B6CFF" Offset="0"/><GradientStop Color="#008B6CFF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
         </Ellipse>
       </Canvas>
-      <Rectangle IsHitTestVisible="False" Width="260" HorizontalAlignment="Left" Opacity="0.5">
+      <Rectangle x:Name="HoloSweep" IsHitTestVisible="False" Width="260" HorizontalAlignment="Left" Opacity="0.5">
         <Rectangle.Fill>
           <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
             <GradientStop Color="#0039F0FF" Offset="0"/>
@@ -3376,6 +3601,10 @@ try {
     $script:Window.Width=$targetWidth
     $script:Window.Height=$targetHeight
     $script:PageHost=$script:Window.FindName('PageHost')
+    if ($script:UiTheme -eq 'ember') {
+        foreach ($holoName in @('HoloGrid','HoloGlow','HoloSweep')) { $holo = $script:Window.FindName($holoName); if ($null -ne $holo) { $holo.Visibility = 'Collapsed' } }
+        $heroDim = $script:Window.FindName('HeroArt'); if ($null -ne $heroDim) { $heroDim.Opacity = 0.10 }
+    }
     $heroImage=$script:Window.FindName('HeroArt')
     $heroArtPath=Join-Path $script:AppDataPath 'assets\jason-lucia-robbery.jpg'
     if(Test-Path -LiteralPath $heroArtPath -PathType Leaf) {

@@ -1,5 +1,26 @@
 # Notes de version
 
+## 1.11.0 — Style VODKA, jauge VRAM et Mode Police étendu
+
+- **Nouveau look « Ember »**, repris du launcher VODKA 0.7.6 : fond noir chaud, bordures fines, un seul accent orange, cartes arrondies, bouton principal orange plein. Grille, balayage et halos de l'hologramme sont retirés. Toutes les pages suivent, sans réglage à refaire. Le thème Hologramme reste disponible dans Outils > Apparence du launcher. Le compteur FPS garde ses couleurs (cyan, jaune, rouge).
+- **Jauge VRAM en Go**, comme le launcher VODKA 0.7.6, dans Graphiques :
+  - Chaque réglage lourd a son coût : base console, taille de sortie, Ray Reconstruction, DLSS 5, Frame Generation, Frame Warp, mode DLSS. Le total est comparé à 88 % de la mémoire de la carte, avec une barre par facteur et un repère de limite.
+  - Verdict TIENT, JUSTE ou DÉPASSE.
+  - **Ajuster pour tenir en VRAM** coupe dans l'ordre de VODKA ce qui dépasse : DLSS 5, Ray Reconstruction, Frame Warp, Frame Generation, mode Performance. Le DLSS lui-même n'est jamais coupé.
+  - **Annuler l'ajustement** remet les valeurs d'avant. Rien n'est écrit avant « Appliquer ».
+- **Profil « Net + fluide 8 Go »** (Graphiques, cartes NVIDIA de 8 Go). Il vise moins de VRAM, une image plus nette, plus de vraies images et moins de latence :
+  - ray tracing coupé : c'est le plus gros poids en VRAM et en temps GPU sur 8 Go ;
+  - textures 1 niveau en moins au lieu de 2, donc plus nettes ;
+  - DLSS Quality gardé, avec une netteté de 0,3 au lieu de 1 : pas de halos ni de scintillement ;
+  - Frame Generation 2× au lieu de 3× ou 4×, Reflex Boost, réserve VRAM de 1 Go, flous coupés.
+  - L'éclairage est plus simple sans ray tracing. Rien n'est écrit avant « Appliquer ».
+- **Mode Police** :
+  - **Contrôle routier** : le véhicule devant toi s'arrête. Tu peux faire sortir le conducteur, le fouiller, lui mettre une amende (150 $) ou l'arrêter.
+  - **Renforts** : deux agents arrivent et te suivent, jusqu'à quatre. Ils partent seuls sur le braqueur armé d'un braquage, et tu peux les envoyer sur ton suspect ou les rappeler.
+  - **Poursuite en voiture** : un conducteur proche s'enfuit. Il faut l'arrêter puis l'écrouer, avec une prime de 1 500 $. Les interventions automatiques alternent braquages et poursuites.
+  - Le mode Police est entièrement en français.
+- VODKA : 0.7.6 reste la dernière version publiée. Ses réglages HDR, ses alertes F11 et ses empreintes de runtimes sont déjà dans Nebula depuis la 1.9.0.
+
 ## 1.10.0 — Braquages et interventions Police
 
 - **Braquages jouables** : appels de banque ou de commerce vers un lieu proche, avec deux suspects, un otage, des repères dédiés sur la carte et un objectif affiché dans Mode Police. Il faut secourir l'otage et maîtriser les suspects; les arrestations se terminent toujours au commissariat.
