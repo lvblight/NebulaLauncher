@@ -1275,10 +1275,19 @@ function Get-FrameWarpState {
 
 # Reads VODKA's own log of the last session Nebula started and says what held the frame rate back:
 # the card (time waiting for the GPU), the processor (time preparing frames), or the card's memory.
+$script:SessionReportCache = $null
 function Get-LastSessionReport {
     if ([string]::IsNullOrWhiteSpace([string]$script:LogPath) -or -not (Test-Path -LiteralPath $script:LogPath)) { return $null }
     $log = Get-ChildItem -LiteralPath $script:LogPath -Filter 'vodka-*.stderr.log' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($null -eq $log -or $log.Length -lt 1024) { return $null }
+    $stamp = $log.FullName + '|' + $log.Length + '|' + $log.LastWriteTimeUtc.Ticks
+    if ($null -ne $script:SessionReportCache -and $script:SessionReportCache.Stamp -eq $stamp) { return $script:SessionReportCache.Report }
+    $report = Read-LastSessionReport $log
+    $script:SessionReportCache = [pscustomobject]@{ Stamp = $stamp; Report = $report }
+    return $report
+}
+
+function Read-LastSessionReport($log) {
     $fps = New-Object 'System.Collections.Generic.List[double]'; $prep = New-Object 'System.Collections.Generic.List[double]'
     $gpuWait = New-Object 'System.Collections.Generic.List[double]'; $hitches = 0; $cardMb = 0; $budgetMb = 0
     $nrDropped = $false; $nrOn = $false; $lowRamMb = 0; $maxGenerated = 0
@@ -2999,6 +3008,7 @@ function Start-GameDirect {
         Write-NebulaLog ("Lancement VODKA PID {0} console={1} rt={2} priorité={3} upscaler={4} mode={5} fg={6}" -f $process.Id,[string]$launch.console,$environment.LARP_RT,$priority,[string]$ini.upscaler,[string]$ini.upscaler_mode,[string]$ini.frame_generation)
         if($priorityNote){ Write-NebulaLog ($priorityNote.Trim()) }
         if($launch.fpsCounter){ try { Start-FpsCounter $process $errLog } catch { Write-NebulaLog ('Compteur FPS non démarré : ' + $_.Exception.Message) } }
+        try { Compress-NebulaMemory } catch { }
         if($launch.autoMinimize){$script:Window.WindowState='Minimized'}
         else { Message ("Nebula a démarré le jeu directement avec le cœur VODKA. PID " + $process.Id + $priorityNote + [Environment]::NewLine + "Journaux : " + $script:LogPath) 'Lancement direct' 'Information' }
     } catch {
@@ -3103,12 +3113,37 @@ function Get-ModSummary {
     return ($files.Count.ToString() + ' module(s)' + $(if ($zen) { ' dont Zenix ' + (Get-ZenixAsiVersion $zen.FullName) } else { '' }))
 }
 
+$script:ZenixVersionCache = @{}
+function Compress-NebulaMemory {
+    if (-not ('NebulaMemory' -as [type])) {
+        Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class NebulaMemory { [DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr h); }'
+    }
+    $before = [Diagnostics.Process]::GetCurrentProcess().WorkingSet64
+    [GC]::Collect(); [GC]::WaitForPendingFinalizers(); [GC]::Collect()
+    [void][NebulaMemory]::EmptyWorkingSet([Diagnostics.Process]::GetCurrentProcess().Handle)
+    $proc = [Diagnostics.Process]::GetCurrentProcess(); $proc.Refresh()
+    Write-NebulaLog ('RAM de Nebula rendue à Windows pendant le jeu : {0:N0} Mo -> {1:N0} Mo' -f ($before / 1MB),($proc.WorkingSet64 / 1MB))
+}
+
 function Get-ZenixAsiVersion([string]$Path) {
     # Zenix (Kerosene base) embeds "KEROSENE-VERSION:x.y.z:" in its binary.
     try {
-        $text=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Path))
-        $m=[regex]::Match($text,'KEROSENE-VERSION:([0-9]+\.[0-9]+\.[0-9]+):')
-        if($m.Success){return $m.Groups[1].Value}
+        $item = Get-Item -LiteralPath $Path -ErrorAction Stop
+        $stamp = $item.FullName + '|' + $item.Length + '|' + $item.LastWriteTimeUtc.Ticks
+        if ($script:ZenixVersionCache.ContainsKey($stamp)) { return $script:ZenixVersionCache[$stamp] }
+        $found = $null
+        $stream = [IO.File]::Open($item.FullName,'Open','Read','ReadWrite')
+        try {
+            $buffer = New-Object byte[] 1048576; $tail = ''
+            while (($read = $stream.Read($buffer,0,$buffer.Length)) -gt 0) {
+                $chunk = $tail + [Text.Encoding]::ASCII.GetString($buffer,0,$read)
+                $m = [regex]::Match($chunk,'KEROSENE-VERSION:([0-9]+\.[0-9]+\.[0-9]+):')
+                if ($m.Success) { $found = $m.Groups[1].Value; break }
+                $tail = $chunk.Substring([Math]::Max(0,$chunk.Length - 48))
+            }
+        } finally { $stream.Dispose() }
+        $script:ZenixVersionCache = @{ $stamp = $found }
+        return $found
     } catch { }
     return $null
 }
@@ -3610,6 +3645,7 @@ try {
     if(Test-Path -LiteralPath $heroArtPath -PathType Leaf) {
         $heroBitmap=New-Object System.Windows.Media.Imaging.BitmapImage
         $heroBitmap.BeginInit(); $heroBitmap.CacheOption=[System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+        $heroBitmap.DecodePixelWidth=1600
         $heroBitmap.UriSource=[Uri]::new($heroArtPath,[UriKind]::Absolute); $heroBitmap.EndInit(); $heroBitmap.Freeze()
         $heroImage.Source=$heroBitmap
         [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($heroImage,[System.Windows.Media.BitmapScalingMode]::HighQuality)

@@ -1,5 +1,19 @@
 # Notes de version
 
+## 1.11.1 — Moins de RAM
+
+Mesuré sur la RTX 4060 de test, sans le jeu.
+
+- **Image de fond** : décodée à la taille de la fenêtre au lieu de 3840×2160 (environ 32 Mo économisés).
+- **Version de Zenix** : `Zenix.asi` (3,6 Mo) n'est plus relu en entier à chaque page. Il est lu par morceaux une seule fois par version.
+- **Analyse de la dernière session** : elle n'est refaite que si le journal VODKA a changé.
+- **Pendant le jeu** : Nebula rend sa mémoire à Windows dès le lancement. Ta dernière session était tombée à 2 Go de RAM libre.
+- **Résultat** :
+  - au démarrage : 263 → 237 Mo ;
+  - après plusieurs pages : 309 → 251 Mo de mémoire active, et 351 → 257 Mo de mémoire privée ;
+  - pendant le jeu : environ 12 Mo de mémoire active.
+- Aucun réglage du jeu ni de Nebula n'est modifié.
+
 ## 1.11.0 — Style VODKA, jauge VRAM et Mode Police étendu
 
 - **Nouveau look « Ember »**, repris du launcher VODKA 0.7.6 : fond noir chaud, bordures fines, un seul accent orange, cartes arrondies, bouton principal orange plein. Grille, balayage et halos de l'hologramme sont retirés. Toutes les pages suivent, sans réglage à refaire. Le thème Hologramme reste disponible dans Outils > Apparence du launcher. Le compteur FPS garde ses couleurs (cyan, jaune, rouge).
