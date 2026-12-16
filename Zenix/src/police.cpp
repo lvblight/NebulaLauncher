@@ -172,8 +172,8 @@ void putInCar() {
     if (g_step < 2) return util::notify("Cuff them first");
     Vehicle v = game::vehicle();
     if (!game::exists(v)) {
-        const std::vector<Vehicle> near = game::nearbyVehicles(10.f, 1);
-        if (!near.empty()) v = near[0];
+        const std::vector<Vehicle> nearby = game::nearbyVehicles(10.f, 1);
+        if (!nearby.empty()) v = nearby[0];
     }
     if (!game::exists(v)) return util::notify("No vehicle within 10 m");
     if (distTo(g_sus) > 15.f) return util::notify("Bring them within 15 m of the vehicle (Escort)");
