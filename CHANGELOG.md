@@ -1,5 +1,24 @@
 # Notes de version
 
+## 1.12.0 — Garde-fou VRAM sur mesures réelles, saccades par cause, nouvelles options
+
+- **Garde-fou VRAM calé sur ta vraie partie** :
+  - La jauge ajoute ce que la carte a réellement utilisé dans ta dernière partie, au-delà de l'estimation de VODKA (textures, monde).
+  - Elle prend aussi le budget mémoire réellement mesuré par Windows.
+  - Elle affiche sa source.
+  - Exemple sur la partie du 16/12 à 20:32 : 7,31 Go prévus au lieu de 6,35 Go, pour 7,49 Go réellement utilisés.
+  - Si tu changes la qualité des textures, l'écart mesuré est recalculé.
+- **Saccades par cause** : après chaque partie, l'Accueil classe les saccades par cause :
+  - affichage, chargement du monde, processeur, carte graphique, Reflex, shaders ou mémoire ;
+  - pour chacune, le nombre et la durée moyenne ;
+  - une explication et un conseil en français pour les deux causes principales.
+- **Tes changements F10 sont gardés** : si Nebula était resté ouvert pendant une partie où tu as changé un réglage avec F10, il réécrivait ses anciennes valeurs au lancement suivant. Il relit maintenant le fichier avant d'écrire.
+- **MFG-Unlocker** : le profil « Net + fluide » le remet sur « Comme la Frame Generation ». Sinon, un réglage en 6× passait par-dessus le 2× du profil.
+- **Nouvelles options VODKA 0.7.6** (coupées par défaut, à cocher si tu veux les essayer) :
+  - « Textures rattrapées plus vite » (`LARP_ADAPTIVE_MIP_LIMITS`) ;
+  - « Priorité du chargement disque » (`LARP_DSTORAGE_PRIORITY=match`).
+- Aucun de tes réglages actuels n'est modifié par la mise à jour.
+
 ## 1.11.2 — Interventions de braquage réparées
 
 - **Braquages** : la scène demandait un modèle d'otage qui n'existe pas dans cette version du jeu. Elle échouait donc à chaque fois, et le braqueur déjà apparu était retiré : on n'entendait que l'appel de la centrale. Désormais :
