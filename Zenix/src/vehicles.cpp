@@ -640,8 +640,12 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
 // label: what to show (the typed text for typed spawns, the pretty name for list entries).
 void spawn(uint64_t key, const std::string& label, const std::string& setup = std::string(),
            std::function<void(const Vehicle&)> then = {}) {
-    if (g_despawnPrev) g_requests.clear();  // one at a time: the newest request replaces one still waiting
+    if (g_despawnPrev) {  // one at a time: the newest request replaces one still waiting
+        for (const Request& r : g_requests) game::releaseModel(r.key);
+        g_requests.clear();
+    }
     if (g_requests.size() >= 8) return util::notify("Still spawning: wait for the vehicles already on their way");
+    game::requestModel(key);  // let the streamer work while this request waits behind another spawn
     g_requests.push_back({key, label, setup, std::move(then)});
     if (g_spawnJob) return;  // the job that's queued or running takes this one too
     g_spawnJob = jobs::post("Spawning a vehicle", [] {
@@ -649,10 +653,14 @@ void spawn(uint64_t key, const std::string& label, const std::string& setup = st
             const Request r = g_requests.front();
             g_requests.erase(g_requests.begin());
             spawnNow(r.key, r.label, r.setup, r.then);
+            game::releaseModel(r.key);  // release spawn()'s early request; spawnNow releases its own request
         }
         g_spawnJob = false;
     });
-    if (!g_spawnJob) g_requests.clear();
+    if (!g_spawnJob) {
+        for (const Request& r : g_requests) game::releaseModel(r.key);
+        g_requests.clear();
+    }
 }
 
 // A delete that keeps trying (0.11.1, from akarakalp's pull request #112: "Couldn't delete" seen in game with the car you

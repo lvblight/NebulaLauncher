@@ -82,6 +82,8 @@ bool modelIsPed(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODE
 bool modelIsVehicle(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_A_VEHICLE, k)); }
 bool modelIsBoat(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_THIS_MODEL_A_BOAT, k)); }
 bool modelValid(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::IS_MODEL_VALID, k)); }
+void requestModel(uint64_t k) { if (k) vh::invoke<void>(id::REQUEST_MODEL, k, FALSE); }
+bool modelLoaded(uint64_t k) { return k && bool8(vh::invoke<uint64_t>(id::HAS_MODEL_LOADED, k)); }
 
 bool loadModel(uint64_t k, int timeoutMs) {
     if (!k) return false;

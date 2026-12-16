@@ -1,5 +1,12 @@
 # Notes de version
 
+## 1.10.0 — Braquages et interventions Police
+
+- **Braquages jouables** : appels de banque ou de commerce vers un lieu proche, avec deux suspects, un otage, des repères dédiés sur la carte et un objectif affiché dans Mode Police. Il faut secourir l'otage et maîtriser les suspects; les arrestations se terminent toujours au commissariat.
+- **Commissariat vivant** : fais apparaître un agent d'accueil sur place, approche-toi de son repère bleu et parle-lui pour accéder au casier d'uniformes, d'armes et de véhicules.
+- **Moins d'attente** : les modèles de police et de braquage commencent à charger en arrière-plan dès la prise de service. Les véhicules commencent leur chargement dès la demande, même s'ils attendent déjà dans la file. Les uniformes utilisent directement la tenue par défaut du modèle au lieu de refaire le même habillage.
+- **Repères plus lisibles** : objectif rose pour le commerce, suspects rouges, otage bleu; le menu Police affiche les suspects restants et l'état de l'otage.
+
 ## 1.9.0 — Mode Police et réglages VODKA 0.7.6
 
 - **Mode Police dans Zenix** : service, sélection de personnes, mains en l'air, fouille, arrestation simulée, escorte, placement dans un véhicule, dépôt au commissariat, interventions aléatoires, uniforme, armes et véhicules de service.

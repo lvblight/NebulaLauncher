@@ -3204,6 +3204,12 @@ void becomeInLook(uint64_t model, int index) {
     for (int i = 0; i < 20 && !alive(game::me()); ++i) WAIT(100);
     const Ped me = game::me();
     if (animals::controlling()) animals::becameAnimal(me);
+    // A negative look means the model's own default outfit. CREATE_PED already builds that look,
+    // so don't send it through the much slower wardrobe look reader and clothing rebuild as well.
+    if (index < 0) {
+        util::notify("%s is ready in its default outfit", label.c_str());
+        return;
+    }
     lookOnPed(me, pedLabel(me), index, false);
 }
 // Simulator and lab: the pages' jobs, on the ped given (the NPC side).

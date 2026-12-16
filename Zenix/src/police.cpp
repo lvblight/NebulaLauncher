@@ -1,4 +1,4 @@
-// Zenix - Police Mode (1.9.0): play as a police officer, in the spirit of LSPDFR on GTA V (an ergonomics idea only,
+// Zenix - Police Mode (1.10.0): play as a police officer, in the spirit of LSPDFR on GTA V (an ergonomics idea only,
 // none of its code or files). Built only on what Zenix already uses elsewhere:
 //   - on duty: Police Ignore You (player.cpp) plus a wanted level cleared every second;
 //   - stations: the police stations of Kerosene\locations.txt, teleport and a 60 m range for the locker;
@@ -8,7 +8,7 @@
 //   - search: the weapons the person really carries (weapons::inventory);
 //   - booking: the person is removed at a station and the game pays you (wallet::credit).
 // GTA VI 1.0.2.1 has no handcuff or arrest animation for a plugin (no TASK_PLAY_ANIM), so a cuffed person keeps
-// their hands up. Task rows are EXP (corroborated natives, not yet checked in game for this page).
+// their hands up. Police Mode actions use the game's natives already used by Zenix elsewhere.
 #include "kerosene.h"
 
 namespace police {
@@ -21,11 +21,26 @@ bool g_lockerAnywhere = false;
 bool g_callouts = false;      // automatic callouts while on duty
 int g_calloutMinutes = 3;
 
+// Models most often used by Police Mode are requested from the game's streamer as soon as the
+// officer goes on duty. Loading happens over normal game frames, so neither the menu nor the job
+// worker waits for the first car / uniform / robbery scene.
+std::vector<uint64_t> g_preloaded;
+bool g_preloadReadyReported = false;
+Ped g_deskOfficer;
+int g_deskBlip = 0;
+int g_officeMenu = -1;
+
 Ped g_sus;                    // the person you're dealing with
 int g_susBlip = 0;
 int g_step = 0;               // 0 none, 1 stopped, 2 cuffed, 3 escorted, 4 in your vehicle
-Ped g_call;                   // the suspect of the current callout
+Ped g_call;                   // first robber in the current robbery
+Ped g_call2;                  // second robber
+Ped g_hostage;
 int g_callBlip = 0;
+int g_call1Blip = 0, g_call2Blip = 0, g_hostageBlip = 0;
+Vector3 g_robberySite{};
+std::string g_robberyName;
+bool g_robbery = false, g_sceneSpawned = false, g_sceneSpawning = false, g_hostageSafe = false;
 int g_arrests = 0, g_callsDone = 0;
 int64_t g_earned = 0;
 double g_nextTick = 0, g_nextCallout = 0;
@@ -78,6 +93,53 @@ void blipOn(const Ped& p, int& b, const char* style) {
     engine::blips::setIcon(b, util::joaat("blip_npc_target"));
     engine::blips::attach(b, toHandle(p));
 }
+void blipAt(Vector3 pos, int& b, const char* style, const char* icon) {
+    dropBlip(b);
+    if (!engine::blips::available()) return;
+    b = engine::blips::addAt(toVec3(pos), util::joaat(style));
+    if (b && icon) engine::blips::setIcon(b, util::joaat(icon));
+}
+
+void beginPreload() {
+    if (!g_preloaded.empty()) return;
+    const uint64_t keys[] = {
+        util::modelKey("ie_copsc_m_00"), util::modelKey("ie_copsc_f_00"),
+        kCars[0].key,
+        util::modelKey("a_m_x_aa_criminalcitycrime_casual_mixed_mid_00"),
+        util::modelKey("a_m_y_aa_criminalinnercity_casual_mixed_low_00"),
+        util::modelKey("a_f_x_aa_shopping_mixed_mixed_mid_00"),
+    };
+    for (uint64_t key : keys) {
+        if (!key) continue;
+        game::requestModel(key);
+        g_preloaded.push_back(key);  // keep one request held; each actual spawn releases its own request
+    }
+    util::log("police: requested %zu service and robbery models without blocking the UI", g_preloaded.size());
+}
+
+bool anyRobberAlive() { return alive(g_call) || alive(g_call2); }
+void clearRobberyBlips() {
+    dropBlip(g_callBlip);
+    dropBlip(g_call1Blip);
+    dropBlip(g_call2Blip);
+    dropBlip(g_hostageBlip);
+}
+void clearRobbery(bool notify, const char* why = nullptr) {
+    for (Ped p : {g_call, g_call2, g_hostage}) if (alive(p)) {
+        engine::ped::clearTasks(toHandle(p), false);
+        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, FALSE);
+        PED::SET_PED_KEEP_TASK(p, FALSE);
+        TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
+    }
+    clearRobberyBlips();
+    g_call = Ped{};
+    g_call2 = Ped{};
+    g_hostage = Ped{};
+    g_robbery = g_sceneSpawned = g_sceneSpawning = g_hostageSafe = false;
+    g_robberyName.clear();
+    if (notify) util::notify("Robbery callout %s", i18n::tr(why ? why : "cleared").c_str());
+}
+void finishRobberyIfReady();
 
 void forgetSuspect() {
     dropBlip(g_susBlip);
@@ -105,6 +167,43 @@ bool atStation(bool tell) {
     if (nearestStation(&p, &d) && d <= kStationRange) return true;
     if (tell) util::notify("Go to a police station first (Police Mode > Police Stations), or turn on Locker Anywhere");
     return false;
+}
+
+void spawnDeskOfficer() {
+    locations::Place st;
+    float d = 0.f;
+    if (!nearestStation(&st, &d) || d > kStationRange)
+        return util::notify("Go within 60 m of a police station before calling its desk officer");
+    if (alive(g_deskOfficer) && game::dist(game::coords(g_deskOfficer), st.pos) < 20.f)
+        return util::notify("The desk officer is already at %s (blue marker)", st.name.c_str());
+    if (game::exists(g_deskOfficer)) { Entity old = g_deskOfficer; game::deleteEntity(old); }
+    dropBlip(g_deskBlip);
+
+    const uint64_t model = util::modelKey("ie_copsc_m_00");
+    if (!game::loadModel(model, 4000)) {
+        game::releaseModel(model);
+        return util::notify("Couldn't load the station officer model");
+    }
+    Vector3 pos = game::vec(st.pos.x + 2.0f, st.pos.y + 2.0f, st.pos.z);
+    float z = 0.f;
+    if (game::groundZ(pos, &z)) pos.z = z + 0.1f;
+    else pos.z += 1.0f;
+    Ped officer;
+    const bool made = game::createPed(model, pos, 0.f, &officer);
+    game::releaseModel(model);
+    if (!made || !alive(officer)) return util::notify("The station desk officer couldn't be placed here");
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(officer, TRUE, TRUE);
+    hold(officer);
+    TASK::TASK_STAND_STILL(officer, -1);
+    g_deskOfficer = officer;
+    blipOn(officer, g_deskBlip, "blip_style_cop_persistent");
+    util::notify("Desk officer on post at %s. Walk up to the blue marker and use Talk to Officer", st.name.c_str());
+}
+
+void talkToDesk() {
+    if (!alive(g_deskOfficer)) return util::notify("Call a desk officer from Police Mode > Station Locker first");
+    if (distTo(g_deskOfficer) > 6.f) return util::notify("Walk within 6 m of the desk officer (blue marker)");
+    if (g_officeMenu >= 0) ui::push(g_officeMenu);
 }
 
 // The person to deal with: the one you aim at (or aimed at in the last 3 s), else the one you face within 10 m.
@@ -197,7 +296,8 @@ void book() {
     if (!nearestStation(&st, &d) || d > kStationRange)
         return util::notify("Book them at a police station: drive within 60 m of one (Police Stations)");
     if (distTo(g_sus) > 25.f) return util::notify("Bring them with you (within 25 m)");
-    const bool wasCall = g_sus == g_call;
+    const Ped booked = g_sus;
+    const bool wasCall = booked == g_call || booked == g_call2;
     Entity e = g_sus;
     dropBlip(g_susBlip);
     if (!game::deleteEntity(e)) return util::notify("The game kept them: try again in a moment");
@@ -206,10 +306,10 @@ void book() {
     ++g_arrests;
     int64_t pay = kBookingPay;
     if (wasCall) {
-        dropBlip(g_callBlip);
-        g_call = Ped{};
-        ++g_callsDone;
+        if (booked == g_call) { g_call = Ped{}; dropBlip(g_call1Blip); }
+        if (booked == g_call2) { g_call2 = Ped{}; dropBlip(g_call2Blip); }
         pay += kCalloutBonus;
+        finishRobberyIfReady();
     }
     util::notify("Booked at %s. Arrests: %d", st.name.c_str(), g_arrests);
     std::string why;
@@ -231,22 +331,20 @@ void release() {
     PED::SET_PED_KEEP_TASK(p, FALSE);
     TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
     forgetSuspect();
-    if (p == g_call) {
-        dropBlip(g_callBlip);
-        g_call = Ped{};
-    }
+    if (p == g_call || p == g_call2) clearRobbery(true, "cancelled");
     util::notify("Released: they're free to go");
 }
 
 void dutyChanged() {
     player::State& s = player::state();
     if (g_duty) {
+        beginPreload();
         g_prevIgnore = s.policeIgnore;
         s.policeIgnore = true;
         PLAYER::SET_POLICE_IGNORE_PLAYER(game::me(), TRUE);
         PLAYER::CLEAR_PLAYER_WANTED_LEVEL(game::me());
         g_nextCallout = util::now() + 60.0 * g_calloutMinutes;
-        util::notify("On duty: the police are your colleagues. Police Stations has your locker");
+        util::notify("On duty: service cars and police gear are loading in the background. Use Station Locker for the desk officer");
     } else {
         s.policeIgnore = g_prevIgnore;
         PLAYER::SET_POLICE_IGNORE_PLAYER(game::me(), s.policeIgnore ? TRUE : FALSE);
@@ -254,35 +352,120 @@ void dutyChanged() {
     }
 }
 
-// A callout: someone around you becomes a suspect, marked red on the map. Half flee, half fight.
-void callout() {
-    if (!g_duty) return util::notify("Go on duty before taking a callout");
-    if (alive(g_call)) return util::notify("Finish the current callout first (red on the map)");
+std::vector<locations::Place> robberyPlaces(bool bank) {
+    std::vector<locations::Place> out;
     const Vector3 at = myPos();
-    std::vector<Ped> pool;
-    for (const Ped& p : game::nearbyPeds(160.f, 64)) {
-        if (!alive(p) || bodyguards::isBodyguard(p) || storyMission(p) || !PED::IS_PED_HUMAN(p)) continue;
-        const float d = game::dist(game::coords(p), at);
-        if (d >= 35.f && d <= 160.f) pool.push_back(p);
+    const char* const bankQueries[] = {"bank"};
+    const char* const storeQueries[] = {"convenience", "supermarket", "grocery", "market", "food mart", "general store"};
+    const char* const* queries = bank ? bankQueries : storeQueries;
+    const size_t queryCount = bank ? sizeof(bankQueries) / sizeof(bankQueries[0]) : sizeof(storeQueries) / sizeof(storeQueries[0]);
+    for (size_t q = 0; q < queryCount; ++q) {
+        for (const locations::Place& p : locations::find(queries[q], at, 40)) {
+            const float d = game::dist(p.pos, at);
+            if (d < 180.f || d > 2500.f) continue;
+            const bool dup = std::any_of(out.begin(), out.end(), [&](const locations::Place& x) { return game::dist(x.pos, p.pos) < 5.f; });
+            if (!dup) out.push_back(p);
+        }
     }
-    if (pool.empty()) return util::notify("Dispatch: quiet here. Drive somewhere busier and try again");
-    const Ped p = pool[size_t(rand()) % pool.size()];
-    g_call = p;
-    hold(p);
-    blipOn(p, g_callBlip, "blip_style_heat_vehicle");
-    const int metres = int(game::dist(game::coords(p), at));
-    if (rand() % 2 == 0) {
-        TASK::TASK_FLEE_PED(p, game::me(), 0, 0);
-        util::notify("Dispatch: suspect fleeing %d m from you (red on the map). Catch them and stop them", metres);
-    } else {
-        jobs::post("Callout", [p] {
-            if (!alive(p)) return;
-            weapons::giveTo(p, 0xC911BFE8u);
-            TASK::TASK_COMBAT_PED(p, game::me(), 0, 0, 0, 0);
-        });
-        util::notify("Dispatch: armed suspect %d m from you (red on the map). Careful", metres);
-    }
+    return out;
 }
+
+void startRobbery(bool bank) {
+    if (!g_duty) return util::notify("Go on duty before taking a callout");
+    if (g_robbery) return util::notify("Finish the current robbery callout first (objective marker on the map)");
+    std::vector<locations::Place> places = robberyPlaces(bank);
+    if (places.empty()) return util::notify("Dispatch: no %s between 180 m and 2.5 km. Move to another district",
+                                             i18n::tr(bank ? "bank" : "store").c_str());
+    const locations::Place& p = places[size_t(rand()) % places.size()];
+    g_robbery = true;
+    g_sceneSpawned = g_sceneSpawning = g_hostageSafe = false;
+    g_robberySite = p.pos;
+    g_robberyName = p.name;
+    g_call = Ped{};
+    g_call2 = Ped{};
+    g_hostage = Ped{};
+    blipAt(g_robberySite, g_callBlip, "blip_style_objective", "blip_objective");
+    g_nextCallout = util::now() + 60.0 * g_calloutMinutes;
+    const int metres = int(game::dist(g_robberySite, myPos()));
+    util::notify("Dispatch: %s robbery at %s, %d m away. Get there and secure the scene (pink objective)",
+                 i18n::tr(bank ? "bank" : "store").c_str(), p.name.c_str(), metres);
+}
+
+bool createRobberyPed(uint64_t key, Vector3 pos, Ped* out) {
+    if (!key || !game::loadModel(key, 4000)) {
+        if (key) game::releaseModel(key);
+        return false;
+    }
+    const bool made = game::createPed(key, pos, 0.f, out);
+    game::releaseModel(key);
+    if (made && alive(*out)) ENTITY::SET_ENTITY_AS_MISSION_ENTITY(*out, TRUE, TRUE);
+    return made && alive(*out);
+}
+
+void spawnRobberyScene() {
+    if (!g_robbery || !g_sceneSpawning) return;
+    const uint64_t robberA = util::modelKey("a_m_x_aa_criminalcitycrime_casual_mixed_mid_00");
+    const uint64_t robberB = util::modelKey("a_m_y_aa_criminalinnercity_casual_mixed_low_00");
+    const uint64_t victim = util::modelKey("a_f_x_aa_shopping_mixed_mixed_mid_00");
+    auto ground = [&](float dx, float dy) {
+        Vector3 p = game::vec(g_robberySite.x + dx, g_robberySite.y + dy, g_robberySite.z);
+        float z = 0.f;
+        if (game::groundZ(p, &z)) p.z = z + 0.1f;
+        else p.z += 1.f;
+        return p;
+    };
+    Ped a, b, h;
+    const bool madeA = createRobberyPed(robberA, ground(-3.f, 2.f), &a);
+    const bool madeB = madeA && createRobberyPed(robberB, ground(3.f, 4.f), &b);
+    const bool madeH = madeB && createRobberyPed(victim, ground(0.f, -3.f), &h);
+    if (!madeA || !madeB || !madeH) {
+        for (Ped p : {a, b, h}) if (game::exists(p)) { Entity e = p; game::deleteEntity(e); }
+        g_sceneSpawning = false;
+        clearRobbery(true, "couldn't load the scene models");
+        return;
+    }
+    g_call = a;
+    g_call2 = b;
+    g_hostage = h;
+    g_sceneSpawned = true;
+    g_sceneSpawning = false;
+    hold(a); hold(b); hold(h);
+    weapons::giveTo(a, 0xC911BFE8u);  // compact pistol: the armed robber
+    weapons::giveTo(b, 0x304358EDu);  // baton: second robber starts fleeing
+    TASK::TASK_COMBAT_PED(a, game::me(), 0, 0, 0, 0);
+    TASK::TASK_FLEE_PED(b, game::me(), 0, 0);
+    TASK::TASK_HANDS_UP(h, 600000, game::me(), -1, 0);
+    blipOn(a, g_call1Blip, "blip_style_heat_vehicle");
+    blipOn(b, g_call2Blip, "blip_style_heat_vehicle");
+    blipOn(h, g_hostageBlip, "blip_style_friendly");
+    util::notify("Robbery in progress at %s: 2 suspects, 1 hostage. Stop both suspects and rescue the hostage",
+                 g_robberyName.c_str());
+}
+
+void rescueHostage() {
+    if (!g_robbery || !g_sceneSpawned) return util::notify("Take a robbery callout and reach the pink marker first");
+    if (g_hostageSafe) return util::notify("The hostage is already safe");
+    if (!alive(g_hostage)) return util::notify("The hostage is down. Secure the suspects to finish the scene");
+    if (distTo(g_hostage) > 5.f) return util::notify("Get within 5 m of the hostage to secure them");
+    engine::ped::clearTasks(toHandle(g_hostage), false);
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(g_hostage, FALSE);
+    PED::SET_PED_KEEP_TASK(g_hostage, FALSE);
+    TASK::TASK_WANDER_STANDARD(g_hostage, 10.f, 10);
+    g_hostageSafe = true;
+    dropBlip(g_hostageBlip);
+    util::notify("Hostage safe. Arrest the suspects and take them to a station");
+    finishRobberyIfReady();
+}
+
+void finishRobberyIfReady() {
+    if (!g_robbery || !g_sceneSpawned || anyRobberAlive() || (alive(g_hostage) && !g_hostageSafe)) return;
+    ++g_callsDone;
+    clearRobbery(true, g_hostageSafe ? "completed" : "closed: hostage lost");
+}
+
+// Every intervention is an actual bank / convenience-store robbery. The dispatch marker leads to the business;
+// suspects and a hostage are created when the player gets close enough for the scene to stream correctly.
+void callout() { startRobbery((rand() % 2) != 0); }
 
 int buildStations() {
     const int id = ui::create("Police Stations", "police_stations");
@@ -323,8 +506,8 @@ int buildLocker() {
                              "brings you back (do it before a story mission).",
                      [model] {
                          if (!atStation(true)) return;
-                         jobs::post("Police uniform", [model] { wardrobe::becomeInLook(util::modelKey(model), 0); });
-                     }).exp();
+                         jobs::post("Police uniform", [model] { wardrobe::becomeInLook(util::modelKey(model), -1); });
+                     });
         }
         m.action("Back to My Character", "Your story character again (the same as Player > Restore Original Character).", [] {
             jobs::post("Restore character", [] {
@@ -346,8 +529,8 @@ int buildLocker() {
             });
         }
     };
-    const int id = ui::create("Station Locker", "police_locker");
-    ui::get(id)
+    g_officeMenu = ui::create("Police Desk", "police_desk");
+    ui::get(g_officeMenu)
         .link("Uniform", uniforms, "Police uniforms: you become an officer.")
         .action("Service Weapons", "Baton, Compact Pistol, Combat Shotgun and Carbine Rifle.", [] {
             if (!atStation(true)) return;
@@ -357,9 +540,23 @@ int buildLocker() {
                 util::notify("Service weapons: %d of 4", given);
             });
         })
+        .link("Service Vehicles", cars, "Police cars in their police livery.");
+    const int id = ui::create("Station Locker", "police_locker");
+    ui::get(id)
+        .action("Call Desk Officer", "Place a police officer at this station. Walk to the blue map marker to talk and use the service locker.",
+                [] { jobs::post("Station desk officer", [] { spawnDeskOfficer(); }); })
+        .action("Talk to Desk Officer", "You must be within 6 m of the officer at the station desk.", [] { talkToDesk(); })
+        .link("Uniform", uniforms, "Become an officer in the model's default police uniform.")
+        .action("Service Weapons", "Baton, Compact Pistol, Combat Shotgun and Carbine Rifle.", [] {
+            if (!atStation(true)) return;
+            jobs::post("Service weapons", [] {
+                int given = 0;
+                for (const Weapon& w : kServiceWeapons) given += weapons::giveTo(game::me(), w.hash) ? 1 : 0;
+                util::notify("Service weapons: %d of 4", given);
+            });
+        })
         .link("Service Vehicles", cars, "Police cars in their police livery.")
-        .toggle("Locker Anywhere", &g_lockerAnywhere, "Off: the locker only works within 60 m of a police station, as in LSPDFR. "
-                                                    "On: anywhere.");
+        .toggle("Locker Anywhere", &g_lockerAnywhere, "Off: the locker only works within 60 m of a police station. On: anywhere.");
     return id;
 }
 }  // namespace
@@ -367,24 +564,39 @@ int buildLocker() {
 int buildMenu() {
     const int stations = buildStations();
     const int locker = buildLocker();
+    const int dispatch = ui::create("Dispatch Calls", "police_dispatch");
+    ui::get(dispatch)
+        .action("Bank Robbery", "Dispatch you to a nearby bank. On arrival, two robbers and a hostage are placed at the scene.",
+                [] { startRobbery(true); })
+        .action("Store Robbery", "Dispatch you to a nearby convenience store or market, with two suspects and a hostage.",
+                [] { startRobbery(false); })
+        .action("Random Robbery", "Dispatch chooses a nearby bank or store robbery.", [] { callout(); });
     const int id = ui::create("Police Mode", "police");
     ui::get(id)
         .toggle("On Duty", &g_duty, "You're a police officer: the police ignore you and your wanted level stays at 0. Off "
                                     "puts Police Ignore You back as it was.", [] { dutyChanged(); }).noSave()
         .link("Police Stations", stations, "Every police and sheriff station, nearest first: teleport there.")
-        .link("Station Locker", locker, "At a station: uniform, service weapons, service vehicles.")
+        .link("Station Locker", locker, "Call a real desk officer at the station, talk to them, and use the uniform, weapons and vehicle locker.")
+        .link("Dispatch Calls", dispatch, "Bank and store robberies with two suspects, a hostage, and objectives at the scene.")
         .action("Stop the Person", "Aim at someone (or face them): hands up. A driver steps out of the vehicle first.",
-                [] { stopPerson(); }).exp()
-        .action("Search", "What they really carry (their weapons).", [] { search(); }).exp()
-        .action("Cuff", "They stay put with their hands up (GTA VI has no handcuff animation for plugins).", [] { cuff(); }).exp()
-        .action("Escort", "They walk behind you.", [] { escort(); }).exp()
-        .action("Put in My Vehicle", "Into a back seat of your vehicle, or of the nearest one.", [] { putInCar(); }).exp()
+                [] { stopPerson(); })
+        .action("Search", "What they really carry (their weapons).", [] { search(); })
+        .action("Cuff", "They stay put with their hands up (GTA VI has no handcuff animation for plugins).", [] { cuff(); })
+        .action("Escort", "They walk behind you.", [] { escort(); })
+        .action("Put in My Vehicle", "Into a back seat of your vehicle, or of the nearest one.", [] { putInCar(); })
         .action("Book Them", "At a police station (within 60 m): the suspect is removed from the scene. The game's cash system "
-                             "pays $500 (+ $1,000 for a callout suspect) when available.", [] { book(); }).exp()
-        .action("Release", "Let them go.", [] { release(); }).exp()
-        .action("Take a Callout", "Dispatch picks someone 35 to 160 m away: a fleeing or an armed suspect, red on the map.",
-                [] { callout(); }).exp()
-        .toggle("Automatic Callouts", &g_callouts, "While on duty, a callout comes by itself every few minutes.")
+                             "pays $500 (+ $1,000 for a callout suspect) when available.", [] { book(); })
+        .action("Release", "Let them go.", [] { release(); })
+        .action("Rescue Hostage", "At the robbery scene, get within 5 m to secure the hostage.", [] { rescueHostage(); })
+        .action("Take a Callout", "Dispatch picks a nearby bank or store robbery with two suspects and a hostage.",
+                [] { callout(); })
+        .toggle("Automatic Callouts", &g_callouts, "While on duty, a bank or store robbery comes in every few minutes.")
+        .info("Robbery Scene", "Current dispatch objective and scene status.", [] {
+            if (!g_robbery) return i18n::tr("No active robbery callout");
+            if (!g_sceneSpawned) return util::fmt(i18n::tr("En route to %s").c_str(), g_robberyName.c_str());
+            return util::fmt(i18n::tr("%d suspects remaining; hostage %s").c_str(), int(alive(g_call)) + int(alive(g_call2)),
+                             g_hostageSafe ? i18n::tr("safe").c_str() : alive(g_hostage) ? i18n::tr("held").c_str() : i18n::tr("down").c_str());
+        })
         .info("Shift", "Arrests and callouts since the game started, and what the force paid you.", [] {
             return util::fmt("%d arrests, %d callouts, $%lld", g_arrests, g_callsDone, (long long)g_earned);
         });
@@ -394,6 +606,11 @@ int buildMenu() {
 void tick(double now) {
     if (now < g_nextTick) return;
     g_nextTick = now + 0.5;
+    if (g_duty && !g_preloaded.empty() && !g_preloadReadyReported &&
+        std::all_of(g_preloaded.begin(), g_preloaded.end(), [](uint64_t key) { return game::modelLoaded(key); })) {
+        g_preloadReadyReported = true;
+        util::notify("Police service models are ready: first car, uniform and robbery scene are preloaded");
+    }
     if (g_duty) {
         player::State& s = player::state();
         if (!s.policeIgnore) {
@@ -411,21 +628,30 @@ void tick(double now) {
             forgetSuspect();
         }
     }
-    if (game::exists(g_call) || g_callBlip) {
-        if (!alive(g_call)) {
-            if (game::exists(g_call)) {
-                ++g_callsDone;
-                util::notify("Callout over: suspect down");
+    if (g_robbery) {
+        if (g_sceneSpawned) {
+            if (g_call.valid() && !alive(g_call)) {
+                if (game::exists(g_call)) util::notify("Armed robber is down");
+                g_call = Ped{}; dropBlip(g_call1Blip);
             }
-            dropBlip(g_callBlip);
-            g_call = Ped{};
-        } else if (distTo(g_call) > 400.f) {
-            util::notify("Callout over: the suspect got away");
-            dropBlip(g_callBlip);
-            g_call = Ped{};
+            if (g_call2.valid() && !alive(g_call2)) {
+                if (game::exists(g_call2)) util::notify("Fleeing robber is down");
+                g_call2 = Ped{}; dropBlip(g_call2Blip);
+            }
+            if (!g_hostageSafe && g_hostage.valid() && !alive(g_hostage)) {
+                util::notify("Hostage is down. Secure the scene and arrest any surviving suspects");
+                dropBlip(g_hostageBlip);
+            }
+            finishRobberyIfReady();
+        } else if (!g_sceneSpawning && game::dist(myPos(), g_robberySite) <= 90.f) {
+            g_sceneSpawning = true;
+            if (!jobs::post("Robbery scene", [] { spawnRobberyScene(); })) g_sceneSpawning = false;
+        }
+        if (g_sceneSpawned && game::dist(myPos(), g_robberySite) > 450.f) {
+            clearRobbery(true, "abandoned");
         }
     }
-    if (g_duty && g_callouts && !game::exists(g_call) && now >= g_nextCallout) {
+    if (g_duty && g_callouts && !g_robbery && now >= g_nextCallout) {
         g_nextCallout = now + 60.0 * g_calloutMinutes;
         callout();
     }
@@ -445,16 +671,20 @@ void reset() {
         PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(g_sus, FALSE);
         PED::SET_PED_KEEP_TASK(g_sus, FALSE);
     }
-    if (game::exists(g_call) && !(g_call == g_sus)) {
-        engine::ped::clearTasks(toHandle(g_call), false);
-        PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(g_call, FALSE);
-        PED::SET_PED_KEEP_TASK(g_call, FALSE);
-        TASK::TASK_WANDER_STANDARD(g_call, 10.f, 10);
-    }
+    for (Ped p : {g_call, g_call2, g_hostage, g_deskOfficer})
+        if (game::exists(p) && game::spawnedByKerosene(p)) { Entity e = p; game::deleteEntity(e); }
     dropBlip(g_susBlip);
-    dropBlip(g_callBlip);
+    clearRobberyBlips();
+    dropBlip(g_deskBlip);
+    for (uint64_t key : g_preloaded) game::releaseModel(key);
+    g_preloaded.clear();
+    g_preloadReadyReported = false;
     g_sus = Ped{};
     g_call = Ped{};
+    g_call2 = Ped{};
+    g_hostage = Ped{};
+    g_deskOfficer = Ped{};
+    g_robbery = g_sceneSpawned = g_sceneSpawning = g_hostageSafe = false;
     g_step = 0;
 }
 }  // namespace police

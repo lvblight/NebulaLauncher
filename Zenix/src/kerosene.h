@@ -74,6 +74,8 @@ bool modelIsPed(uint64_t key);
 bool modelIsVehicle(uint64_t key);
 bool modelIsBoat(uint64_t key);
 bool modelValid(uint64_t key);
+void requestModel(uint64_t key);                 // non-blocking: UI fiber safe
+bool modelLoaded(uint64_t key);                  // non-blocking: UI fiber safe
 bool loadModel(uint64_t key, int timeoutMs);  // waits: worker fiber only
 void releaseModel(uint64_t key);
 bool setPlayerModel(uint64_t key);            // waits: worker fiber only (creates the ped, takes control)
