@@ -126,6 +126,7 @@ void buildMenus() {
     const int creator = freecam::buildMenu();
     const int mission = world::buildMission();
     const int policeM = police::buildMenu();
+    const int cartelM = cartel::buildMenu();
     const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
     (void)locs;
@@ -157,7 +158,8 @@ void buildMenus() {
                   "info panel, hide from capture.")
             .link("Creator & Freecam", creator, "Ghost Observer, detached freecam, clean recording mode.")
             .link("Mission", mission, "Force a mission fail.")
-            .link("Police Mode", policeM, "Go on duty, stop and search people, escort and book suspects, answer callouts, and use a station locker.");
+            .link("Police Mode", policeM, "Go on duty, stop and search people, escort and book suspects, answer callouts, and use a station locker.")
+            .link("Mobile Lab", cartelM, "Buy a camper, cook your own recipe in the back, grow plants, sell to buyers, hire couriers. The police can find you.");
         if (addons::known() > 0)
             m.link("Addons", addonsM, "Pages added by other plugins that use Kerosene's addon API.");
         m.link("Settings", settingsM, "Appearance, language, hotkeys (keyboard and controller), "
@@ -270,6 +272,7 @@ void uiMain() {
             PERF("bodyguards::tick", bodyguards::tick(now));
             PERF("world::tick", world::tick(now));
             PERF("police::tick", police::tick(now));
+            PERF("cartel::tick", cartel::tick(now));
             PERF("noclip::tick", noclip::tick(now, dt));
             PERF("animals::tick", animals::tick(now));
             PERF("freecam::tick", freecam::tick(now, dt));

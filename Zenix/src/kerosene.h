@@ -419,6 +419,7 @@ namespace weather   { void addItems(int menu); void apply(int i); bool applyName
                       void backToNormal(); void reset(); void tick(double now); }
 namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
 namespace police    { int buildMenu(); void tick(double now); void reset(); }
+namespace cartel    { int buildMenu(); void tick(double now); void reset(); }  // Mobile Lab (cartel.cpp, 1.15.0)
 namespace freecam {
 int buildMenu();
 void tick(double now, float dt);

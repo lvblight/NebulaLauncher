@@ -456,6 +456,7 @@ int buildMenu() {
             firstperson::off();
             player::reset();
             police::reset();
+            cartel::reset();
             world::reset();
             visuals::reset();
             npc::reset();
@@ -516,6 +517,7 @@ int buildMenu() {
             firstperson::off();
             player::reset();
             police::reset();
+            cartel::reset();
             world::reset();
             visuals::reset();
             npc::reset();
