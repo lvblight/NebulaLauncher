@@ -1,5 +1,12 @@
 # Notes de version
 
+## 1.14.2 — DLSS 5 vraiment actif dans le profil « Essai DLSS 5 »
+
+- **Bug corrigé** : avec la Frame Generation et le MFG-Unlocker activés, VODKA 0.7.7 met DLSS 5 en pause pour toute la partie (« paused for openNR with DLSS FG and MFG Unlocker »). Le profil « Essai DLSS 5 » coupe maintenant aussi le MFG-Unlocker, et le ray tracing reste en Matériel.
+- **Garde-fou au lancement** : si DLSS 5 est activé en même temps que la Frame Generation ou le MFG-Unlocker, Nebula prévient que VODKA le mettra en pause. Il propose de couper la Frame Generation et le MFG-Unlocker, de lancer quand même sans DLSS 5, ou d'annuler.
+- **Accueil** : une partie où DLSS 5 a été mis en pause sans reprendre n'est plus présentée comme « DLSS 5 a tenu ». Nebula précise aussi que les FPS de cette partie ont été obtenus sans DLSS 5.
+- **Bilan de partie** : le bilan se lit maintenant même quand le journal de VODKA est encore ouvert, alors qu'il affichait avant « Analyse de session impossible ».
+
 ## 1.14.1 — Le ray tracing n'est plus coupé par Nebula
 
 - **Bug corrigé** : les profils « Net + fluide 8 Go » et « Essai DLSS 5 » coupaient le ray tracing, comme Économie, Performances, DLSS 5 sur 8 Go et Qualité maximale sur 6 Go. Or VODKA prévient que le jeu compte sur son ray tracing matériel pour l'éclairage. Coupé, il donne des intérieurs noirs pleins de points blancs, des portes et des meubles qui grésillent, et un bloom qui brûle l'image (CHANGELOG de VODKA, 0.4.5). Aucun profil ne le coupe plus.
