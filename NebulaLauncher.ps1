@@ -1176,7 +1176,7 @@ function Start-Dlss5Graphics {
     $hw = $script:HardwareProfile
     if (-not $hw.IsNvidiaRtx) { Message 'DLSS 5 demande une carte NVIDIA RTX. Sur ta carte, le profil Qualité donne la meilleure image possible.' 'Graphismes DLSS 5' 'Information'; return }
     if (-not (Test-Dlss5Viable)) {
-        $answer = [System.Windows.MessageBox]::Show($script:Window,('DLSS 5 Neural Rendering est trop lourd pour ' + $hw.GpuName + ' (' + $hw.VramGb + ' Go) : mesuré sur une RTX 4060, 6 à 9 vraies images par seconde en 1440p, puis VODKA le coupe faute de mémoire vidéo. Les routes et les passants se chargent alors en retard.' + [Environment]::NewLine + [Environment]::NewLine + 'Nebula applique à la place le profil le plus beau qui reste fluide sur ta carte : DLSS Qualité, textures nettes, distance de vue et foule complètes, reflets hauts, DLSS 5 coupé' + $(if ($hw.VramGb -le 8) { ', ray tracing coupé' } else { '' }) + ', Frame Generation 2× si ta carte la gère. Tes réglages actuels sont sauvegardés.' + [Environment]::NewLine + [Environment]::NewLine + 'Appliquer ?'),'Graphismes DLSS 5',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Information)
+        $answer = [System.Windows.MessageBox]::Show($script:Window,('DLSS 5 Neural Rendering est trop lourd pour ' + $hw.GpuName + ' (' + $hw.VramGb + ' Go) : mesuré sur une RTX 4060, 6 à 9 vraies images par seconde en 1440p, puis VODKA le coupe faute de mémoire vidéo. Les routes et les passants se chargent alors en retard.' + [Environment]::NewLine + [Environment]::NewLine + 'Nebula applique à la place le profil le plus beau qui reste fluide sur ta carte : DLSS Qualité, textures nettes, distance de vue et foule complètes, reflets hauts, DLSS 5 coupé' + ', Frame Generation 2× si ta carte la gère. Tes réglages actuels sont sauvegardés.' + [Environment]::NewLine + [Environment]::NewLine + 'Appliquer ?'),'Graphismes DLSS 5',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Information)
         if ($answer -eq [System.Windows.MessageBoxResult]::Yes) { Apply-Dlss5Profile }
         return
     }
@@ -1187,7 +1187,7 @@ function Start-Dlss5Graphics {
         if ($go -ne [System.Windows.MessageBoxResult]::Yes) { return }
     }
     $scale = if ([int]$hw.VramGb -eq 0 -or [int]$hw.VramGb -le 8) { '25 %' } elseif ([int]$hw.VramGb -le 12) { '50 %' } else { '75 %' }
-    $plan = 'DLSS 5 Neural Rendering activé (intensité ' + $scale + ' pour ' + $hw.VramGb + ' Go), DLSS, Frame Generation 2× si ta carte la gère, Reflex, image sans flou' + $(if ([int]$hw.VramGb -le 8) { ', ray tracing coupé pour garder des FPS' } else { '' }) + '. Tes réglages actuels sont sauvegardés : un bouton les remet.'
+    $plan = 'DLSS 5 Neural Rendering activé (intensité ' + $scale + ' pour ' + $hw.VramGb + ' Go), DLSS, Frame Generation 2× si ta carte la gère, Reflex, image sans flou' + $(if ([int]$hw.VramGb -le 8) { ', ray tracing gardé (le couper casse l''éclairage des intérieurs)' } else { '' }) + '. Tes réglages actuels sont sauvegardés : un bouton les remet.'
     if ($nr.Ready) {
         $answer = [System.Windows.MessageBox]::Show($script:Window,('Appliquer les graphismes DLSS 5 ?' + [Environment]::NewLine + $plan + [Environment]::NewLine + [Environment]::NewLine + 'DLSS 5 est expérimental : il embellit l''image mais coûte des FPS et peut montrer des défauts (visages, reflets).'),'Graphismes DLSS 5',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
         if ($answer -eq [System.Windows.MessageBoxResult]::Yes) { Apply-Dlss5Profile }
@@ -1301,6 +1301,18 @@ $script:HitchCauseText = @{
 
 # VODKA's crashes.log: one block per crash ("unix time N, process P", "unhandled exception CODE at MODULE+OFFSET", a stack).
 # Tells whether a mod module (Zenix, ViceHook, Menyoo) is on the crashing stack or only the game's own code.
+function Restore-RayTracing {
+    if ((Get-GameProcess).Count -gt 0) { Message 'Ferme le jeu avant de changer le ray tracing.' 'Ray tracing' 'Warning'; return }
+    New-Item -ItemType Directory -Path $script:ConfigBackupPath -Force | Out-Null
+    Copy-Item -LiteralPath $script:ConfigPath -Destination (Join-Path $script:ConfigBackupPath ('launcher-config-avant-rt-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json'))
+    $script:Config.launch.rt = 'hardware'
+    Save-Json $script:ConfigPath $script:Config
+    if ($script:Controls.ContainsKey('rt')) { Select-Combo $script:Controls.rt 'hardware' }
+    Write-NebulaLog 'Ray tracing remis en Matériel (bouton de l''accueil); copie de la configuration d''avant dans config-backups.'
+    Message 'Ray tracing remis en « Matériel » pour la prochaine partie. Le reste de tes réglages ne change pas; la configuration d''avant est copiée dans config-backups.' 'Ray tracing'
+    Set-Page 'home'
+}
+
 function Get-CrashSummary {
     $file = Join-Path ([string]$script:Config.paths.dataDir) '7952987A\crashes.log'
     if (-not (Test-Path -LiteralPath $file)) { return $null }
@@ -1333,7 +1345,7 @@ function Get-CrashSummary {
 function Read-LastSessionReport($log) {
     $fps = New-Object 'System.Collections.Generic.List[double]'; $prep = New-Object 'System.Collections.Generic.List[double]'
     $gpuWait = New-Object 'System.Collections.Generic.List[double]'; $hitches = 0; $cardMb = 0; $budgetMb = 0
-    $nrDropped = $false; $nrOn = $false; $lowRamMb = 0; $maxGenerated = 0; $nrModel = ''
+    $nrDropped = $false; $nrOn = $false; $lowRamMb = 0; $maxGenerated = 0; $nrModel = ''; $rtOff = $false
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $causeKeys = @('present_ms','thin_wait_ms','prep_ms','gpu_wait_ms','reflex_ms','pso_wait_ms','copies_ms','heapfeed_ms')
     $causeCount = @{}; $causeMs = @{}; foreach ($k in $causeKeys + @('other')) { $causeCount[$k] = 0; $causeMs[$k] = 0.0 }
@@ -1354,6 +1366,7 @@ function Read-LastSessionReport($log) {
         elseif ($line -match 'card_mb=(\d+) budget_mb=(\d+)') { $c=[int]$Matches[1]; if ($c -gt $cardMb) { $cardMb=$c; $budgetMb=[int]$Matches[2] } }
         elseif ($line -match 'neural rendering: off for the rest of the run') { $nrDropped = $true }
         elseif ($line -match 'neural rendering: selected runtime') { $nrOn = $true }
+        elseif ($line -match 'host ray tracing: LARP_RT=off') { $rtOff = $true }
         elseif ($line -match 'neural rendering: feature made .* model=(\d+x\d+)') { $nrModel = $Matches[1] }
         elseif ($line -match 'low Windows memory headroom.*avail_phys_mb=(\d+)') { $m=[int]$Matches[1]; if ($lowRamMb -eq 0 -or $m -lt $lowRamMb) { $lowRamMb = $m } }
         elseif ($line -match 'frame generation: on, (\d+) generated to each frame') { $g=[int]$Matches[1]; if ($g -gt $maxGenerated) { $maxGenerated = $g } }
@@ -1367,7 +1380,7 @@ function Read-LastSessionReport($log) {
     if ($budgetMb -gt 0 -and $cardMb -ge 0.92 * $budgetMb) { $verdict = 'limitée par la mémoire de la carte'; [void]$tips.Add('VRAM presque pleine (' + $cardMb + ' / ' + $budgetMb + ' Mo) : bouton « Garde-fou » de Graphiques, ou textures un niveau en dessous.') }
     if ($waitMs -ge 10 -or ($prepMs -lt 0.35 * $frameMs -and $avg -lt 45)) {
         $verdict = 'limitée par la carte graphique'
-        [void]$tips.Add('Le GPU est le frein : ray tracing désactivé (le plus efficace), upscaler en Balanced, Ray Reconstruction coupée, sortie à la taille de l''écran.')
+        [void]$tips.Add('Le GPU est le frein : upscaler en Équilibré (le ray tracing reste en Matériel : le couper casse l''éclairage des intérieurs), Ray Reconstruction coupée, sortie à la taille de l''écran.')
     } elseif ($prepMs -ge 0.5 * $frameMs) {
         $verdict = 'limitée par le processeur'
         [void]$tips.Add('Le processeur est le frein : densités de foule et de trafic à 75 %, distance de dessin à 90 %, workers en Auto. Le ray tracing coûte peu ici.')
@@ -1375,6 +1388,7 @@ function Read-LastSessionReport($log) {
     if ($hitches -ge 10) { [void]$tips.Add("$hitches saccades notées par VODKA : laisse la préparation des pipelines en Équilibré et évite d'ouvrir d'autres programmes lourds pendant le jeu.") }
     if ($nrDropped) { [void]$tips.Insert(0,'DLSS 5 N''A PAS TOURNÉ : VODKA l''a coupé pour toute la partie, « mémoire vidéo insuffisante ». Sur 8 Go, le modèle de DLSS 5 ne tient pas avec le jeu. Reviens à tes réglages d''avant ou utilise le profil Qualité.') }
     elseif ($nrOn) { [void]$tips.Insert(0,'DLSS 5 A TENU toute la partie' + $(if ($nrModel) { ' (modèle ' + $nrModel + ')' } else { '' }) + ' : ' + [Math]::Round($avg,1) + ' vraies images par seconde en moyenne. En dessous de 30, reviens au profil « Net + fluide ».') }
+    if ($rtOff) { [void]$tips.Insert(0,'RAY TRACING COUPÉ pendant cette partie : VODKA prévient que ça casse l''éclairage des intérieurs (zones noires avec des points blancs, objets qui brillent, bloom). Bouton « Remettre le ray tracing » juste en dessous.') }
     if ($lowRamMb -gt 0) { [void]$tips.Add("Mémoire du PC presque pleine (il restait $lowRamMb Mo) : VODKA a ralenti la préparation des pipelines. Ferme le navigateur, Discord et les autres programmes lourds avant de jouer.") }
     if ($maxGenerated -ge 3) { [void]$tips.Add("Frame Generation à $($maxGenerated + 1)× : la carte calcule $maxGenerated fausses images pour une vraie, ce qui lui prend du temps et fait baisser les vraies images. Sur RTX 40, 2× ou 3× donne un jeu plus réactif.") }
     $causes = New-Object 'System.Collections.Generic.List[object]'
@@ -1913,12 +1927,12 @@ function Get-GraphicsPresetValues([string]$Preset) {
         'Économie' {
             $values.upscaler_mode=if($resolution -eq '1920x1080'){'balanced'}else{'performance'}
             $values.texture_detail=if($small){'2 levels down'}else{'1 level down'}
-            $values.rt='off'; $values.reflection_quality='low'; $values.draw_scale='0.8'; $values.crowd_density='0.65'; $values.traffic_density='0.65'
+            $values.rt='hardware'; $values.reflection_quality='low'; $values.draw_scale='0.8'; $values.crowd_density='0.65'; $values.traffic_density='0.65'
             $values.upscaler_sharpening='0.4'
         }
         'Performances' {
             $values.upscaler_mode=if($resolution -eq '1920x1080'){'quality'}else{'balanced'}
-            $values.rt='off'; $values.reflection_quality='low'; $values.draw_scale='0.8'; $values.crowd_density='0.75'; $values.traffic_density='0.75'
+            $values.rt='hardware'; $values.reflection_quality='low'; $values.draw_scale='0.8'; $values.crowd_density='0.75'; $values.traffic_density='0.75'
             # DLSS Frame Generation 2x is official on RTX 40/50; it doubles shown frames, not the game's own rate.
             if ($canDlssFg -and $upscaler -eq 'dlss') { $values.frame_generation='2x'; $values.frame_generator='dlss' }
             $values.upscaler_sharpening='0.4'
@@ -1944,7 +1958,7 @@ function Get-GraphicsPresetValues([string]$Preset) {
             } else {
                 # Too heavy for this card: the full, sharp picture without the neural model.
                 $values.neural_rendering='off'
-                $values.rt=if($small){'off'}else{'hardware'}
+                $values.rt='hardware'
                 $values.reflection_quality='high'
             }
             $values.ray_reconstruction='off'
@@ -1961,7 +1975,7 @@ function Get-GraphicsPresetValues([string]$Preset) {
             $values.ray_reconstruction=if($hw.IsNvidiaRtx -and $upscaler -eq 'dlss'){'on'}else{'off'}
             $values.aim_vignette='off'
             if ($vram -eq 0 -or $vram -le 6) {
-                $values.resolution='1920x1080'; $values.texture_detail='2 levels down'; $values.rt='off'
+                $values.resolution='1920x1080'; $values.texture_detail='2 levels down'; $values.rt='hardware'
                 $values.reflection_quality='low'; $values.upscaler_mode='balanced'; $values.draw_scale='0.9'
                 $values.crowd_density='0.85'; $values.traffic_density='0.85'; $values.ray_reconstruction='off'
             }
@@ -2061,7 +2075,7 @@ function Apply-Dlss5TrialProfile {
     & $set 'neural_rendering' 'on'
     & $set 'neural_rendering_scale' '25%'
     & $set 'ray_reconstruction' 'off'
-    & $set 'rt' 'off'
+    & $set 'rt' 'hardware'  # RT off breaks indoor lighting (VODKA CHANGELOG 0.4.5)
     & $set 'frame_generation' 'off'
     & $set 'mfgMultiplier' 'auto'
     & $set 'texture_detail' '1 level down'
@@ -2071,12 +2085,12 @@ function Apply-Dlss5TrialProfile {
     foreach ($key in @('motion_blur','depth_of_field','heat_haze')) { & $set $key 'off' }
     $script:VramTrimUndo = @()
     Update-VramGuard
-    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Essai DLSS 5 sélectionné : le vrai DLSS 5 de VODKA avec son modèle à 25 % (au lieu de 100 % dans tes parties précédentes : moins de travail pour la carte, un peu moins de détails fins), DLSS Équilibré, ray tracing coupé, Frame Generation coupée (elle et DLSS 5 se disputent la carte), textures 1 niveau en moins, Reflex. Ce n''est pas garanti : après la partie, l''accueil montre si DLSS 5 a tenu et tes vraies FPS. Rien n''est écrit avant « Appliquer ».' }
+    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Essai DLSS 5 sélectionné : le vrai DLSS 5 de VODKA avec son modèle à 25 %, ray tracing gardé (le couper casse l''éclairage des intérieurs) (au lieu de 100 % dans tes parties précédentes : moins de travail pour la carte, un peu moins de détails fins), DLSS Équilibré, Frame Generation coupée (elle et DLSS 5 se disputent la carte), textures 1 niveau en moins, Reflex. Ce n''est pas garanti : après la partie, l''accueil montre si DLSS 5 a tenu et tes vraies FPS. Rien n''est écrit avant « Appliquer ».' }
 }
 
 function Apply-SharpFluidProfile {
     $set = { param($k,$v) if ($script:Controls.ContainsKey($k) -and $script:Controls[$k] -is [System.Windows.Controls.ComboBox] -and $script:Controls[$k].IsEnabled) { Select-Combo $script:Controls[$k] $v } }
-    & $set 'rt' 'off'
+    & $set 'rt' 'hardware'  # RT off breaks indoor lighting (VODKA CHANGELOG 0.4.5)
     & $set 'texture_detail' '1 level down'
     & $set 'upscaler' 'dlss'
     & $set 'upscaler_mode' 'quality'
@@ -2095,7 +2109,7 @@ function Apply-SharpFluidProfile {
     foreach ($key in @('motion_blur','depth_of_field','heat_haze')) { & $set $key 'off' }
     $script:VramTrimUndo = @()
     Update-VramGuard
-    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Net + fluide sélectionné : ray tracing coupé (le plus gros poids en VRAM et en temps GPU sur 8 Go), textures 1 niveau en moins au lieu de 2 (plus nettes), DLSS Quality gardé, netteté 0.3 au lieu de 1 (pas de halos ni de scintillement), Frame Generation 2× au lieu de 3× à 6× (moins de latence, MFG-Unlocker remis sur « Comme la Frame Generation »), DLSS 5 coupé, Reflex Boost, foule 100 %, réserve 1 Go, flous coupés. Éclairage plus simple sans ray tracing. Rien n''est écrit avant « Appliquer ».' }
+    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Net + fluide sélectionné : ray tracing gardé en Matériel (le couper casse l''éclairage des intérieurs, d''après VODKA), textures 1 niveau en moins au lieu de 2 (plus nettes), DLSS Quality gardé, netteté 0.3 au lieu de 1 (pas de halos ni de scintillement), Frame Generation 2× au lieu de 3× à 6× (moins de latence, MFG-Unlocker remis sur « Comme la Frame Generation »), DLSS 5 coupé, Reflex Boost, foule 100 %, réserve 1 Go, flous coupés. Rien n''est écrit avant « Appliquer ».' }
 }
 
 function Apply-SmallVramGuard {
@@ -2494,6 +2508,9 @@ function Page-Home {
         [void]$sv.Children.Add((Txt ('Images calculées par le jeu (avant Frame Generation) : ' + $session.AvgFps + ' FPS en moyenne, ' + $session.LowFps + ' au plus bas' + $memory + ' • saccades : ' + $session.Hitches) 12 '#F3F6FA' 'SemiBold'))
         [void]$sv.Children.Add((Txt ('Session ' + $session.Verdict + ' (préparation CPU ≈ ' + $session.PrepMs + ' ms par image, attente GPU dans les saccades ≈ ' + $session.GpuWaitMs + ' ms). Lu dans le journal de VODKA, qui ne fait pas ce bilan lui-même.') 11 '#B2BECE'))
         if ($session.Tips.Count -gt 0) { [void]$sv.Children.Add((Txt ('• ' + ($session.Tips -join ([Environment]::NewLine + '• '))) 11 '#E9D8B8')) }
+        if ([string]$script:Config.launch.rt -eq 'off') {
+            [void]$sv.Children.Add((Button 'REMETTRE LE RAY TRACING (MATÉRIEL)' { Restore-RayTracing } $true))
+        }
         $crash = $null; try { $crash = Get-CrashSummary } catch { }
         if ($null -ne $crash -and $crash.Week -gt 0) {
             [void]$sv.Children.Add((Txt ('CRASHS (7 DERNIERS JOURS) : ' + $crash.Week + ' • dernier le ' + $crash.Last.ToString('dd/MM à HH:mm') + ', ' + $crash.Where + '.') 11 '#F87171' 'Bold'))
@@ -2676,7 +2693,7 @@ function Page-Graphics {
     if (-not $fw.Ready) { $script:Controls['frame_warp'].IsEnabled = $false; $script:Controls['frame_warp_reach'].IsEnabled = $false }
     if ($fw.Installable) { $fwButton = Button 'INSTALLER REFLEX 2 FRAME WARP' { Install-VodkaRuntime 'dlss-latewarp' } $true; $fwButton.Margin=[System.Windows.Thickness]::new(0,4,0,10); $fwButton.HorizontalAlignment='Left'; [void]$l.Children.Add($fwButton) }
     if (-not $nrReady) { $script:Controls['neural_rendering'].IsEnabled = $false; $script:Controls['neural_rendering_scale'].IsEnabled = $false }
-    [void]$l.Children.Add((ComboRow 'rt' 'Ray tracing' 'Matériel : ombres et éclairage RT du jeu (défaut VODKA). Désactivé (LARP_RT=off) : gros gain de FPS en ville sur 8 Go, éclairage plus plat. Pris en compte au lancement.' @(@('Matériel','hardware'),@('Désactivé','off'))))
+    [void]$l.Children.Add((ComboRow 'rt' 'Ray tracing' 'Matériel : ombres et éclairage RT du jeu (défaut VODKA). Désactivé (LARP_RT=off) : DÉCONSEILLÉ. VODKA prévient que le jeu compte sur son ray tracing pour l''éclairage : coupé, les intérieurs deviennent noirs avec des points blancs et le bloom brûle tout. Pris en compte au lancement.' @(@('Matériel','hardware'),@('Désactivé','off'))))
     [void]$l.Children.Add((ComboRow 'texture_detail' 'Textures' 'Chaque niveau en moins retire environ les trois quarts de la mémoire des textures proches (doc VODKA). Sur 8 Go en 1440p : 1 niveau en moins évite les textures tardives.' @(@('Défaut','default'),@('Complètes','full'),@('1 niveau en moins','1 level down'),@('2 niveaux en moins','2 levels down'))))
     [void]$l.Children.Add((ComboRow 'display_mode' 'Fenêtre' 'Sans bordure : Direct Flip et Alt+Tab instantané. Alt+Entrée bascule en jeu.' @(@('Défaut','default'),@('Sans bordure','borderless'),@('Fenêtré','windowed'))))
     [void]$l.Children.Add((ComboRow 'hdr' 'Sortie HDR10' 'Uniquement avec un écran HDR et le HDR Windows activé.' @(@('Défaut','default'),@('Activé','on'),@('Désactivé','off'))))
@@ -2875,6 +2892,10 @@ function Save-CurrentSettings {
         $script:Config.launch.dlssPreset=(Get-ComboValue $script:Controls.dlssPreset)
         $script:Config.launch.shaderPrepMode=(Get-ComboValue $script:Controls.shaderPrepMode)
         $script:Config.launch.perfOverlayMode=(Get-ComboValue $script:Controls.perfOverlayMode)
+        if ((Get-ComboValue $script:Controls.rt) -eq 'off' -and [string]$script:Config.launch.rt -ne 'off') {
+            $rtAnswer = [System.Windows.MessageBox]::Show($script:Window,('Ray tracing « Désactivé » : VODKA prévient que le jeu compte sur son ray tracing matériel pour l''éclairage et les reflets. Coupé, l''éclairage des intérieurs se casse (zones noires avec des points blancs, portes et meubles qui brillent) et le bloom brûle l''image (CHANGELOG de VODKA, 0.4.5).' + [Environment]::NewLine + [Environment]::NewLine + 'Oui : le couper quand même.' + [Environment]::NewLine + 'Non : garder le ray tracing matériel.'),'Ray tracing',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Warning)
+            if ($rtAnswer -ne [System.Windows.MessageBoxResult]::Yes) { Select-Combo $script:Controls.rt 'hardware' }
+        }
         $script:Config.launch.rt=(Get-ComboValue $script:Controls.rt)
         $script:Config.launch.gamePriority=(Get-ComboValue $script:Controls.gamePriority)
         $script:Config.launch.mipBias=(Get-ComboValue $script:Controls.mipBias)

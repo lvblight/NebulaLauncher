@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.14.1 — Le ray tracing n'est plus coupé par Nebula
+
+- **Bug corrigé** : les profils « Net + fluide 8 Go » et « Essai DLSS 5 » coupaient le ray tracing, comme Économie, Performances, DLSS 5 sur 8 Go et Qualité maximale sur 6 Go. Or VODKA prévient que le jeu compte sur son ray tracing matériel pour l'éclairage. Coupé, il donne des intérieurs noirs pleins de points blancs, des portes et des meubles qui grésillent, et un bloom qui brûle l'image (CHANGELOG de VODKA, 0.4.5). Aucun profil ne le coupe plus.
+- **Garde-fou** : choisir « Désactivé » dans Graphiques > Ray tracing demande maintenant confirmation, avec l'explication de VODKA.
+- **Accueil** : après une partie jouée sans ray tracing, Nebula le signale en premier et propose le bouton « Remettre le ray tracing (Matériel) ». Ce bouton sauvegarde la configuration avant de la changer.
+
 ## 1.14.0 — Profil « Essai DLSS 5 » pour les cartes de moins de 16 Go
 
 - **Essai DLSS 5** (Graphiques, cartes NVIDIA RTX de moins de 16 Go) : le vrai DLSS 5 de VODKA, pas une imitation.
