@@ -1333,7 +1333,7 @@ function Get-CrashSummary {
 function Read-LastSessionReport($log) {
     $fps = New-Object 'System.Collections.Generic.List[double]'; $prep = New-Object 'System.Collections.Generic.List[double]'
     $gpuWait = New-Object 'System.Collections.Generic.List[double]'; $hitches = 0; $cardMb = 0; $budgetMb = 0
-    $nrDropped = $false; $nrOn = $false; $lowRamMb = 0; $maxGenerated = 0
+    $nrDropped = $false; $nrOn = $false; $lowRamMb = 0; $maxGenerated = 0; $nrModel = ''
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $causeKeys = @('present_ms','thin_wait_ms','prep_ms','gpu_wait_ms','reflex_ms','pso_wait_ms','copies_ms','heapfeed_ms')
     $causeCount = @{}; $causeMs = @{}; foreach ($k in $causeKeys + @('other')) { $causeCount[$k] = 0; $causeMs[$k] = 0.0 }
@@ -1354,6 +1354,7 @@ function Read-LastSessionReport($log) {
         elseif ($line -match 'card_mb=(\d+) budget_mb=(\d+)') { $c=[int]$Matches[1]; if ($c -gt $cardMb) { $cardMb=$c; $budgetMb=[int]$Matches[2] } }
         elseif ($line -match 'neural rendering: off for the rest of the run') { $nrDropped = $true }
         elseif ($line -match 'neural rendering: selected runtime') { $nrOn = $true }
+        elseif ($line -match 'neural rendering: feature made .* model=(\d+x\d+)') { $nrModel = $Matches[1] }
         elseif ($line -match 'low Windows memory headroom.*avail_phys_mb=(\d+)') { $m=[int]$Matches[1]; if ($lowRamMb -eq 0 -or $m -lt $lowRamMb) { $lowRamMb = $m } }
         elseif ($line -match 'frame generation: on, (\d+) generated to each frame') { $g=[int]$Matches[1]; if ($g -gt $maxGenerated) { $maxGenerated = $g } }
     }
@@ -1373,7 +1374,7 @@ function Read-LastSessionReport($log) {
     }
     if ($hitches -ge 10) { [void]$tips.Add("$hitches saccades notées par VODKA : laisse la préparation des pipelines en Équilibré et évite d'ouvrir d'autres programmes lourds pendant le jeu.") }
     if ($nrDropped) { [void]$tips.Insert(0,'DLSS 5 N''A PAS TOURNÉ : VODKA l''a coupé pour toute la partie, « mémoire vidéo insuffisante ». Sur 8 Go, le modèle de DLSS 5 ne tient pas avec le jeu. Reviens à tes réglages d''avant ou utilise le profil Qualité.') }
-    elseif ($nrOn) { [void]$tips.Insert(0,'DLSS 5 Neural Rendering a tourné pendant cette partie.') }
+    elseif ($nrOn) { [void]$tips.Insert(0,'DLSS 5 A TENU toute la partie' + $(if ($nrModel) { ' (modèle ' + $nrModel + ')' } else { '' }) + ' : ' + [Math]::Round($avg,1) + ' vraies images par seconde en moyenne. En dessous de 30, reviens au profil « Net + fluide ».') }
     if ($lowRamMb -gt 0) { [void]$tips.Add("Mémoire du PC presque pleine (il restait $lowRamMb Mo) : VODKA a ralenti la préparation des pipelines. Ferme le navigateur, Discord et les autres programmes lourds avant de jouer.") }
     if ($maxGenerated -ge 3) { [void]$tips.Add("Frame Generation à $($maxGenerated + 1)× : la carte calcule $maxGenerated fausses images pour une vraie, ce qui lui prend du temps et fait baisser les vraies images. Sur RTX 40, 2× ou 3× donne un jeu plus réactif.") }
     $causes = New-Object 'System.Collections.Generic.List[object]'
@@ -2047,6 +2048,32 @@ function Get-VramGuard {
 # Frame Generation 3x/4x (buffers, and on RTX 40 three generated frames for one real frame). Without them,
 # the memory goes back to the textures (1 level down instead of 2), and the real frame rate rises, which is
 # what lowers latency. DLSS stays on (Quality); sharpening 0.3 instead of 1 avoids halos and shimmer.
+# DLSS 5 on an 8 GB card: in the logs of this PC the model ran at 2560x1440 (100 %) and left 4 to 9 real frames a
+# second, or VODKA turned it off for lack of video memory. At 25 % the model does less work (VODKA: « lower settings reduce GPU work and fine detail »).
+# The room comes from what costs most here: ray tracing, Frame Generation (and MFG-Unlocker), full textures.
+function Apply-Dlss5TrialProfile {
+    $set = { param($k,$v) if ($script:Controls.ContainsKey($k) -and $script:Controls[$k] -is [System.Windows.Controls.ComboBox] -and $script:Controls[$k].IsEnabled) { Select-Combo $script:Controls[$k] $v } }
+    if (-not ($script:Controls.ContainsKey('neural_rendering') -and $script:Controls.neural_rendering.IsEnabled)) {
+        Message 'Le modèle DLSS 5 de VODKA n''est pas installé : utilise d''abord « Graphismes DLSS 5 » sur l''accueil, qui le télécharge (même source et même empreinte que VODKA).' 'Essai DLSS 5' 'Information'; return
+    }
+    & $set 'upscaler' 'dlss'
+    & $set 'upscaler_mode' 'balanced'
+    & $set 'neural_rendering' 'on'
+    & $set 'neural_rendering_scale' '25%'
+    & $set 'ray_reconstruction' 'off'
+    & $set 'rt' 'off'
+    & $set 'frame_generation' 'off'
+    & $set 'mfgMultiplier' 'auto'
+    & $set 'texture_detail' '1 level down'
+    & $set 'upscaler_sharpening' '0.3'
+    & $set 'upscaler_sharpener' 'rcas'
+    & $set 'reflex' 'on'
+    foreach ($key in @('motion_blur','depth_of_field','heat_haze')) { & $set $key 'off' }
+    $script:VramTrimUndo = @()
+    Update-VramGuard
+    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Essai DLSS 5 sélectionné : le vrai DLSS 5 de VODKA avec son modèle à 25 % (au lieu de 100 % dans tes parties précédentes : moins de travail pour la carte, un peu moins de détails fins), DLSS Équilibré, ray tracing coupé, Frame Generation coupée (elle et DLSS 5 se disputent la carte), textures 1 niveau en moins, Reflex. Ce n''est pas garanti : après la partie, l''accueil montre si DLSS 5 a tenu et tes vraies FPS. Rien n''est écrit avant « Appliquer ».' }
+}
+
 function Apply-SharpFluidProfile {
     $set = { param($k,$v) if ($script:Controls.ContainsKey($k) -and $script:Controls[$k] -is [System.Windows.Controls.ComboBox] -and $script:Controls[$k].IsEnabled) { Select-Combo $script:Controls[$k] $v } }
     & $set 'rt' 'off'
@@ -2577,6 +2604,7 @@ function Page-Graphics {
     if ($script:HardwareProfile.IsNvidiaRtx) { [void]$quickButtons.Children.Add((Button 'DLSS 5 + FPS' { Start-Dlss5Graphics } $true)) }
     [void]$quickButtons.Children.Add((Button 'IMAGE NETTE (SANS FLOU)' { Apply-SharpImage } $true))
     if ([int]$script:HardwareProfile.VramGb -gt 0 -and [int]$script:HardwareProfile.VramGb -le 8) { [void]$quickButtons.Children.Add((Button ('GARDE-FOU ' + [int]$script:HardwareProfile.VramGb + ' GO (VRAM)') { Apply-SmallVramGuard } $true)) }
+    if ($script:HardwareProfile.IsNvidiaRtx -and [int]$script:HardwareProfile.VramGb -gt 0 -and [int]$script:HardwareProfile.VramGb -lt 16) { [void]$quickButtons.Children.Add((Button ('ESSAI DLSS 5 (' + [int]$script:HardwareProfile.VramGb + ' GO, MODÈLE 25 %)') { Apply-Dlss5TrialProfile })) }
     if ($script:HardwareProfile.IsNvidiaRtx -and [int]$script:HardwareProfile.VramGb -gt 0 -and [int]$script:HardwareProfile.VramGb -le 8) { [void]$quickButtons.Children.Add((Button ('NET + FLUIDE ' + [int]$script:HardwareProfile.VramGb + ' GO (MOINS DE VRAM)') { Apply-SharpFluidProfile } $true)) }
     [void]$quickBody.Children.Add($quickButtons)
     $script:Controls['presetStatus']=Txt 'Les profils changent seulement les contrôles ci-dessous. « Appliquer » écrit les fichiers après une copie de sécurité.' 10 '#91A5B8'
@@ -3050,7 +3078,8 @@ function Start-GameDirect {
         Message 'Le mode multi-images choisi nécessite le MFG-Unlocker compatible ou une RTX 50 native. Nebula limite ce PC à 2×.' 'Frame Generation limitée' 'Warning'
     }
     # Garde-fou DLSS 5: measured on an RTX 4060 8 GB, Neural Rendering leaves 4 to 9 real frames per second.
-    if($script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on' -and -not (Test-Dlss5Viable)) {
+    $nrSmallModel = $script:Controls.ContainsKey('neural_rendering_scale') -and (Get-ComboValue $script:Controls.neural_rendering_scale) -in @('25%','50%')
+    if($script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on' -and -not (Test-Dlss5Viable) -and -not $nrSmallModel) {
         $nrAnswer=[System.Windows.MessageBox]::Show($script:Window,('DLSS 5 Neural Rendering est activé. Sur ' + [string]$script:HardwareProfile.GpuName + ' (' + [int]$script:HardwareProfile.VramGb + ' Go), il fait tomber le jeu à 4 à 9 vraies images par seconde : ralenti, commandes qui ne répondent plus, textures qui se chargent en retard.' + [Environment]::NewLine + [Environment]::NewLine + 'Oui : couper DLSS 5 puis lancer (le reste de tes réglages ne change pas).' + [Environment]::NewLine + 'Non : lancer quand même avec DLSS 5.' + [Environment]::NewLine + 'Annuler : ne pas lancer.'),'Garde-fou DLSS 5',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Warning)
         if($nrAnswer -eq [System.Windows.MessageBoxResult]::Cancel){return}
         if($nrAnswer -eq [System.Windows.MessageBoxResult]::Yes){ Select-Combo $script:Controls.neural_rendering 'off'; Write-NebulaLog 'Garde-fou DLSS 5 : Neural Rendering coupé avant le lancement (choix de l''utilisateur).' }

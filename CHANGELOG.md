@@ -1,5 +1,15 @@
 # Notes de version
 
+## 1.14.0 — Profil « Essai DLSS 5 » pour les cartes de moins de 16 Go
+
+- **Essai DLSS 5** (Graphiques, cartes NVIDIA RTX de moins de 16 Go) : le vrai DLSS 5 de VODKA, pas une imitation.
+  - Son modèle tourne à 25 % de résolution (`neural_rendering_scale`). Dans tes parties précédentes, il tournait en 2560×1440 et laissait 4 à 9 vraies images par seconde, quand VODKA ne le coupait pas faute de VRAM.
+  - Pour lui faire de la place : DLSS Équilibré, ray tracing coupé, Frame Generation coupée, textures 1 niveau en moins, Reflex.
+  - La jauge VRAM estime 6,70 Go sur 7,04 Go utilisables (8 Go). Rien n'est écrit avant « Appliquer ».
+- **Garde-fou au lancement** : il ne bloque plus DLSS 5 quand le modèle est à 25 % ou 50 %. Son avertissement avait été mesuré avec le modèle à 100 %.
+- **Après la partie** : l'accueil dit si DLSS 5 a tenu toute la partie, à quelle taille de modèle, et avec combien de vraies images par seconde.
+- **Pas encore testé en jeu** : rien ne garantit que DLSS 5 soit jouable sur une RTX 4060.
+
 ## 1.13.1 — Bilan des crashs
 
 - **Crashs** : l'Accueil indique les crashs des 7 derniers jours, lus dans `crashes.log` de VODKA.
