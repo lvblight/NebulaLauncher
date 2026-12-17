@@ -2110,13 +2110,13 @@ function Apply-SharpFluidProfile {
     if ($fgNow -in @('3x','4x')) { & $set 'frame_generation' '2x' }
     # MFG-Unlocker at 5x/6x overrides the frame generation chosen above (1.11.2 and earlier kept 6x): follow it again.
     & $set 'mfgMultiplier' 'auto'
-    & $set 'reflex' 'boost'
+    & $set 'reflex' 'on'  # boost + Frame Generation: 512 of 797 hitches held by Reflex (~37 ms each) in a 1 h session here
     & $set 'crowd_density' '1.0'
     & $set 'vramReserveMb' '1024'
     foreach ($key in @('motion_blur','depth_of_field','heat_haze')) { & $set $key 'off' }
     $script:VramTrimUndo = @()
     Update-VramGuard
-    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Net + fluide sélectionné : ray tracing gardé en Matériel (le couper casse l''éclairage des intérieurs, d''après VODKA), textures 1 niveau en moins au lieu de 2 (plus nettes), DLSS Quality gardé, netteté 0.3 au lieu de 1 (pas de halos ni de scintillement), Frame Generation 2× au lieu de 3× à 6× (moins de latence, MFG-Unlocker remis sur « Comme la Frame Generation »), DLSS 5 coupé, Reflex Boost, foule 100 %, réserve 1 Go, flous coupés. Rien n''est écrit avant « Appliquer ».' }
+    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Net + fluide sélectionné : ray tracing gardé en Matériel (le couper casse l''éclairage des intérieurs, d''après VODKA), textures 1 niveau en moins au lieu de 2 (plus nettes), DLSS Quality gardé, netteté 0.3 au lieu de 1 (pas de halos ni de scintillement), Frame Generation 2× au lieu de 3× à 6× (moins de latence, MFG-Unlocker remis sur « Comme la Frame Generation »), DLSS 5 coupé, Reflex activé (Boost retenait l''image : 512 saccades sur 797 dans une partie d''une heure ici), foule 100 %, réserve 1 Go, flous coupés. Rien n''est écrit avant « Appliquer ».' }
 }
 
 function Apply-SmallVramGuard {

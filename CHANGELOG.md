@@ -1,5 +1,9 @@
 # Notes de version
 
+## 1.15.1 — Moins de saccades avec le profil « Net + fluide »
+
+- Le profil « Net + fluide 8 Go » met maintenant NVIDIA Reflex sur « Activé » au lieu de « Boost ». Dans une partie d'une heure sur la RTX 4060 (Frame Generation 2×), Reflex Boost a causé 512 des 797 saccades : il retenait chaque fois l'image environ 37 ms.
+
 ## 1.15.0 — Zenix : Labo mobile
 
 - **Labo mobile** (menu Zenix, à côté de « Mode Police ») : un mini-jeu d'empire criminel.
