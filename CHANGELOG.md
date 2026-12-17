@@ -1,5 +1,15 @@
 # Notes de version
 
+## 1.13.0 — Compatible VODKA 0.7.7
+
+- **VODKA 0.7.7** : toutes les variables utilisées par Nebula existent toujours dans cette version (vérifié dans `vodka.exe`). D'après le CHANGELOG de VODKA, la 0.7.7 utilise environ 0,9 Go de VRAM en moins sur une carte de 8 Go et fait beaucoup moins de saccades en conduite rapide.
+- **Premier lancement** : il sera plus long. VODKA retraduit les shaders une seule fois. Le cache est gardé, Nebula ne le vide pas.
+- **Jauge VRAM** : elle ignore les mesures des parties jouées avec une ancienne version de VODKA, et se recale à la prochaine partie. Sinon, elle aurait surestimé la VRAM nécessaire avec la 0.7.7.
+- **Nouvelles options VODKA 0.7.7** (Graphiques > Performances, coupées par défaut) :
+  - **Garde anti-crash : liste d'instances** (`LARP_INSTANCE_LIST_GUARD=1`). Le jeu 1.0.2.1 remplit une liste de taille fixe sans vérifier sa capacité, et plante quand elle déborde. Ce garde l'en empêche.
+  - **Reflets sans rayures** (`LARP_P11_SPLIT=0`). Retire les rayures que la découpe « phase 11 » peut laisser dans les reflets.
+- **Mode photo** : dans Outils, le nouveau bouton « Ouvrir mes photos » ouvre le dossier des PNG pleine taille de VODKA 0.7.7.
+
 ## 1.12.0 — Garde-fou VRAM sur mesures réelles, saccades par cause, nouvelles options
 
 - **Garde-fou VRAM calé sur ta vraie partie** :
