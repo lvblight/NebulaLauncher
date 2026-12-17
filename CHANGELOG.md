@@ -1,5 +1,22 @@
 # Notes de version
 
+## 1.15.0 — Zenix : Labo mobile
+
+- **Labo mobile** (menu Zenix, à côté de « Mode Police ») : un mini-jeu d'empire criminel.
+  - **Appli Concessionnaire** : achète un camping-car (Journey, Youga XL) ou un van (Taco, Boxville), payé avec ton argent du jeu. « Faire venir mon van » le ramène gratuitement.
+  - **Labo** : monte à l'arrière du van (un siège arrière) et cuisine, à l'arrêt.
+  - **Ta propre recette** : trois ingrédients inventés, une température et un temps de cuisson, comparés à une recette secrète propre à ta partie. Chaque fournée donne un indice, et la pureté fixe le prix. Tu peux nommer ton produit.
+  - **Appli Fournisseur** pour acheter les ingrédients.
+  - **Appli Serre** : six pots à planter, arroser et récolter.
+  - **Appli Ventes** : un acheteur t'attend sur la carte. Certains sont des flics en civil.
+  - **Appli Livreurs** : jusqu'à 3 livreurs, qui reviennent avec l'argent sauf s'ils se font arrêter.
+  - **Police** : cuisiner près des gens fait monter les soupçons. À 100 %, descente au labo avec 3 étoiles de recherche.
+- **Limites de cette version du jeu, annoncées dans le menu** :
+  - pas d'intérieur où marcher dans le van, seulement ses sièges ;
+  - pas de plantes en 3D, car aucune fonction ne permet de créer des objets ;
+  - les gains passent par l'argent de poche, plafonné à 20 000 $ par le jeu.
+- Compilé et traductions vérifiées sur GitHub. **Pas encore testé en jeu.**
+
 ## 1.14.2 — DLSS 5 vraiment actif dans le profil « Essai DLSS 5 »
 
 - **Bug corrigé** : avec la Frame Generation et le MFG-Unlocker activés, VODKA 0.7.7 met DLSS 5 en pause pour toute la partie (« paused for openNR with DLSS FG and MFG Unlocker »). Le profil « Essai DLSS 5 » coupe maintenant aussi le MFG-Unlocker, et le ray tracing reste en Matériel.
