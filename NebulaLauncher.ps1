@@ -1299,6 +1299,37 @@ $script:HitchCauseText = @{
     other        = @('Autre','aucune partie de l''image n''a pris plus de 5 ms seule','Rien de précis à régler.')
 }
 
+# VODKA's crashes.log: one block per crash ("unix time N, process P", "unhandled exception CODE at MODULE+OFFSET", a stack).
+# Tells whether a mod module (Zenix, ViceHook, Menyoo) is on the crashing stack or only the game's own code.
+function Get-CrashSummary {
+    $file = Join-Path ([string]$script:Config.paths.dataDir) '7952987A\crashes.log'
+    if (-not (Test-Path -LiteralPath $file)) { return $null }
+    $crashes = New-Object 'System.Collections.Generic.List[object]'
+    $cur = $null
+    foreach ($line in [IO.File]::ReadLines($file)) {
+        if ($line -match '^unix time (\d+), process (\d+)') {
+            $cur = [pscustomobject]@{ When=[DateTimeOffset]::FromUnixTimeSeconds([long]$Matches[1]).LocalDateTime; Module=''; Mods=New-Object 'System.Collections.Generic.List[string]' }
+            [void]$crashes.Add($cur)
+        } elseif ($null -ne $cur -and $line -match 'unhandled exception (0x[0-9a-fA-F]+) at ([^+\s]+)') {
+            $cur.Module = $Matches[2]
+        } elseif ($null -ne $cur -and $line -match '^\s+#\d+\s+([^+\s]+)\+') {
+            $m = $Matches[1]
+            if ($m -match '(?i)zenix|kerosene|vicehook|menyoo|\.asi$' -and -not $cur.Mods.Contains($m)) { [void]$cur.Mods.Add($m) }
+        }
+    }
+    if ($crashes.Count -eq 0) { return $null }
+    $recent = @($crashes | Where-Object { $_.When -gt (Get-Date).AddDays(-7) })
+    $last = $crashes[$crashes.Count - 1]
+    $where = if ($last.Mods.Count -gt 0) { 'un mod est dans la pile du crash (' + ($last.Mods -join ', ') + ')' }
+             elseif ($last.Module -like 'larp-image*') { 'dans le code du jeu lui-même, aucun mod dans la pile' }
+             elseif ($last.Module -like 'vodka*' -or $last.Module -like 'larp*') { 'dans VODKA' }
+             else { 'dans ' + $last.Module }
+    $tip = if ($last.Mods.Count -gt 0) { 'Note ce que tu faisais dans le menu juste avant et dis-le : le mod en cause est connu.' }
+           elseif (-not [bool]$script:Config.launch.instanceListGuard) { 'Essaie la case « Garde anti-crash : liste d''instances » (Graphiques > Performances). Elle corrige un débordement connu du jeu 1.0.2.1, une des causes possibles de crash dans le code du jeu : ce n''est pas prouvé que ce soit le tien.' }
+           else { 'Le garde anti-crash est déjà actif : ce crash a une autre cause dans le jeu.' }
+    return [pscustomobject]@{ Total=$crashes.Count; Week=$recent.Count; Last=$last.When; Where=$where; Tip=$tip }
+}
+
 function Read-LastSessionReport($log) {
     $fps = New-Object 'System.Collections.Generic.List[double]'; $prep = New-Object 'System.Collections.Generic.List[double]'
     $gpuWait = New-Object 'System.Collections.Generic.List[double]'; $hitches = 0; $cardMb = 0; $budgetMb = 0
@@ -2436,6 +2467,11 @@ function Page-Home {
         [void]$sv.Children.Add((Txt ('Images calculées par le jeu (avant Frame Generation) : ' + $session.AvgFps + ' FPS en moyenne, ' + $session.LowFps + ' au plus bas' + $memory + ' • saccades : ' + $session.Hitches) 12 '#F3F6FA' 'SemiBold'))
         [void]$sv.Children.Add((Txt ('Session ' + $session.Verdict + ' (préparation CPU ≈ ' + $session.PrepMs + ' ms par image, attente GPU dans les saccades ≈ ' + $session.GpuWaitMs + ' ms). Lu dans le journal de VODKA, qui ne fait pas ce bilan lui-même.') 11 '#B2BECE'))
         if ($session.Tips.Count -gt 0) { [void]$sv.Children.Add((Txt ('• ' + ($session.Tips -join ([Environment]::NewLine + '• '))) 11 '#E9D8B8')) }
+        $crash = $null; try { $crash = Get-CrashSummary } catch { }
+        if ($null -ne $crash -and $crash.Week -gt 0) {
+            [void]$sv.Children.Add((Txt ('CRASHS (7 DERNIERS JOURS) : ' + $crash.Week + ' • dernier le ' + $crash.Last.ToString('dd/MM à HH:mm') + ', ' + $crash.Where + '.') 11 '#F87171' 'Bold'))
+            [void]$sv.Children.Add((Txt ('• ' + $crash.Tip) 11 '#A89F96'))
+        }
         if (@($session.HitchCauses).Count -gt 0) {
             $parts = @($session.HitchCauses | ForEach-Object { $script:HitchCauseText[$_.Key][0] + ' ' + $_.Count + ' (≈ ' + $_.AvgMs + ' ms)' })
             [void]$sv.Children.Add((Txt ('SACCADES PAR CAUSE : ' + ($parts -join '   •   ')) 11 '#F5F2EE' 'Bold'))

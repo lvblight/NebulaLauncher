@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.13.1 — Bilan des crashs
+
+- **Crashs** : l'Accueil indique les crashs des 7 derniers jours, lus dans `crashes.log` de VODKA.
+  - Il donne la date du dernier, et dit si un mod (Zenix, ViceHook, Menyoo) est dans la pile ou seulement le code du jeu.
+  - Il donne un conseil honnête : le garde anti-crash de VODKA 0.7.7 corrige une cause connue, sans garantir que ce soit la tienne.
+
 ## 1.13.0 — Compatible VODKA 0.7.7
 
 - **VODKA 0.7.7** : toutes les variables utilisées par Nebula existent toujours dans cette version (vérifié dans `vodka.exe`). D'après le CHANGELOG de VODKA, la 0.7.7 utilise environ 0,9 Go de VRAM en moins sur une carte de 8 Go et fait beaucoup moins de saccades en conduite rapide.
