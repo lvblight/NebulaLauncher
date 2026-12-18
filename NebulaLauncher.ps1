@@ -888,6 +888,7 @@ function Get-HardwareProfile {
     $isRtx30 = $gpuName -match '(?i)RTX\s*30\d{2}'
     $isRtx20 = $gpuName -match '(?i)RTX\s*20\d{2}'
     $isNvidiaRtx = $gpuName -match '(?i)RTX\s*\d{4}'
+    $isIntelArc = $gpuName -match '(?i)(Intel.*Arc|\bArc\s*[AB]\d{3}\b)'
     $isRadeon = $gpuName -match '(?i)AMD|Radeon'
     $isRadeonRdna2Plus = [bool]($isRadeon -and $gpuName -match '(?i)RX\s*(6|7|9)\d{3}')
     $vodkaVersionParsed = [version]'0.0.0'
@@ -902,6 +903,7 @@ function Get-HardwareProfile {
     $hasStreamline = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'streamline')
     $hasFsr = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'fsr')
     $hasXeSsfG = (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'xess\libxess_fg.dll')) -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'xess\libxell.dll'))
+    $hasXeSS = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'xess\libxess.dll')
     if ($nativeMfg -and $hasStreamline) { $frameGeneration = '2x' }
     elseif ($hasStreamline -and $isRtx40) { $frameGeneration = '2x' }
     elseif ($hasStreamline -and $useMfgUnlocker) { $frameGeneration = '2x' }
@@ -915,8 +917,10 @@ function Get-HardwareProfile {
     $textureDetail = if ($vramGb -eq 0 -or $vramGb -le 8) { '1 level down' } else { 'default' }
     $hasDlss = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss')
     if ($isNvidiaRtx -and $hasDlss) { $preferredUpscaler = 'dlss' }
+    elseif ($isIntelArc -and $hasXeSS) { $preferredUpscaler = 'xess' }
     elseif ($isRadeon -and $hasFsr) { $preferredUpscaler = 'fsr' }
     elseif ($hasFsr) { $preferredUpscaler = 'fsr' }
+    elseif ($hasXeSS) { $preferredUpscaler = 'xess' }
     else { $preferredUpscaler = 'default' }
     $vramLabel = if ($vramGb -gt 0) { "$vramGb GB" } else { 'VRAM inconnue' }
     $ramLabel = if ($ramGb -gt 0) { "$ramGb GB RAM" } else { 'RAM inconnue' }
@@ -927,6 +931,8 @@ function Get-HardwareProfile {
     elseif ($isRtx40 -and $useMfgUnlocker -and $hasStreamline) { $featureNote = 'RTX 40 : DLSS SR et FG 2×; les options Unlocker sont limitées aux runtimes vérifiés.' }
     elseif ($isRtx40 -and $hasStreamline) { $featureNote = 'RTX 40 : DLSS SR et FG 2×. Auto laisse VODKA et le pilote choisir selon le mode de rendu.' }
     elseif ($isNvidiaRtx -and ($hasFsr -or $hasXeSsfG)) { $featureNote = 'RTX : FSR/XeSS Frame Generation 2× est disponible en option avec les runtimes; le profil laisse cette génération désactivée par défaut.' }
+    elseif ($isIntelArc -and $hasXeSS) { $featureNote = 'Intel Arc : XeSS est choisi comme upscaler si son runtime est installé; FSR reste disponible en secours. La génération XeSS se règle séparément.' }
+    elseif ($isIntelArc) { $featureNote = 'Intel Arc : sans runtime XeSS, le profil choisit FSR si disponible, sinon le rendu du jeu.' }
     elseif ($isRadeonRdna2Plus -and $vodkaSupportsRadeon) { $featureNote = 'Radeon RDNA 2+ avec VODKA 0.7+ : prise en charge expérimentale. FSR est le profil par défaut; FG FSR/XeSS 2× reste optionnelle et dépend des runtimes.' }
     elseif ($isRadeon) { $featureNote = 'Support Radeon expérimental dans VODKA 0.7+ pour RX 6000/7000/9000; cette carte ou cette version n''est pas confirmée. Utilise FSR/Auto et garde la Frame Generation désactivée.' }
     elseif (($isRtx50 -or $isRtx40 -or $isRtx30) -and -not $hasStreamline) { $featureNote = 'Streamline manque : Frame Generation désactivée; DLSS Super Resolution reste disponible si son runtime est installé.' }
@@ -936,7 +942,7 @@ function Get-HardwareProfile {
     return [pscustomobject]@{
         GpuName=$gpuName; VramGb=$vramGb; DriverVersion=$driverVersion; CpuName=$cpuName; CpuCores=$cpuCores; LogicalProcessors=$logicalProcessors; DisplayWidth=$displayWidth; DisplayHeight=$displayHeight; CompileJobs=[int][Math]::Max(2,[Math]::Min(24,[Math]::Round($logicalProcessors * 0.75))); RamGb=$ramGb
         Resolution=$resolution; FrameGeneration=$frameGeneration; FrameRate='60'; UpscalerMode=$upscalerMode; TextureDetail=$textureDetail
-        Workers=$workers; RayTracing='hardware'; NativeMfg=$nativeMfg; IsNvidiaRtx=$isNvidiaRtx; IsRadeon=$isRadeon; IsRadeonRdna2Plus=$isRadeonRdna2Plus; SupportsRadeonCore=$vodkaSupportsRadeon; IsRtx20=$isRtx20; IsRtx30=$isRtx30; IsRtx40=$isRtx40; IsRtx50=$isRtx50; IsTarget3070Profile=$target3070Profile; HasDlss=$hasDlss; HasStreamline=$hasStreamline; HasFsr=$hasFsr; HasXeSsfG=$hasXeSsfG; MfgUnlockerAvailable=$mfgUnlockerAvailable; SupportsFrameGeneration=[bool](($hasStreamline -and ($nativeMfg -or $isRtx40 -or $mfgUnlockerAvailable)) -or $radeonFrameGeneration -or $hasFsr); PreferredUpscaler=$preferredUpscaler; PreferredFrameGenerator=$preferredFrameGenerator; DlssPreset=$(if($isRtx20 -or $isRtx30){'K'}else{'default'})
+        Workers=$workers; RayTracing='hardware'; NativeMfg=$nativeMfg; IsNvidiaRtx=$isNvidiaRtx; IsIntelArc=$isIntelArc; IsRadeon=$isRadeon; IsRadeonRdna2Plus=$isRadeonRdna2Plus; SupportsRadeonCore=$vodkaSupportsRadeon; IsRtx20=$isRtx20; IsRtx30=$isRtx30; IsRtx40=$isRtx40; IsRtx50=$isRtx50; IsTarget3070Profile=$target3070Profile; HasDlss=$hasDlss; HasStreamline=$hasStreamline; HasFsr=$hasFsr; HasXeSS=$hasXeSS; HasXeSsfG=$hasXeSsfG; MfgUnlockerAvailable=$mfgUnlockerAvailable; SupportsFrameGeneration=[bool](($hasStreamline -and ($nativeMfg -or $isRtx40 -or $mfgUnlockerAvailable)) -or $radeonFrameGeneration -or $hasFsr); PreferredUpscaler=$preferredUpscaler; PreferredFrameGenerator=$preferredFrameGenerator; DlssPreset=$(if($isRtx20 -or $isRtx30){'K'}else{'default'})
         MaxFrameGeneration=$(if($hasStreamline -and $nativeMfg){'4x'}elseif($hasStreamline -and $mfgUnlockerAvailable){'4x'}elseif($hasStreamline -and $isRtx40){'2x'}elseif($radeonFrameGeneration -or $hasFsr){'2x'}else{'off'}); UseMfgUnlocker=$useMfgUnlocker; Summary=$summary; FeatureNote=$featureNote
     }
 }
