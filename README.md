@@ -54,7 +54,7 @@ Zenix est sa propre interface de menu en jeu, indépendante de Menyoo. Pour l'ou
 
 Zenix est un menu de mode histoire hors ligne basé sur Kerosene (MIT), avec ViceHook (MIT). Les crédits et licences tierces sont inclus dans le code source et `ZenixPackage.zip`. Il ne permet pas de tricher en ligne. Les options de graphismes/DLSS de Nebula restent liées aux fonctions que VODKA expose réellement; Zenix n'invente pas de réglages du moteur.
 
-Zenix 1.17.6 propose **Delta Force** et **Ratnik** comme tenues complètes enregistrables pour Jason et Lucia dans **Wardrobe > Tactical Outfit Pack**. Les tirs réels CC0 optionnels sont dans **Weapons > Weapon Sound Mod**; ce sont des couches pour les tirs du personnage et les sons originaux restent audibles. **Vehicle Spawner > Sound Mods** garde le prototype moteur synthétique désactivé par défaut. Les profils graphiques nets/stables sont dans **Graphiques** et restent adaptés au GPU, à la VRAM et à l'écran détectés; Nebula ne promet pas un nombre fixe de FPS. Le thème par défaut de Nebula est maintenant violet, avec une planète au bandeau.
+Zenix 1.17.7 conserve les fonctions publiées en 1.17.6 : **Delta Force** et **Ratnik** comme tenues complètes enregistrables pour Jason et Lucia dans **Wardrobe > Tactical Outfit Pack**. Les tirs réels CC0 optionnels sont dans **Weapons > Weapon Sound Mod**; ce sont des couches pour les tirs du personnage et les sons originaux restent audibles. **Vehicle Spawner > Sound Mods** garde le prototype moteur synthétique désactivé par défaut. Les profils graphiques nets/stables sont dans **Graphiques** et restent adaptés au GPU, à la VRAM et à l'écran détectés; Nebula ne promet pas un nombre fixe de FPS. Le thème par défaut de Nebula est maintenant violet, avec une planète au bandeau.
 
 La version 1.10.0 pousse **Police Mode** plus loin : les appels mènent à des braquages de banque ou de commerce avec deux suspects et un otage à secourir. Un agent d'accueil apparaît au commissariat pour ouvrir le casier de service. Les modèles de police se chargent pendant le service, et les interventions ont des repères dédiés. Zenix ne peut pas sauter directement une mission ; l'action Mission force un échec normal pour que le jeu affiche ses propres choix de reprise ou de saut.
 
@@ -65,7 +65,7 @@ Sur Windows avec les assemblages de référence .NET Framework 4.8 (présents da
 
 ```powershell
     cmd /c "cd /d Zenix && build.bat < nul"
-    .\Build-Release.ps1 -Version 1.17.6 -Repository lvblight/NebulaLauncher -ViceHookPath Zenix\build\ViceHook.dll
+    .\Build-Release.ps1 -Version 1.17.7 -Repository lvblight/NebulaLauncher -ViceHookPath Zenix\build\ViceHook.dll
 ```
 
 La compilation crée `dist\NebulaLauncher.exe`, `dist\ZenixPackage.zip` et `dist\NebulaUpdate.json`. `ViceHook.dll` doit provenir du paquet VODKA compatible publié et être vérifié par SHA-256; le workflow GitHub épingle sa source et contrôle l'empreinte.

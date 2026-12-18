@@ -2639,7 +2639,7 @@ function New-CinematicBackdrop {
     [void]$layout.Children.Add($heroImage)
 
     # A violet planet gives Nebula its own identity without replacing the GTA VI hero artwork.
-    $planet = New-Object System.Windows.Controls.Ellipse
+    $planet = New-Object System.Windows.Shapes.Ellipse
     $planet.Width=286; $planet.Height=286; $planet.HorizontalAlignment='Right'; $planet.VerticalAlignment='Top'
     $planet.Margin=[System.Windows.Thickness]::new(0,-104,102,0); $planet.Opacity=.76; $planet.IsHitTestVisible=$false
     $planetFill=New-Object System.Windows.Media.RadialGradientBrush; $planetFill.Center=[System.Windows.Point]::new(.34,.28); $planetFill.GradientOrigin=[System.Windows.Point]::new(.30,.22); $planetFill.RadiusX=.76; $planetFill.RadiusY=.76

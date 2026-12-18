@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.17.7 — Correctif du démarrage Nebula
+
+- Corrige le type WPF de la planète de la bannière (Shapes.Ellipse), qui empêchait le lanceur de démarrer.
+- Garde le thème violet, les profils graphiques adaptatifs et les packs Zenix publiés en 1.17.6.
+
 ## 1.17.6 — Nebula Violet, tenues complètes et tirs enregistrés
 
 - **Launcher Nebula Violet** : planète et lueur violettes dans la bannière, palette d'interface harmonisée, activée par défaut. L'ancien balayage animé en boucle est supprimé pour garder le launcher plus calme au repos.
