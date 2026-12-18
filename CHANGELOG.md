@@ -1,6 +1,6 @@
 # Notes de version
 
-## 1.17.0 — Interface : état réel, profondeur, cartes vivantes
+## 1.17.1 — Interface : état réel, profondeur, cartes vivantes
 
 - **État réel au lieu de mots figés** :
   - l'en-tête affiche « GTA VI // VODKA 0.7.7 // PRÊT À LANCER » ou « JEU EN COURS » (vérifié toutes les 5 s, pas quand la fenêtre est réduite) ;
@@ -11,7 +11,7 @@
 - **Cartes vivantes** : la bordure d'une carte s'éclaire en 150 ms au survol.
 - **Textes corrigés** : plusieurs textes annonçaient « VODKA 0.7.6 » alors que la 0.7.7 est installée. Ils lisent maintenant la version installée.
 - **Mesures** : fenêtre affichée en 3,4 s ; au repos, 0,08 % du processeur et 245 Mo de RAM (environ 254 Mo avant).
-- Zenix n'est pas modifié.
+- Zenix : code inchangé. Seul son numéro de version suit celui de Nebula (la publication l'exige, sinon Zenix afficherait « mise à jour disponible »). La 1.17.0 n'a pas été publiée pour cette raison.
 
 ## 1.16.0 — Moniteur matériel en direct
 
