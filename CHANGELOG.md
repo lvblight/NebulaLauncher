@@ -1,5 +1,17 @@
 # Notes de version
 
+## 1.16.0 — Moniteur matériel en direct
+
+- **Moniteur en direct** (page Outils), mis à jour toutes les 2 secondes :
+  - processeur (%), RAM utilisée sur RAM totale ;
+  - carte graphique : charge, température, fréquence et consommation, via `nvidia-smi` ;
+  - VRAM utilisée sur VRAM totale ;
+  - état du jeu, avec les vraies images par seconde lues dans le journal de VODKA pendant la partie ;
+  - RAM utilisée par Nebula.
+- **Léger** : le moniteur ne tourne que tant que la page Outils est ouverte. Il s'arrête, `nvidia-smi` compris, dès que tu changes de page, réduis la fenêtre ou fermes Nebula, et se coupe après 3 erreurs. Mesuré : 254 Mo de RAM pour Nebula avec le moniteur, contre 257 Mo avant.
+- **Température du processeur** : affichée comme non disponible, car Windows ne la donne pas sans pilote du fabricant.
+- **Sound Mod** : pas fait. VODKA n'a aucun moyen de remplacer les sons, et ceux du jeu sont dans `audio.rpf`, une archive protégée. Les remplacer voudrait dire modifier des fichiers protégés du jeu.
+
 ## 1.15.1 — Moins de saccades avec le profil « Net + fluide »
 
 - Le profil « Net + fluide 8 Go » met maintenant NVIDIA Reflex sur « Activé » au lieu de « Boost ». Dans une partie d'une heure sur la RTX 4060 (Frame Generation 2×), Reflex Boost a causé 512 des 797 saccades : il retenait chaque fois l'image environ 37 ms.

@@ -1578,6 +1578,92 @@ public static class NebulaClickThrough {
     $timer.Start()
 }
 
+$script:HwMon = $null
+
+function Stop-HwMonitor {
+    $m = $script:HwMon
+    $script:HwMon = $null
+    if ($null -eq $m) { return }
+    try { $m.Timer.Stop() } catch { }
+    if ($null -ne $m.Smi) { try { if (-not $m.Smi.HasExited) { $m.Smi.Kill() } } catch { }; try { $m.Smi.Dispose() } catch { } }
+    foreach ($c in @($m.Cpu,$m.Mem)) { if ($null -ne $c) { try { $c.Dispose() } catch { } } }
+}
+
+function Get-LiveGameFps {
+    $log = Get-ChildItem -LiteralPath $script:LogPath -Filter 'vodka-*.stderr.log' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($null -eq $log -or ((Get-Date) - $log.LastWriteTime).TotalSeconds -gt 20) { return $null }
+    $fs = $null
+    try {
+        $fs = [IO.FileStream]::new($log.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+        $len = [Math]::Min([long]16384,$fs.Length); [void]$fs.Seek(-$len,[IO.SeekOrigin]::End)
+        $buf = New-Object byte[] $len; [void]$fs.Read($buf,0,$len)
+        $tail = [Text.Encoding]::UTF8.GetString($buf)
+        $ms = [regex]::Matches($tail,'host: ([0-9.]+) fps')
+        if ($ms.Count -gt 0) { return [double]::Parse($ms[$ms.Count - 1].Groups[1].Value,[Globalization.CultureInfo]::InvariantCulture) }
+    } catch { } finally { if ($null -ne $fs) { $fs.Dispose() } }
+    return $null
+}
+
+function Start-HwMonitor($Label) {
+    Stop-HwMonitor
+    $m = [pscustomobject]@{ Label=$Label; Timer=$null; Smi=$null; Read=$null; Gpu=''; Cpu=$null; Mem=$null; TotalMb=0; Errors=0 }
+    try { $m.Cpu = New-Object System.Diagnostics.PerformanceCounter('Processor','% Processor Time','_Total'); [void]$m.Cpu.NextValue() } catch { $m.Cpu = $null }
+    try { $m.Mem = New-Object System.Diagnostics.PerformanceCounter('Memory','Available MBytes') } catch { $m.Mem = $null }
+    try { $m.TotalMb = [int]((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory / 1MB) } catch { }
+    $smi = Join-Path $env:WINDIR 'System32\nvidia-smi.exe'
+    if ($script:HardwareProfile.IsNvidiaRtx -and (Test-Path -LiteralPath $smi)) {
+        try {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo($smi,'--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,clocks.gr --format=csv,noheader,nounits -lms 2000')
+            $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.CreateNoWindow = $true
+            $m.Smi = [System.Diagnostics.Process]::Start($psi)
+            $m.Read = $m.Smi.StandardOutput.ReadLineAsync()
+        } catch { $m.Smi = $null; Write-NebulaLog ('Moniteur : nvidia-smi non lancé : ' + $_.Exception.Message) }
+    }
+    $timer = New-Object System.Windows.Threading.DispatcherTimer
+    $timer.Interval = [TimeSpan]::FromSeconds(2)
+    $m.Timer = $timer
+    $script:HwMon = $m
+    $timer.Add_Tick({
+        $m = $script:HwMon
+        if ($null -eq $m) { return }
+        try {
+            if ($script:CurrentPage -ne 'tools' -or $script:Window.WindowState -eq [System.Windows.WindowState]::Minimized) { Stop-HwMonitor; return }
+            # Take every line nvidia-smi printed since the last tick; keep the newest.
+            while ($null -ne $m.Read -and $m.Read.IsCompleted) {
+                $line = $m.Read.Result
+                if ($null -eq $line) { $m.Read = $null; break }
+                $m.Gpu = $line
+                $m.Read = $m.Smi.StandardOutput.ReadLineAsync()
+            }
+            $rows = New-Object System.Collections.Generic.List[string]
+            if ($null -ne $m.Cpu) { $rows.Add('PROCESSEUR  ' + [int]$m.Cpu.NextValue() + ' %') } else { $rows.Add('PROCESSEUR  non disponible (compteur Windows absent)') }
+            if ($null -ne $m.Mem -and $m.TotalMb -gt 0) { $free = [int]$m.Mem.NextValue(); $rows.Add('RAM  ' + [Math]::Round(($m.TotalMb - $free) / 1024,1) + ' / ' + [Math]::Round($m.TotalMb / 1024,1) + ' Go') }
+            $g = @($m.Gpu -split ',' | ForEach-Object { $_.Trim() })
+            if ($g.Count -ge 6) {
+                $power = if ($g[4] -match '^[0-9.]+$') { ' • ' + [int][double]::Parse($g[4],[Globalization.CultureInfo]::InvariantCulture) + ' W' } else { '' }
+                $rows.Add('CARTE GRAPHIQUE  ' + $g[0] + ' % • ' + $g[1] + ' °C • ' + $g[5] + ' MHz' + $power)
+                $rows.Add('VRAM  ' + [Math]::Round([double]$g[2] / 1024,2) + ' / ' + [Math]::Round([double]$g[3] / 1024,1) + ' Go')
+            } elseif ($null -eq $m.Smi) { $rows.Add('CARTE GRAPHIQUE  non disponible (nvidia-smi absent ou carte non NVIDIA)') }
+            else { $rows.Add('CARTE GRAPHIQUE  lecture en cours…') }
+            $rows.Add('TEMPÉRATURE PROCESSEUR  non disponible : Windows ne la donne pas sans pilote du fabricant')
+            $game = @(Get-GameProcess)
+            if ($game.Count -gt 0) {
+                $fps = Get-LiveGameFps
+                $rows.Add('JEU  en cours (' + (($game | ForEach-Object { $_.ProcessName }) -join ', ') + ')' + $(if ($null -ne $fps) { ' • ' + $fps + ' vraies images/s' } else { '' }))
+            } else { $rows.Add('JEU  fermé') }
+            $me = [System.Diagnostics.Process]::GetCurrentProcess()
+            $rows.Add('NEBULA  ' + [int]($me.PrivateMemorySize64 / 1MB) + ' Mo de RAM')
+            $me.Dispose()
+            $m.Label.Text = ($rows -join [Environment]::NewLine)
+        } catch {
+            $m.Errors++
+            Write-NebulaLog ('Moniteur : ' + $_.Exception.Message)
+            if ($m.Errors -ge 3) { $m.Label.Text = 'Moniteur arrêté après 3 erreurs (détails dans nebula.log).'; Stop-HwMonitor }
+        }
+    })
+    $timer.Start()
+}
+
 function Get-GameProcess {
     @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(vodka|game_scarlett_master|gta6)$' })
 }
@@ -2391,6 +2477,7 @@ function Set-Page([string]$Name) {
     $root = New-Object System.Windows.Controls.StackPanel
     $scroll = New-Object System.Windows.Controls.ScrollViewer; $scroll.VerticalScrollBarVisibility='Auto'; $scroll.Padding=[System.Windows.Thickness]::new(25,20,16,18); $scroll.Content=$root
     $script:Stack=$root; $script:PageHost.Content=$scroll
+    Stop-HwMonitor
     $fade=New-Object System.Windows.Media.Animation.DoubleAnimation; $fade.From=0.0; $fade.To=1.0; $fade.Duration=[System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(220))
     $fade.EasingFunction=New-Object System.Windows.Media.Animation.QuadraticEase
     $scroll.BeginAnimation([System.Windows.UIElement]::OpacityProperty,$fade)
@@ -3600,6 +3687,14 @@ function Page-Tools {
     [void]$p.Children.Add((Txt ('SAUVEGARDES : ' + $script:SaveRoot) 10 '#BBC8D6'))
     [void]$p.Children.Add((Button 'METTRE À JOUR VODKA (SUR PLACE, AVEC SAUVEGARDE)' { Update-NebulaEngine } $true))
     $paths.Child=$p; [void]$script:Stack.Children.Add($paths)
+    $monPanel=Panel 20; $mp=New-Object System.Windows.Controls.StackPanel
+    [void]$mp.Children.Add((Txt 'MONITEUR EN DIRECT' 15 '#F0F5F9' 'SemiBold'))
+    [void]$mp.Children.Add((Txt 'Mis à jour toutes les 2 secondes, seulement tant que cette page est ouverte : il s''arrête quand tu changes de page ou réduis la fenêtre.' 10 '#8FA3B5'))
+    $monText = Txt 'Lecture…' 12 '#E5EDF5'
+    $monText.FontFamily = New-Object System.Windows.Media.FontFamily('Consolas')
+    [void]$mp.Children.Add($monText)
+    $monPanel.Child=$mp; [void]$script:Stack.Children.Add($monPanel)
+    Start-HwMonitor $monText
     $photoPanel=Panel 20; $pp=New-Object System.Windows.Controls.StackPanel
     [void]$pp.Children.Add((Txt 'MODE PHOTO (VODKA 0.7.7)' 15 '#F0F5F9' 'SemiBold'))
     $photoDir = Join-Path ([string]$script:Config.paths.dataDir) 'screenshots'
@@ -3892,6 +3987,7 @@ try {
     Set-Page 'home'
     try { Start-VodkaUpdateCheck } catch { Write-NebulaLog ('Vérification VODKA non lancée : ' + $_.Exception.Message) }
     [void]$script:Window.ShowDialog()
+    Stop-HwMonitor
 } catch {
     try {
         New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
