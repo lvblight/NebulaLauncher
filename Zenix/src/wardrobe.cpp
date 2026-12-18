@@ -2975,7 +2975,7 @@ void applyTacticalPreset(size_t preset) {
     if (preset >= std::size(kTacticalPresets)) return;
     if (!reload()) return util::notify("Wardrobe unavailable: %s", i18n::tr(g_cWhy).c_str());
     const bool male = whoMale() == 1;
-    const Ped p = persPed();
+    Ped p = persPed();
     const std::string who = whoLabel();
     if (!alive(p)) return util::notify(i18n::tr("%s isn't here").c_str(), who.c_str());
     const TacticalPreset& presetData = kTacticalPresets[preset];
