@@ -347,6 +347,10 @@ float baseHeight(const Entity& v);  // its origin's height above its wheels' bas
 namespace soundmod {
 void load();
 void tick(double now);
+void weaponShot(uint32_t groupHash);
+bool& weaponsEnabled();
+int& weaponsVolume();
+bool weaponsReady();
 void shutdown();  // DllMain detach; there is no worker thread or callback into this module
 bool& enabled();
 int& volume();

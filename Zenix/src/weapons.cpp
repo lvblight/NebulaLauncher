@@ -741,6 +741,7 @@ int buildMenu() {
     g_catMenu = ui::create("Category", "weapon_category");
     int ammo = ui::create("Ammo", "ammo");
     int gun = ui::create("Bullets & Gun Modes", "gun_modes");
+    int gunSound = ui::create("Weapon Sound Mod", "weapon_sound_mod");
 
     ui::get(id)
         .link("Loadouts", g_loadoutsMenu,
@@ -748,6 +749,7 @@ int buildMenu() {
               "Swaps without dropping anything.")
         .link("Give Weapons", giveM, "Every weapon in the game by category, with its real name.")
         .link("Ammo", ammo, "Refill, infinite ammo, no reload.")
+        .link("Weapon Sound Mod", gunSound, "CC0 field recordings mapped to every firearm family in the current game build.")
         .link("Bullets & Gun Modes", gun, "Explosive and incendiary rounds, teleport / delete / force guns, one-hit kills.")
         .action("Toggle Explosive Rounds", "Switch between normal bullets and explosive impact rounds.", [] {
             g_impact = g_impact == 1 ? 0 : 1;
@@ -762,6 +764,18 @@ int buildMenu() {
             const Weapon* k = find(w);
             return k ? shownName(w) : (w == kUnarmed ? i18n::tr("Unarmed") : util::fmt("0x%08X", w));
         });
+
+    ui::get(gunSound).rebuild = [](ui::Menu& m) {
+        m.toggle("Recorded Firearm Audio", &soundmod::weaponsEnabled(),
+                 "Overlays licensed range recordings when Jason or Lucia fires. The game's own sound is still audible underneath.")
+            .saveAs("Recorded Weapon Sound");
+        m.integer("Recorded Shot Volume", &soundmod::weaponsVolume(), 0, 100, 5, "%d%%",
+                  "Level of the additional recorded shot layer; lower this if it doubles the original effect.")
+            .saveAs("Recorded Weapon Sound Volume");
+        m.info("Recording Pack", "Real field recordings: pistol, rifle, machine gun, shotgun and sniper. The game groups individual weapons into these firing families.", [] {
+            return soundmod::weaponsReady() ? "Loaded • player firearms; game sound remains active" : "Missing audio files • reinstall the Nebula Zenix package";
+        });
+    };
 
     ui::get(giveM).rebuild = [](ui::Menu& m) {
         validate();
@@ -820,9 +834,15 @@ void tick(double now) {
         uint32_t w = currentWeapon(p);
         if (w && w != kUnarmed) fillAmmo(p, w);
     }
-    if ((g_impact || g_oneHit) && now >= g_nextImpact && PED::IS_PED_SHOOTING(p)) {
-        g_nextImpact = now + 0.08;
-        onShot();
+    const bool firearmAudio = soundmod::weaponsEnabled() && soundmod::weaponsVolume() > 0 && soundmod::weaponsReady();
+    if ((firearmAudio || g_impact || g_oneHit) && PED::IS_PED_SHOOTING(p)) {
+        const uint32_t weapon = currentWeapon(p);
+        if (weapon && weapon != kUnarmed)
+            soundmod::weaponShot(WEAPON::GET_WEAPONTYPE_GROUP(weapon));
+        if ((g_impact || g_oneHit) && now >= g_nextImpact) {
+            g_nextImpact = now + 0.08;
+            onShot();
+        }
     }
 }
 

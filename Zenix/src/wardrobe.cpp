@@ -646,22 +646,24 @@ const TacticalNpcPiece* tacticalNpcPiece(uint32_t item, uint32_t pack) {
         if (x.item == item && x.pack == pack) return &x;
     return nullptr;
 }
-constexpr uint8_t kDeltaJason[] = {0, 1, 2, 3, 4, 5};
-constexpr uint8_t kDeltaLucia[] = {6, 7, 8, 9, 10, 11};
-constexpr uint8_t kRatnikJason[] = {12, 13, 14, 15, 16, 17, 18, 19, 20};
-constexpr uint8_t kRatnikLucia[] = {21, 22, 23, 24, 25, 26, 27, 28, 29};
+// Prefer the actual story-character wardrobe catalog for complete outfits. These items fit the
+// protagonists' own skeletons and save through the game's normal wardrobe, unlike partial NPC kit meshes.
+constexpr uint32_t kDeltaJason[] = {0x3C8B6AFFu, 0x3CB0712Cu, 0xAAE07AF0u, 0xEDD2AB63u, 0x6412F9C3u, 0xDC20DCA0u};
+constexpr uint32_t kDeltaLucia[] = {0x12289416u, 0x5C535057u, 0x5071BD4Au, 0xF4F941C2u, 0xFFAC26C9u, 0xE24D9085u};
+constexpr uint32_t kRatnikJason[] = {0x2EB4CF52u, 0xE11D3A03u, 0x9E2FF786u, 0xC906E1C8u, 0x6412F9C3u, 0xDC20DCA0u};
+constexpr uint32_t kRatnikLucia[] = {0x24F9B9B8u, 0x39FC8BAAu, 0x5071BD4Au, 0xF4F941C2u, 0x1839620Du, 0xE24D9085u};
 struct TacticalPreset {
     const char* name;
     const char* description;
-    const uint8_t* jason;
+    const uint32_t* jason;
     size_t jasonCount;
-    const uint8_t* lucia;
+    const uint32_t* lucia;
     size_t luciaCount;
 };
 constexpr TacticalPreset kTacticalPresets[] = {
-    {"Delta Force - Multicam Operator", "NPC-only tactical shirt, military plate carrier, field pants, boots, gaiter and belt gear. Inspired by your reference.",
+    {"Delta Force - Multicam Operator", "Complete playable multicam shirt, plate carrier, field cargos, boots, gaiter and helmet. Based on catalog items that fit Jason and Lucia.",
      kDeltaJason, std::size(kDeltaJason), kDeltaLucia, std::size(kDeltaLucia)},
-    {"Ratnik - Russian Assault", "NPC-only combat uniform, military armor, helmet, gaiter, tactical goggles, gloves and boots. Olive military style.",
+    {"Ratnik - Russian Assault", "Complete olive and brown camouflage shirt, armor, field cargos, boots, gaiter and helmet. Based on catalog items that fit Jason and Lucia.",
      kRatnikJason, std::size(kRatnikJason), kRatnikLucia, std::size(kRatnikLucia)},
 };
 
@@ -2986,11 +2988,11 @@ void applyTacticalPreset(size_t preset) {
     const std::string who = whoLabel();
     if (!alive(p)) return util::notify(i18n::tr("%s isn't here").c_str(), who.c_str());
     const TacticalPreset& presetData = kTacticalPresets[preset];
-    const uint8_t* refs = male ? presetData.jason : presetData.lucia;
+    const uint32_t* items = male ? presetData.jason : presetData.lucia;
     const size_t count = male ? presetData.jasonCount : presetData.luciaCount;
     const std::string name = presetData.name;
     keepOff("you changed into a tactical outfit");
-    jobs::post((i18n::tr("Dressing") + " " + who).c_str(), [p, who, refs, count, name]() mutable {
+    jobs::post((i18n::tr("Dressing") + " " + who).c_str(), [p, who, items, count, name]() mutable {
         if (p == game::me() && wearlook::active()) {
             wearlook::takeOff(nullptr, true);
             p = persPed();
@@ -2998,33 +3000,26 @@ void applyTacticalPreset(size_t preset) {
         if (!alive(p)) return util::notify(i18n::tr("%s isn't here").c_str(), who.c_str());
         clearStoryOutfit();
         snapshot(p);
-        std::vector<metaped::Component> before, afterStrip, afterWear;
-        metaped::look(p, &before, nullptr);
-        const metaped::StripResult stripped = metaped::strip(p, true);
-        if (!stripped.ok) return util::notify(i18n::tr("%s: couldn't clear the old outfit: %s").c_str(), who.c_str(),
-                                              i18n::tr(stripped.why.c_str()).c_str());
-        settle(p, before, &afterStrip);
-
-        std::vector<metaped::PieceKey> keys;
-        keys.reserve(count);
-        for (size_t i = 0; i < count; ++i) {
-            const TacticalNpcPiece& x = kTacticalNpcPieces[refs[i]];
-            int gender = metaped::bodyGender(p);
-            if (gender < 0) gender = x.gender == 1 ? 1 : 0;
-            keys.push_back(tacticalPieceKey(x.item, x.pack, gender));
-        }
+        int on = 0;
         std::vector<uint32_t> missing;
-        const int on = wearKeys(p, keys, &missing);
-        settle(p, afterStrip, &afterWear);
+        for (size_t i = 0; i < count; ++i) {
+            if (!alive(p)) break;
+            const uint32_t item = items[i];
+            const CatItem* entry = catalog(item);
+            const std::string itemName = entry ? label(*entry) : util::fmt("0x%08X", item);
+            if (wearOnPed(p, who, item, itemName, true, 0)) ++on;
+            else missing.push_back(item);
+            WAIT(100);  // let the story wardrobe finish each body layer before the next one is applied
+        }
         if (!alive(p)) return util::notify(i18n::tr("%s isn't here").c_str(), who.c_str());
         PedState& state = stateOf(p);
         state.look = -1;
         state.added.clear();
-        for (const metaped::PieceKey& key : keys)
-            if (std::find(missing.begin(), missing.end(), uint32_t(key.lo)) == missing.end()) state.added.push_back(uint32_t(key.lo));
-        util::log("wardrobe: tactical preset %s for %s: %d of %zu NPC pieces applied, %zu missing", name.c_str(), who.c_str(), on, count,
+        for (size_t i = 0; i < count; ++i)
+            if (std::find(missing.begin(), missing.end(), items[i]) == missing.end()) state.added.push_back(items[i]);
+        util::log("wardrobe: tactical preset %s for %s: %d of %zu story wardrobe pieces applied, %zu missing", name.c_str(), who.c_str(), on, count,
                   missing.size());
-        util::notify(i18n::tr("%s: %d of %d tactical pieces applied. Save it in Wardrobe > Outfits > Save Current As...").c_str(),
+        util::notify(i18n::tr("%s: %d of %d complete story wardrobe pieces applied. Save it in Wardrobe > Outfits > Save Current As...").c_str(),
                      name.c_str(), on, int(count));
         ui::refresh();
     });
@@ -3095,8 +3090,8 @@ int buildMenu() {
                "clothes fit and bounce. Jason and Lucia each keep their own.").exp();
         m.link("Outfits", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");
         m.link("Tactical Outfit Pack", g_tacticalMenu,
-               "Zenix loads NPC-only tactical gear onto Jason or Lucia. Apply a complete look, then save it from Outfits.")
-            .markNew("1.17.5");
+               "Zenix equips a complete multicam or olive tactical outfit on Jason or Lucia. Save the finished look from Outfits.")
+            .markNew("1.17.6");
         m.action("Restore Story Outfit", "Put back the mission outfit that was on before the first wardrobe change (the prison jumpsuit, for example).",
                  [] { restoreStoryOutfit(); });
         m.toggle("Wardrobe Items Only", &g_ownedOnly, "On: list what the character owns. Off: the whole catalog. Selecting a piece adds it if needed, then puts it on or takes it off.",
@@ -3131,13 +3126,13 @@ int buildMenu() {
             const size_t preset = i;
             const std::string name = kTacticalPresets[i].name;
             const std::string description = kTacticalPresets[i].description;
-            m.action(name, description + " Zenix registers the clothing kit, applies the gear, and keeps it available for saved outfits.",
+            m.action(name, description + " Zenix equips each piece through the protagonist's own wardrobe, then you can save the complete outfit in game.",
                      [preset] { applyTacticalPreset(preset); })
                 .val([male = whoMale()] { return i18n::tr(male ? "Jason fit" : "Lucia fit"); });
         }
         m.info("Save the outfit", "After the look appears, open Wardrobe > Outfits > Save Current As..., then choose a slot. Jason and Lucia have separate saved outfits.");
         m.info("Weapon presets", "Open Weapons > Loadouts for the matching M4-style and AK-style loadouts.");
-        m.info("About these looks", "These are Zenix outfits made from NPC-only tactical kit pieces, outside Jason and Lucia's normal clothing catalog. The gear assets come from the installed game; Zenix loads them and saves the finished look.");
+        m.info("About these looks", "The curated tactical sets use complete clothing and gear items from the installed game's protagonist wardrobe. Each part is applied separately so shirts, armor, cargos and boots fit Jason and Lucia instead of using mismatched NPC meshes.");
     };
 
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {

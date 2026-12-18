@@ -1,4 +1,4 @@
-# Zenix 1.17.4
+# Zenix 1.17.6
 
 Zenix est un menu autonome pour le mode histoire de GTA VI sous VODKA. Il possède sa propre interface à l'écran et ne s'ouvre pas dans **Menyoo > Plugins**.
 
@@ -12,9 +12,11 @@ Zenix est un menu autonome pour le mode histoire de GTA VI sous VODKA. Il possè
 
 Zenix regroupe les réglages de joueur, les armes, les véhicules, l'apparence, les déplacements, les lieux, les PNJ, le monde, les outils de caméra et les raccourcis. Les fonctions sont limitées aux natives et aux adresses vérifiées pour le build Xbox Series **1.0.2.1**; certaines options expérimentales restent verrouillées dans le menu. L'argent, les modèles et les tenues sont des fonctions de mode histoire uniquement.
 
-Dans **Wardrobe > Tactical Outfit Pack**, les préréglages multicam et Ratnik chargent de l'équipement militaire réservé aux PNJ, en dehors du catalogue normal de Jason et Lucia. Après l'application, sauvegarde la tenue dans **Wardrobe > Outfits > Save Current As...**. Chaque personnage a ses propres emplacements. Les armes assorties de style M4A1 et AK-12 se trouvent dans **Weapons > Loadouts**. Les ressources vestimentaires proviennent des kits présents dans les fichiers du jeu; aucun mesh externe n'est fourni.
+Dans **Wardrobe > Tactical Outfit Pack**, les préréglages Multicam et Ratnik équipent Jason ou Lucia avec un haut camouflage, un gilet, un pantalon cargo, des bottes, un tour de cou et un casque issus de leur vestiaire jouable. Chaque pièce est appliquée séparément. Pour les garder, ouvre **Wardrobe > Outfits > Save Current As...** et choisis l'emplacement du personnage. Les armes assorties se trouvent dans **Weapons > Loadouts**.
 
-Le mod de son se trouve dans **Vehicle Spawner > Sound Mods**. Activez **Nebula Turbo Layer**, puis conduisez : le son s'active automatiquement au volant. Réglez le volume sur cette page. Cette couche synthétique s'ajoute à l'audio du véhicule, qui peut rester audible en dessous. Elle ne modifie aucune archive audio protégée du jeu.
+Les enregistrements d'armes se trouvent dans **Weapons > Weapon Sound Mod**. Active **Recorded Firearm Audio** et règle **Recorded Shot Volume**. Ils couvrent les familles de pistolets, revolvers, SMG, fusils, mitrailleuses, fusils à pompe, snipers et armes lourdes. C'est une couche audio additionnelle pour les tirs de Jason/Lucia; les effets originaux du jeu restent audibles, donc le volume peut être baissé ou coupé. Sources CC0 et détail des familles dans `data/soundmods/weapons/README.md`.
+
+**Vehicle Spawner > Sound Mods** garde un prototype moteur synthétique séparé, désactivé par défaut. Ce n'est pas un remplacement du son d'une voiture précise et il ne nécessite pas de Golf.
 
 ## Base et licences
 

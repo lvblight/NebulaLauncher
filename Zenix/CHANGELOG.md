@@ -1,5 +1,12 @@
 # Kerosene changelog
 
+## 1.17.6 (2026-12-18)
+
+- Rebuilt the Delta Force and Ratnik protagonist presets from complete playable wardrobe items and applies each piece through the story characters' normal wardrobe path, avoiding the partial NPC-kit meshes reported by the user.
+- Added an optional in-menu firearm sound overlay using CC0 field recordings, mapped to all firearm groups found by the game's weapon catalog. Original game audio remains audible.
+- Disabled the synthetic vehicle sound overlay by default; it remains a separate optional prototype for in-game vehicles.
+- Added the source and CC0 attribution notes for all bundled firearm audio.
+
 Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old names.
 
 ## 1.17.5 (2026-12-18)

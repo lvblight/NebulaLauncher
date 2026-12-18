@@ -11,13 +11,14 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <vector>
 
 namespace soundmod {
 namespace {
 constexpr uint32_t kRate = 48000;
 constexpr uint32_t kChannels = 2;
-constexpr size_t kBlockFrames = 1536;  // 32 ms: keeps the script fiber's audio writes below game frame rate.
+constexpr size_t kBlockFrames = 512;  // ~11 ms per block keeps recorded shots close to the game frame that fired them.
 constexpr size_t kBlockCount = 4;
 constexpr float kReferenceRpm = 6500.0f;
 constexpr float kIdleReferenceRpm = 900.0f;
@@ -32,21 +33,24 @@ struct OneShot {
     size_t frames = 0;
     size_t cursor = 0;
 };
+struct GunVoice { size_t sample = 0, cursor = 0; bool active = false; };
 struct OutputBlock {
     std::vector<int16_t> pcm;
     WAVEHDR header{};
     bool prepared = false;
 };
 
-bool g_enabled = true;
+bool g_enabled = false;
 int g_volume = 72;
+bool g_weaponEnabled = true;
+int g_weaponVolume = 52;
 bool g_loaded = false;
 bool g_ready = false;
 bool g_openFailed = false;
 bool g_playing = false;
 double g_lastAudibleTime = -1.0;
 double g_saveDue = -1.0;
-bool g_savedEnabled = true;
+bool g_savedEnabled = false;
 int g_savedVolume = 72;
 float g_rpm = 900.0f;
 float g_throttle = 0.0f;
@@ -61,6 +65,12 @@ Loop g_engine;
 Loop g_turbo;
 OneShot g_shift;
 OneShot g_crackle;
+std::array<OneShot, 5> g_weaponSamples;
+std::array<GunVoice, 16> g_weaponVoices{};
+std::array<double, 9> g_weaponNextShot{};
+size_t g_weaponVoiceHead = 0;
+double g_lastWeaponShot = -10.0;
+bool g_weaponsReady = false;
 HWAVEOUT g_device = nullptr;
 std::array<OutputBlock, kBlockCount> g_blocks;
 
@@ -130,6 +140,14 @@ bool readShot(const wchar_t* name, OneShot* out) {
     }
     return true;
 }
+bool readWeaponShot(const wchar_t* name, OneShot* out) {
+    const std::wstring path = util::dataDir() + L"soundmods\\weapons\\audio\\" + name;
+    if (!readWave(path, out->pcm, &out->frames)) {
+        util::log("Weapon Sound Mod: couldn't read 48 kHz stereo WAV %s", util::toUtf8(path).c_str());
+        return false;
+    }
+    return true;
+}
 
 float loopAt(const Loop& loop, size_t frame, int channel) {
     if (!loop.frames || loop.pcm.empty()) return 0.0f;
@@ -159,7 +177,6 @@ void persist(double now) {
     util::Ini ini;
     const std::wstring path = folder + L"sound.ini";
     if (std::filesystem::exists(path)) ini.load(path);
-    else ini.load(util::dataDir() + L"golf7r\\sound.ini");  // Preserve settings from an earlier build.
     ini.seti("sound_mod_enabled", g_enabled ? 1 : 0);
     ini.seti("sound_mod_volume", std::clamp(g_volume, 0, 100));
     ini.saveSoon(path, "Nebula sound mod settings");
@@ -189,6 +206,7 @@ void closeDevice() {
 
 void render(OutputBlock& block) {
     const float master = float(std::clamp(g_volume, 0, 100)) / 100.0f;
+    const float weaponMaster = float(std::clamp(g_weaponVolume, 0, 100)) / 100.0f;
     const float throttle = std::clamp(g_throttle, 0.0f, 1.0f);
     const float rpm = std::clamp(g_rpm, 850.0f, 6800.0f);
     const float idleStep = rpm / kIdleReferenceRpm;
@@ -218,6 +236,15 @@ void render(OutputBlock& block) {
         }
         left *= g_smoothedGain * master;
         right *= g_smoothedGain * master;
+        for (GunVoice& voice : g_weaponVoices) {
+            if (!voice.active || voice.sample >= g_weaponSamples.size()) continue;
+            const OneShot& sample = g_weaponSamples[voice.sample];
+            if (voice.cursor >= sample.frames) { voice.active = false; continue; }
+            const float shotGain = weaponMaster * 0.42f;
+            left += float(sample.pcm[voice.cursor * kChannels]) / 32768.0f * shotGain;
+            right += float(sample.pcm[voice.cursor * kChannels + 1]) / 32768.0f * shotGain;
+            if (++voice.cursor >= sample.frames) voice.active = false;
+        }
         // A soft limiter prevents a second engine layer from clipping the Windows mixer.
         left = std::tanh(left * 1.65f);
         right = std::tanh(right * 1.65f);
@@ -247,7 +274,7 @@ bool writeBlock(OutputBlock& block) {
 
 bool openDevice() {
     if (g_device) return true;
-    if (g_openFailed || !g_ready) return false;
+    if (g_openFailed || (!g_ready && !g_weaponsReady)) return false;
     WAVEFORMATEX format{};
     format.wFormatTag = WAVE_FORMAT_PCM;
     format.nChannels = kChannels;
@@ -322,8 +349,7 @@ void load() {
     util::Ini ini;
     const std::wstring path = folder + L"sound.ini";
     if (std::filesystem::exists(path)) ini.load(path);
-    else ini.load(util::dataDir() + L"golf7r\\sound.ini");
-    g_enabled = ini.geti("sound_mod_enabled", 1) != 0;
+    g_enabled = ini.geti("sound_mod_enabled", 0) != 0;
     g_volume = std::clamp(ini.geti("sound_mod_volume", 72), 0, 100);
     g_savedEnabled = g_enabled;
     g_savedVolume = g_volume;
@@ -333,7 +359,35 @@ void load() {
     const bool shiftOk = readShot(L"dsg_shift.wav", &g_shift);
     const bool crackleOk = readShot(L"overrun_burbles.wav", &g_crackle);
     g_ready = idleOk && engineOk && turboOk && shiftOk && crackleOk;
+    g_weaponsReady = readWeaponShot(L"pistol.wav", &g_weaponSamples[0]) &&
+                     readWeaponShot(L"rifle.wav", &g_weaponSamples[1]) &&
+                     readWeaponShot(L"machinegun.wav", &g_weaponSamples[2]) &&
+                     readWeaponShot(L"shotgun.wav", &g_weaponSamples[3]) &&
+                     readWeaponShot(L"sniper.wav", &g_weaponSamples[4]);
     if (g_ready) util::log("Sound Mod assets loaded: generic four-cylinder idle/load, soft turbo, shift and overrun layers");
+    if (g_weaponsReady) util::log("Weapon Sound Mod assets loaded: five CC0 recorded firearm families");
+}
+
+void weaponShot(uint32_t groupHash) {
+    if (!g_loaded) load();
+    if (!g_weaponEnabled || !g_weaponsReady || g_weaponVolume <= 0) return;
+    static const std::array<uint32_t, 9> groups = {util::joaat("GROUP_PISTOL"), util::joaat("GROUP_REVOLVER"), util::joaat("GROUP_SMG"),
+                                                   util::joaat("GROUP_RIFLE"), util::joaat("GROUP_REPEATER"), util::joaat("GROUP_MG"),
+                                                   util::joaat("GROUP_SHOTGUN"), util::joaat("GROUP_SNIPER"), util::joaat("GROUP_HEAVY")};
+    static const size_t sampleForGroup[] = {0, 0, 1, 1, 1, 2, 3, 4, 2};
+    const double now = util::now();
+    for (size_t group = 0; group < groups.size(); ++group) {
+        if (groupHash != groups[group] || now < g_weaponNextShot[group]) continue;
+        g_weaponNextShot[group] = now + (group == 2 || group == 3 || group == 4 || group == 5 ? 0.095 : 0.14);
+        size_t slot = g_weaponVoiceHead++ % g_weaponVoices.size();
+        for (size_t scan = 0; scan < g_weaponVoices.size(); ++scan) {
+            const size_t candidate = (slot + scan) % g_weaponVoices.size();
+            if (!g_weaponVoices[candidate].active) { slot = candidate; break; }
+        }
+        g_weaponVoices[slot] = {sampleForGroup[group], 0, true};
+        g_lastWeaponShot = now;
+        return;
+    }
 }
 
 void tick(double now) {
@@ -352,9 +406,13 @@ void tick(double now) {
         }
     }
 
-    const bool audible = inDriverSeat && g_enabled && g_ready && g_volume > 0;
-    g_playing = audible;
-    g_targetGain = audible ? 1.0f : 0.0f;
+    const bool carAudible = inDriverSeat && g_enabled && g_ready && g_volume > 0;
+    const bool gunVoicesActive = std::any_of(g_weaponVoices.begin(), g_weaponVoices.end(), [](const GunVoice& voice) { return voice.active; });
+    const bool gunsAudible = g_weaponEnabled && g_weaponsReady && g_weaponVolume > 0 &&
+                             (gunVoicesActive || now - g_lastWeaponShot < 0.12);
+    const bool audible = carAudible || gunsAudible;
+    g_playing = carAudible;
+    g_targetGain = carAudible ? 1.0f : 0.0f;
     if (inDriverSeat) {
         bool shifted = false;
         const float rpm = rpmFor(speedKmh, throttle, &g_gear, &shifted);
@@ -389,6 +447,9 @@ void tick(double now) {
 void shutdown() { closeDevice(); }
 bool& enabled() { return g_enabled; }
 int& volume() { return g_volume; }
+bool& weaponsEnabled() { return g_weaponEnabled; }
+int& weaponsVolume() { return g_weaponVolume; }
+bool weaponsReady() { if (!g_loaded) load(); return g_weaponsReady; }
 bool ready() { return g_ready; }
 std::string status() {
     if (!g_ready) return "Fichiers audio manquants : réinstaller le pack Zenix";

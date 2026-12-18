@@ -1,5 +1,13 @@
 # Notes de version
 
+## 1.17.6 — Nebula Violet, tenues complètes et tirs enregistrés
+
+- **Launcher Nebula Violet** : planète et lueur violettes dans la bannière, palette d'interface harmonisée, activée par défaut. L'ancien balayage animé en boucle est supprimé pour garder le launcher plus calme au repos.
+- **Tenues tactiques complètes** : Delta Force et Ratnik utilisent maintenant des vêtements du vestiaire jouable de Jason/Lucia, appliqués séparément (haut camouflage, gilet, cargo, bottes, tour de cou et casque). Les tenues peuvent ensuite être enregistrées dans le jeu.
+- **Armes** : option **Weapons > Weapon Sound Mod**, avec de vrais enregistrements CC0 de pistolet, fusil, mitrailleuse, fusil à pompe et sniper, mappés aux familles d'armes.
+- **Niveau sonore** : le mod d'arme est une couche superposée et réglable; les sons du jeu restent actifs. La couche moteur synthétique des véhicules est désactivée par défaut.
+- Les profils graphiques nets/stables, adaptatifs au matériel, restent accessibles dans **Graphiques**; Nebula ne promet pas un nombre fixe de FPS.
+
 ## 1.17.4 — Tenues tactiques et Sound Mods
 
 - **Tenues tactiques chargées par Zenix** : préréglages d'inspiration Delta Force et Ratnik pour Jason et Lucia. Ils équipent de l'équipement militaire réservé aux PNJ, hors du catalogue normal des deux personnages, depuis les kits de vêtements du jeu.

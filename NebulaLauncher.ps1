@@ -1728,7 +1728,7 @@ function Get-GameProcess {
 }
 
 $script:UiThemePath = Join-Path $script:AppDataPath 'ui-theme.txt'
-$script:UiTheme = 'ember'
+$script:UiTheme = 'hologramme'
 try { if (Test-Path -LiteralPath $script:UiThemePath) { $savedTheme = ([IO.File]::ReadAllText($script:UiThemePath)).Trim(); if ($savedTheme -in @('ember','hologramme')) { $script:UiTheme = $savedTheme } } } catch { }
 $script:ThemeCache = @{}
 
@@ -1759,10 +1759,28 @@ function Convert-ThemeColor([string]$Color) {
 }
 function ThemeColor([int[]]$Argb) {
     $c = if ($Argb.Count -eq 4) { [System.Windows.Media.Color]::FromArgb($Argb[0],$Argb[1],$Argb[2],$Argb[3]) } else { [System.Windows.Media.Color]::FromRgb($Argb[0],$Argb[1],$Argb[2]) }
+    if ($script:UiTheme -eq 'hologramme') { return [System.Windows.Media.Color]([System.Windows.Media.ColorConverter]::ConvertFromString((Convert-NebulaAccent $c.ToString()))) }
     if ($script:UiTheme -ne 'ember') { return $c }
     return [System.Windows.Media.Color]([System.Windows.Media.ColorConverter]::ConvertFromString((Convert-ThemeColor $c.ToString())))
 }
+function Convert-NebulaAccent([string]$Color) {
+    if ($script:UiTheme -ne 'hologramme' -or [string]::IsNullOrWhiteSpace($Color) -or $Color[0] -ne '#') { return $Color }
+    $hex = $Color.Substring(1)
+    if ($hex.Length -eq 8) { $alpha = $hex.Substring(0,2); $hex = $hex.Substring(2) } elseif ($hex.Length -eq 6) { $alpha = '' } else { return $Color }
+    $r = [Convert]::ToInt32($hex.Substring(0,2),16) / 255.0; $g = [Convert]::ToInt32($hex.Substring(2,2),16) / 255.0; $b = [Convert]::ToInt32($hex.Substring(4,2),16) / 255.0
+    $max = [Math]::Max($r,[Math]::Max($g,$b)); $min = [Math]::Min($r,[Math]::Min($g,$b)); $l = ($max + $min) / 2; $d = $max - $min
+    if ($d -lt 0.0001) { return $Color }
+    $s = if ($l -gt 0.5) { $d / (2 - $max - $min) } else { $d / ($max + $min) }
+    if ($max -eq $r) { $h = (($g - $b) / $d) % 6 } elseif ($max -eq $g) { $h = ($b - $r) / $d + 2 } else { $h = ($r - $g) / $d + 4 }
+    $h *= 60; if ($h -lt 0) { $h += 360 }
+    # Keep status colors and warm neutrals intact. Re-map cyan/blue UI accents into Nebula violet.
+    if ($h -lt 165 -or $h -gt 235) { return $Color }
+    $nh = 265.0; $c = (1 - [Math]::Abs(2 * $l - 1)) * $s; $x = $c * (1 - [Math]::Abs((($nh / 60) % 2) - 1)); $m = $l - $c / 2
+    if ($nh -lt 300) { $rgb = @($x,0,$c) } else { $rgb = @($c,0,$x) }
+    return '#' + $alpha + (($rgb | ForEach-Object { '{0:X2}' -f [int][Math]::Round(([double]$_ + $m) * 255) }) -join '')
+}
 function Convert-ThemeXaml([string]$Xaml) {
+    if ($script:UiTheme -eq 'hologramme') { return [regex]::Replace($Xaml,'#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6})\b',{ param($m) Convert-NebulaAccent $m.Value.ToUpperInvariant() }) }
     if ($script:UiTheme -ne 'ember') { return $Xaml }
     $Xaml = [regex]::Replace($Xaml,'#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6})\b',{ param($m) Convert-ThemeColor $m.Value.ToUpperInvariant() })
     $Xaml = $Xaml.Replace('CornerRadius="2,12,2,12"','CornerRadius="8"').Replace('CornerRadius="2,8,2,8"','CornerRadius="6"')
@@ -1772,6 +1790,7 @@ function Convert-ThemeXaml([string]$Xaml) {
 # Main window in Ember: only the accent and background colours are swapped (a full conversion of this window
 # left white patches over the background picture in WPF; pages and controls are converted by Convert-ThemeXaml).
 function Convert-MainWindowXaml([string]$Xaml) {
+    if ($script:UiTheme -eq 'hologramme') { return [regex]::Replace($Xaml,'#(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6})\b',{ param($m) Convert-NebulaAccent $m.Value.ToUpperInvariant() }) }
     if ($script:UiTheme -ne 'ember') { return $Xaml }
     foreach ($pair in @(@('39F0FF','F97316'),@('8B6CFF','EA580C'),@('8CF6FF','FDBA74'),@('5FD9EA','FB923C'),@('7FCFDD','FB923C'),@('4FA9BA','C2410C'),@('E6FBFF','F5F2EE'),@('F3FDFF','F5F2EE'),@('03050B','0C0B0A'),@('03060D','0C0B0A'),@('061424','141210'),@('110A26','1C1917'),@('03070F','0C0B0A'),@('10082A','141210'),@('102A3A','1C1917'),@('1B2230','1C1917'),@('344158','433B35'),@('382735','2A1D18'),@('604456','5A3A2A'))) {
         $Xaml = $Xaml.Replace($pair[0],$pair[1])
@@ -1780,7 +1799,7 @@ function Convert-MainWindowXaml([string]$Xaml) {
 }function Set-UiTheme([string]$Theme) {
     New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
     [IO.File]::WriteAllText($script:UiThemePath,$Theme,$script:Utf8NoBom)
-    [void][System.Windows.MessageBox]::Show(('Thème « ' + $(if ($Theme -eq 'ember') { 'Ember (style VODKA)' } else { 'Hologramme' }) + ' » enregistré. Il s''affiche au prochain démarrage de Nebula.'),'Nebula Launcher','OK','Information')
+    [void][System.Windows.MessageBox]::Show(('Thème « ' + $(if ($Theme -eq 'ember') { 'Ember sobre' } else { 'Nebula Violet • Planète' }) + ' » enregistré. Il s''affiche au prochain démarrage de Nebula.'),'Nebula Launcher','OK','Information')
 }
 
 $script:ColorMap = @{
@@ -1814,6 +1833,7 @@ function Brush([string]$Color) {
     if ($script:ColorMap.ContainsKey($Color)) { $Color = $script:ColorMap[$Color] }
     if ($script:ModernColorMap.ContainsKey($Color)) { $Color = $script:ModernColorMap[$Color] }
     $Color = Convert-ThemeColor $Color
+    $Color = Convert-NebulaAccent $Color
     $converter=New-Object System.Windows.Media.BrushConverter
     return $converter.ConvertFromString($Color)
 }
@@ -2618,6 +2638,21 @@ function New-CinematicBackdrop {
     # No endless drift in 1.17.2: it kept the GPU redrawing the home page (~3.5 % of an RTX 4060 measured). The mouse parallax moves the art instead.
     [void]$layout.Children.Add($heroImage)
 
+    # A violet planet gives Nebula its own identity without replacing the GTA VI hero artwork.
+    $planet = New-Object System.Windows.Controls.Ellipse
+    $planet.Width=286; $planet.Height=286; $planet.HorizontalAlignment='Right'; $planet.VerticalAlignment='Top'
+    $planet.Margin=[System.Windows.Thickness]::new(0,-104,102,0); $planet.Opacity=.76; $planet.IsHitTestVisible=$false
+    $planetFill=New-Object System.Windows.Media.RadialGradientBrush; $planetFill.Center=[System.Windows.Point]::new(.34,.28); $planetFill.GradientOrigin=[System.Windows.Point]::new(.30,.22); $planetFill.RadiusX=.76; $planetFill.RadiusY=.76
+    [void]$planetFill.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(246,204,190,255)),0))
+    [void]$planetFill.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(230,139,92,246)),.28))
+    [void]$planetFill.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(225,76,29,149)),.70))
+    [void]$planetFill.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(0,36,16,83)),1))
+    $planet.Fill=$planetFill
+    $planetGlow=New-Object System.Windows.Media.Effects.DropShadowEffect; $planetGlow.Color=(ThemeColor @(151,88,255)); $planetGlow.BlurRadius=34; $planetGlow.ShadowDepth=0; $planetGlow.Opacity=.40; $planet.Effect=$planetGlow
+    [void]$layout.Children.Add($planet)
+    $ring=New-Object System.Windows.Shapes.Ellipse; $ring.Width=380; $ring.Height=78; $ring.HorizontalAlignment='Right'; $ring.VerticalAlignment='Top'; $ring.Margin=[System.Windows.Thickness]::new(0,-2,56,0); $ring.Stroke=[System.Windows.Media.SolidColorBrush]::new((ThemeColor @(180,196,160,255))); $ring.StrokeThickness=2; $ring.Opacity=.56; $ring.IsHitTestVisible=$false
+    $ring.RenderTransform=[System.Windows.Media.RotateTransform]::new(-22); $ring.RenderTransformOrigin=[System.Windows.Point]::new(.5,.5); [void]$layout.Children.Add($ring)
+
     $shade=New-Object System.Windows.Controls.Border
     $shadeBrush=New-Object System.Windows.Media.LinearGradientBrush; $shadeBrush.StartPoint=[System.Windows.Point]::new(0,0); $shadeBrush.EndPoint=[System.Windows.Point]::new(1,0)
     [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(238,12,14,28)),0))
@@ -2642,12 +2677,12 @@ function New-CinematicBackdrop {
     $copy=New-Object System.Windows.Controls.StackPanel
     $copy.Margin=[System.Windows.Thickness]::new(30,18,20,18)
     $copy.Width=540; $copy.HorizontalAlignment='Left'; $copy.VerticalAlignment='Center'
-    [void]$copy.Children.Add((Txt 'NEBULA • CONFIGURATION GTA VI' 9 '#78E0D3' 'Bold'))
-    [void]$copy.Children.Add((Txt 'PRÊT POUR VICE CITY' 34 '#F3F6FA' 'Bold'))
+    [void]$copy.Children.Add((Txt 'NEBULA • CONFIGURATION GTA VI' 9 '#B89AFF' 'Bold'))
+    [void]$copy.Children.Add((Txt 'VICE CITY, DANS LES ÉTOILES' 30 '#F3F6FA' 'Bold'))
     [void]$copy.Children.Add((Txt 'Une image nette, un moteur prêt à jouer.' 15 '#E3E9F0' 'SemiBold'))
     [void]$copy.Children.Add((Txt ('GPU détecté : ' + $script:HardwareProfile.GpuName + '  •  ' + [string]$script:HardwareProfile.VramGb + ' Go VRAM') 10 '#B2BECE'))
     $profileLabel = if ($script:HardwareProfile.IsTarget3070Profile) { 'RTX 3070 • PROFIL NET / STABLE DISPONIBLE' } elseif ($script:HardwareProfile.IsRadeonRdna2Plus -and $script:HardwareProfile.SupportsRadeonCore) { 'RADEON • PROFIL FSR EXPÉRIMENTAL DISPONIBLE' } elseif ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasDlss) { 'RTX • PROFIL DLSS DISPONIBLE' } else { 'PROFIL MANUEL / ' + [string]$script:HardwareProfile.Resolution + ' / FG ' + [string]$script:HardwareProfile.FrameGeneration }
-    [void]$copy.Children.Add((Txt $profileLabel 10 '#AEB4FF' 'SemiBold'))
+    [void]$copy.Children.Add((Txt $profileLabel 10 '#B89AFF' 'SemiBold'))
     [void]$layout.Children.Add($copy)
     return $layout
 }
@@ -4273,10 +4308,10 @@ function Page-Tools {
     $photoPanel.Child=$pp; [void]$script:Stack.Children.Add($photoPanel)
     $themePanel=Panel 20; $tp=New-Object System.Windows.Controls.StackPanel
     [void]$tp.Children.Add((Txt 'APPARENCE DU LAUNCHER' 15 '#F0F5F9' 'SemiBold'))
-    [void]$tp.Children.Add((Txt ('Thème actuel : ' + $(if ($script:UiTheme -eq 'ember') { 'Ember, le style du launcher VODKA (noir chaud, accent orange, cartes arrondies)' } else { 'Hologramme (cyan et violet, grille animée)' }) + '. Le changement s''affiche au prochain démarrage de Nebula; il ne touche à aucun réglage du jeu.') 10 '#A8B7C6'))
+    [void]$tp.Children.Add((Txt ('Thème actuel : ' + $(if ($script:UiTheme -eq 'ember') { 'Ember, le style sombre du launcher VODKA' } else { 'Nebula Violet : planète, lueurs violettes et interface spatiale' }) + '. Le changement s''affiche au prochain démarrage de Nebula; il ne touche à aucun réglage du jeu.') 10 '#A8B7C6'))
     $themeButtons=New-Object System.Windows.Controls.WrapPanel
-    [void]$themeButtons.Children.Add((Button 'THÈME EMBER (STYLE VODKA)' { Set-UiTheme 'ember' } ($script:UiTheme -eq 'ember')))
-    [void]$themeButtons.Children.Add((Button 'THÈME HOLOGRAMME' { Set-UiTheme 'hologramme' } ($script:UiTheme -ne 'ember')))
+    [void]$themeButtons.Children.Add((Button 'EMBER • SOBRE' { Set-UiTheme 'ember' } ($script:UiTheme -eq 'ember')))
+    [void]$themeButtons.Children.Add((Button 'NEBULA VIOLET • PLANÈTE' { Set-UiTheme 'hologramme' } ($script:UiTheme -ne 'ember')))
     [void]$tp.Children.Add($themeButtons)
     $themePanel.Child=$tp; [void]$script:Stack.Children.Add($themePanel)
     $rtPanel=Panel 20; $rt=New-Object System.Windows.Controls.StackPanel
@@ -4415,25 +4450,6 @@ try {
           <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#558B6CFF" Offset="0"/><GradientStop Color="#008B6CFF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
         </Ellipse>
       </Canvas>
-      <Rectangle x:Name="HoloSweep" IsHitTestVisible="False" Width="260" HorizontalAlignment="Left" Opacity="0.5">
-        <Rectangle.Fill>
-          <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-            <GradientStop Color="#0039F0FF" Offset="0"/>
-            <GradientStop Color="#1839F0FF" Offset="0.5"/>
-            <GradientStop Color="#0039F0FF" Offset="1"/>
-          </LinearGradientBrush>
-        </Rectangle.Fill>
-        <Rectangle.RenderTransform><TranslateTransform x:Name="Sweep" X="-300"/></Rectangle.RenderTransform>
-        <Rectangle.Triggers>
-          <EventTrigger RoutedEvent="FrameworkElement.Loaded">
-            <BeginStoryboard>
-              <Storyboard RepeatBehavior="Forever">
-                <DoubleAnimation Storyboard.TargetName="Sweep" Storyboard.TargetProperty="X" From="-300" To="1700" Duration="0:0:9"/>
-              </Storyboard>
-            </BeginStoryboard>
-          </EventTrigger>
-        </Rectangle.Triggers>
-      </Rectangle>
       <Grid>
         <Grid.RowDefinitions><RowDefinition Height="68"/><RowDefinition Height="*"/><RowDefinition Height="30"/></Grid.RowDefinitions>
         <Border x:Name="HeaderDrag" Grid.Row="0" Background="#C803070F">
@@ -4521,6 +4537,9 @@ try {
     $script:Window.Width=$targetWidth
     $script:Window.Height=$targetHeight
     $script:PageHost=$script:Window.FindName('PageHost')
+    # Keep the space backdrop static and lightweight while idle.
+    $gridLayer=$script:Window.FindName('HoloGrid'); if ($null -ne $gridLayer) { $gridLayer.Opacity = 0.16 }
+    $glowLayer=$script:Window.FindName('HoloGlow'); if ($null -ne $glowLayer) { $glowLayer.Opacity = 0.38 }
     if ($script:UiTheme -eq 'ember') {
         foreach ($holoName in @('HoloGrid','HoloSweep')) { $holo = $script:Window.FindName($holoName); if ($null -ne $holo) { $holo.Visibility = 'Collapsed' } }
         $heroDim = $script:Window.FindName('HeroArt'); if ($null -ne $heroDim) { $heroDim.Opacity = 0.13 }
