@@ -1,5 +1,18 @@
 # Notes de version
 
+## 1.17.0 — Interface : état réel, profondeur, cartes vivantes
+
+- **État réel au lieu de mots figés** :
+  - l'en-tête affiche « GTA VI // VODKA 0.7.7 // PRÊT À LANCER » ou « JEU EN COURS » (vérifié toutes les 5 s, pas quand la fenêtre est réduite) ;
+  - la barre latérale indique « JEU FERMÉ » ou « JEU EN COURS » ;
+  - le pied de fenêtre donne la version de VODKA, la version de Zenix installée, la carte graphique et les fichiers de sauvegarde.
+  - Ces zones affichaient avant « ONLINE », « SYSTÈME EN LIGNE » et « GARDE-FOU ACTIF », toujours pareil quoi qu'il arrive.
+- **Parallaxe à la souris** : l'illustration de la bannière d'accueil et le fond suivent la souris, la lueur part dans l'autre sens pour donner de la profondeur. C'est calculé seulement quand la souris bouge, sans minuterie. Testé : souris immobile, 0 pixel de la bannière ne bouge ; souris de gauche à droite, 236 points de mesure sur 8 100 changent.
+- **Cartes vivantes** : la bordure d'une carte s'éclaire en 150 ms au survol.
+- **Textes corrigés** : plusieurs textes annonçaient « VODKA 0.7.6 » alors que la 0.7.7 est installée. Ils lisent maintenant la version installée.
+- **Mesures** : fenêtre affichée en 3,4 s ; au repos, 0,08 % du processeur et 245 Mo de RAM (environ 254 Mo avant).
+- Zenix n'est pas modifié.
+
 ## 1.16.0 — Moniteur matériel en direct
 
 - **Moniteur en direct** (page Outils), mis à jour toutes les 2 secondes :

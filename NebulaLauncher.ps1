@@ -1470,9 +1470,9 @@ function Get-NeuralRenderingState {
         return [pscustomobject]@{ Ready=$false; Hint='RTX 50 : il manque dlss\nvngx_dlssnr.dll (signé NVIDIA) : bouton ci-dessous, empreinte vérifiée.' }
     }
     if ($version -lt [version]'0.7.3') { return [pscustomobject]@{ Ready=$false; Hint='Sur RTX 20/30/40, il faut VODKA 0.7.3 ou plus récent.' } }
-    if ($driver -gt 0 -and $driver -lt 610.88) { return [pscustomobject]@{ Ready=$false; Hint=('Pilote NVIDIA {0:0.00} : VODKA 0.7.6 demande 610.88 ou plus récent pour les RTX 20/30/40.' -f $driver) } }
-    if (Test-Path -LiteralPath $compat) { return [pscustomobject]@{ Ready=$true; Hint=('RTX 20/30/40 via le chargeur openNR de VODKA 0.7.6 (empreinte fixée par VODKA). ' + $about) } }
-    return [pscustomobject]@{ Ready=$false; Hint='Ta carte et ton pilote sont compatibles (VODKA 0.7.6). Il manque dlss-nr-compat\nvngx_dlssnr.dll : bouton ci-dessous (archive de 711 Mo, empreintes fixées par VODKA vérifiées).' }
+    if ($driver -gt 0 -and $driver -lt 610.88) { return [pscustomobject]@{ Ready=$false; Hint=(('Pilote NVIDIA {0:0.00} : VODKA ' + $script:VodkaVersion + ' demande 610.88 ou plus récent pour les RTX 20/30/40.') -f $driver) } }
+    if (Test-Path -LiteralPath $compat) { return [pscustomobject]@{ Ready=$true; Hint=('RTX 20/30/40 via le chargeur openNR de VODKA ' + $script:VodkaVersion + ' (empreinte fixée par VODKA). ' + $about) } }
+    return [pscustomobject]@{ Ready=$false; Hint='Ta carte et ton pilote sont compatibles (VODKA ' + $script:VodkaVersion + '). Il manque dlss-nr-compat\nvngx_dlssnr.dll : bouton ci-dessous (archive de 711 Mo, empreintes fixées par VODKA vérifiées).' }
 }
 
 # The output size sent to VODKA. With Ultrawide on, never more than the screen: VODKA still set the title to a saved
@@ -1579,6 +1579,65 @@ public static class NebulaClickThrough {
 }
 
 $script:HwMon = $null
+
+
+function Update-LauncherState {
+    $w = $script:Window
+    if ($null -eq $w -or $w.WindowState -eq [System.Windows.WindowState]::Minimized) { return }
+    $running = @(Get-GameProcess | Where-Object { $_.ProcessName -ne 'vodka-launcher' }).Count -gt 0
+    $state = if ($running) { 'JEU EN COURS' } else { 'PRÊT À LANCER' }
+    $w.FindName('HeaderState').Text = 'GTA VI  //  VODKA ' + $script:VodkaVersion + '  //  ' + $state
+    $w.FindName('SideState').Text = $(if ($running) { 'JEU EN COURS' } else { 'JEU FERMÉ' })
+}
+
+function Initialize-LauncherState {
+    $w = $script:Window
+    $hw = $script:HardwareProfile
+    $facts = New-Object System.Collections.Generic.List[string]
+    $facts.Add('VODKA ' + $script:VodkaVersion)
+    try {
+        $zen = Join-Path $script:ModsRoot 'Zenix.asi'
+        if (Test-Path -LiteralPath $zen) { $facts.Add('ZENIX ' + (Get-ZenixAsiVersion $zen)) } else { $facts.Add('ZENIX NON INSTALLÉ') }
+    } catch { }
+    if ($hw.GpuName) { $facts.Add(([string]$hw.GpuName).Replace('NVIDIA GeForce ','').ToUpper() + $(if ([int]$hw.VramGb -gt 0) { ' ' + [int]$hw.VramGb + ' GO' } else { '' })) }
+    try {
+        $saves = @(Get-ChildItem -LiteralPath $script:SaveRoot -File -Recurse -ErrorAction Stop)
+        if ($saves.Count -gt 0) { $facts.Add($saves.Count.ToString() + ' FICHIERS DE SAUVEGARDE, DERNIER ' + ($saves | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime.ToString('dd/MM HH:mm')) }
+    } catch { }
+    $w.FindName('FooterFacts').Text = '> ' + ($facts -join '  //  ')
+    Update-LauncherState
+    $timer = New-Object System.Windows.Threading.DispatcherTimer
+    $timer.Interval = [TimeSpan]::FromSeconds(5)
+    $timer.Add_Tick({ try { Update-LauncherState } catch { } })
+    $timer.Start()
+    $script:LauncherStateTimer = $timer
+}
+
+function Initialize-Parallax {
+    $w = $script:Window
+    $art = $w.FindName('HeroArt'); $glow = $w.FindName('HoloGlow')
+    if ($null -eq $art) { return }
+    $group = New-Object System.Windows.Media.TransformGroup
+    $scale = New-Object System.Windows.Media.ScaleTransform(1.06,1.06)
+    $script:ArtShift = New-Object System.Windows.Media.TranslateTransform
+    [void]$group.Children.Add($scale); [void]$group.Children.Add($script:ArtShift)
+    $art.RenderTransformOrigin = [System.Windows.Point]::new(0.5,0.5)
+    $art.RenderTransform = $group
+    $script:GlowShift = New-Object System.Windows.Media.TranslateTransform
+    if ($null -ne $glow) { $glow.RenderTransform = $script:GlowShift }
+    $script:ParallaxLast = [System.Windows.Point]::new(0,0)
+    $w.Add_MouseMove({
+        param($s,$e)
+        $p = $e.GetPosition($script:Window)
+        $ww = [Math]::Max(1.0,$script:Window.ActualWidth); $wh = [Math]::Max(1.0,$script:Window.ActualHeight)
+        $nx = ($p.X / $ww) * 2 - 1; $ny = ($p.Y / $wh) * 2 - 1
+        if ([Math]::Abs($nx - $script:ParallaxLast.X) -lt 0.01 -and [Math]::Abs($ny - $script:ParallaxLast.Y) -lt 0.01) { return }
+        $script:ParallaxLast = [System.Windows.Point]::new($nx,$ny)
+        $script:ArtShift.X = -$nx * 18; $script:ArtShift.Y = -$ny * 10
+        $script:GlowShift.X = $nx * 26; $script:GlowShift.Y = $ny * 14
+        if ($null -ne $script:BannerShift -and $script:CurrentPage -eq 'home') { $script:BannerShift.X = -$nx * 22; $script:BannerShift.Y = -$ny * 12 }
+    })
+}
 
 function Stop-HwMonitor {
     $m = $script:HwMon
@@ -1797,6 +1856,14 @@ function Panel([double]$Padding=20) {
     }
     $b.Effect = $script:PanelGlow
     if ($script:UiTheme -eq 'ember') { $b.CornerRadius = [System.Windows.CornerRadius]::new(10); $b.Effect = $null }
+    $b.Add_MouseEnter({
+        param($s,$e)
+        $hover = [System.Windows.Media.SolidColorBrush]::new((ThemeColor @(60,57,240,255)))
+        $s.BorderBrush = $hover
+        $anim = New-Object System.Windows.Media.Animation.ColorAnimation((ThemeColor @(190,57,240,255)),[System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(150)))
+        $hover.BeginAnimation([System.Windows.Media.SolidColorBrush]::ColorProperty,$anim)
+    })
+    $b.Add_MouseLeave({ param($s,$e) $s.BorderBrush = $script:PanelEdge })
     return $b
 }
 
@@ -2505,7 +2572,11 @@ function New-CinematicBackdrop {
     [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($heroImage,[System.Windows.Media.BitmapScalingMode]::HighQuality)
     # Slow drift of the illustration: one cached bitmap scaled by the GPU, no redraw of the page.
     $heroImage.CacheMode=New-Object System.Windows.Media.BitmapCache
-    $zoom=New-Object System.Windows.Media.ScaleTransform 1.0,1.0; $heroImage.RenderTransformOrigin=[System.Windows.Point]::new(0.7,0.3); $heroImage.RenderTransform=$zoom
+    $zoom=New-Object System.Windows.Media.ScaleTransform 1.0,1.0; $heroImage.RenderTransformOrigin=[System.Windows.Point]::new(0.7,0.3)
+    # Depth: the banner art also follows the mouse (Initialize-Parallax), on top of its slow drift. 1.08 keeps the edges hidden.
+    $heroGroup=New-Object System.Windows.Media.TransformGroup; $heroBase=New-Object System.Windows.Media.ScaleTransform 1.08,1.08
+    $script:BannerShift=New-Object System.Windows.Media.TranslateTransform
+    [void]$heroGroup.Children.Add($heroBase); [void]$heroGroup.Children.Add($zoom); [void]$heroGroup.Children.Add($script:BannerShift); $heroImage.RenderTransform=$heroGroup
     $drift=New-Object System.Windows.Media.Animation.DoubleAnimation; $drift.From=1.0; $drift.To=1.06; $drift.Duration=[System.Windows.Duration]::new([TimeSpan]::FromSeconds(28)); $drift.AutoReverse=$true; $drift.RepeatBehavior=[System.Windows.Media.Animation.RepeatBehavior]::Forever
     $drift.EasingFunction=New-Object System.Windows.Media.Animation.SineEase
     $zoom.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty,$drift); $zoom.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty,$drift)
@@ -2641,7 +2712,7 @@ function Page-Home {
         $warn=Panel 18; $w=New-Object System.Windows.Controls.StackPanel
         [void]$w.Children.Add((Txt 'NEBULA CONVERTIT CE QUE VODKA IGNORERAIT' 13 '#FFD18D' 'Bold'))
         if ($legacyPlan.Notes.Count -gt 0) {
-            [void]$w.Children.Add((Txt ('Ton settings.ini contient des valeurs d''une ancienne couche que VODKA 0.7.6 ne lit pas. Au lancement, Nebula leur applique déjà l''équivalent qui marche (sans modifier le fichier). « Convertir » les écrit pour de bon, avec une copie de sécurité :') 11 '#E9D8B8'))
+            [void]$w.Children.Add((Txt ('Ton settings.ini contient des valeurs d''une ancienne couche que VODKA ' + $script:VodkaVersion + ' ne lit pas. Au lancement, Nebula leur applique déjà l''équivalent qui marche (sans modifier le fichier). « Convertir » les écrit pour de bon, avec une copie de sécurité :') 11 '#E9D8B8'))
             [void]$w.Children.Add((Txt ('• ' + ($legacyPlan.Notes -join ([Environment]::NewLine + '• '))) 11 '#F3F6FA'))
             $convert=Button 'CONVERTIR DANS LE FICHIER' { Convert-LegacyVodkaSettings } $true; $convert.Margin=[System.Windows.Thickness]::new(0,10,0,0); $convert.HorizontalAlignment='Left'; [void]$w.Children.Add($convert)
         } elseif ($homeInvalid.Count -gt 0) { [void]$w.Children.Add((Txt ('Valeurs refusées par VODKA : ' + (($homeInvalid | Select-Object -First 4) -join ' • ') + '. Ouvre Réglages graphiques puis Appliquer pour les remplacer.') 11 '#E9D8B8')) }
@@ -2672,7 +2743,7 @@ function Section([string]$Title,[string]$Subtitle) {
 }
 
 function Page-Graphics {
-    [void]$script:Stack.Children.Add((Header 'CONFIGURATION / PRÉSETS' 'Image & performances' 'Chaque option ci-dessous est lue par le moteur VODKA 0.7.6. Rien n''est écrit avant « Appliquer », et une copie de sécurité est faite à chaque fois.'))
+    [void]$script:Stack.Children.Add((Header 'CONFIGURATION / PRÉSETS' 'Image & performances' ('Chaque option ci-dessous est lue par le moteur VODKA ' + $script:VodkaVersion + '. Rien n''est écrit avant « Appliquer », et une copie de sécurité est faite à chaque fois.')))
 
     # Status first: what the game really uses right now, and what it ignores.
     $invalid = Get-InvalidVodkaSettings
@@ -2684,7 +2755,7 @@ function Page-Graphics {
         if ([string]$script:Ini.upscaler -and -not (Test-VodkaValue 'upscaler' ([string]$script:Ini.upscaler))) { [void]$stateBody.Children.Add((Txt ('Avant Nebula 1.3.8, le DLSS / FSR n''était donc pas actif. Maintenant Nebula lance le jeu avec l''équivalent valide, déjà sélectionné ci-dessous (' + [string](Get-LegacyConversion $script:Ini).Edits.upscaler + ') : « Appliquer » ou « Convertir » sur l''accueil l''écrit dans le fichier.') 10 '#FFD18D' 'SemiBold')) }
     } else {
         [void]$stateBody.Children.Add((Txt 'FICHIER DE RÉGLAGES VALIDE' 12 '#6FE0C8' 'Bold'))
-        [void]$stateBody.Children.Add((Txt 'Toutes les valeurs du fichier sont acceptées par VODKA 0.7.6.' 10 '#B2BECE'))
+        [void]$stateBody.Children.Add((Txt ('Toutes les valeurs du fichier sont acceptées par VODKA ' + $script:VodkaVersion + '.') 10 '#B2BECE'))
     }
     [void]$stateBody.Children.Add((Txt ('Fichier lu par le jeu quand Nebula le lance : ' + $script:SettingsPath) 9 '#7F8DA2'))
     if ($script:DataDirDiverges) { [void]$stateBody.Children.Add((Txt ('Attention : le launcher VODKA officiel utilise un autre dossier (' + $script:VodkaLauncherDataDir + '). Voir Outils > Dossier de données.') 10 '#FFD18D' 'SemiBold')) }
@@ -2740,7 +2811,7 @@ function Page-Graphics {
     $script:Controls['vramFitUndo']=Button 'ANNULER L''AJUSTEMENT' { Undo-VramTrim }
     [void]$fitButtons.Children.Add($script:Controls['vramFitTrim']); [void]$fitButtons.Children.Add($script:Controls['vramFitUndo'])
     [void]$memoryBody.Children.Add($fitButtons)
-    [void]$memoryBody.Children.Add((Txt 'Estimation du launcher VODKA 0.7.6 : chaque réglage lourd coûte un nombre fixe de Go (base console, taille de sortie, Ray Reconstruction, DLSS 5, Frame Generation, Frame Warp, mode DLSS), comparé à 88 % de la mémoire de la carte. Le détail par facteur suit.' 10 '#8596A8'))
+    [void]$memoryBody.Children.Add((Txt ('Estimation du launcher VODKA ' + $script:VodkaVersion + ' : chaque réglage lourd coûte un nombre fixe de Go (base console, taille de sortie, Ray Reconstruction, DLSS 5, Frame Generation, Frame Warp, mode DLSS), comparé à 88 % de la mémoire de la carte. Le détail par facteur suit.') 10 '#8596A8'))
     $script:Controls['vramGuardText']=Txt '' 12 '#F0F5F9' 'SemiBold'
     $script:Controls['vramGuardNotes']=Txt '' 10 '#B2BECE'
     [void]$memoryBody.Children.Add($script:Controls['vramGuardText'])
@@ -2860,7 +2931,7 @@ function Page-Graphics {
     [void]$advGrid.Children.Add((ComboRow 'grass_lod' 'Distance de l''herbe' 'Distance d''affichage du détail de l''herbe.' $dist))
     [void]$av.Children.Add($advGrid)
     $expander=New-Object System.Windows.Controls.Expander; $expander.Margin=[System.Windows.Thickness]::new(0,12,0,0); $expander.Foreground=Brush '#62D8C8'
-    $expander.Header=(Txt ('TOUS LES CHAMPS DU JEU EXPOSÉS PAR VODKA 0.7.6 (' + $script:VodkaUntestedKeys.Count + ') — distances de textures, eau, ombres RT, arbres, cheveux, biais de texture…') 11 '#62D8C8' 'Bold')
+    $expander.Header=(Txt ('TOUS LES CHAMPS DU JEU EXPOSÉS PAR VODKA ' + $script:VodkaVersion + ' (' + $script:VodkaUntestedKeys.Count + ') — distances de textures, eau, ombres RT, arbres, cheveux, biais de texture…') 11 '#62D8C8' 'Bold')
     $expander.Add_Expanded({
         param($sender,$eventArgs)
         if ($null -ne $sender.Content) { return }
@@ -3712,7 +3783,7 @@ function Page-Tools {
     $themePanel.Child=$tp; [void]$script:Stack.Children.Add($themePanel)
     $rtPanel=Panel 20; $rt=New-Object System.Windows.Controls.StackPanel
     [void]$rt.Children.Add((Txt 'RUNTIMES : TOUS LES DLSS, FSR, XESS ET LE RESTE' 15 '#F0F5F9' 'SemiBold'))
-    [void]$rt.Children.Add((Txt 'Contrôlés avec les empreintes SHA-256 fixées par VODKA 0.7.6. « Autre version » : fichier gardé tel quel, Nebula ne le remplace jamais.' 10 '#A8B7C6'))
+    [void]$rt.Children.Add((Txt ('Contrôlés avec les empreintes SHA-256 fixées par VODKA ' + $script:VodkaVersion + '. « Autre version » : fichier gardé tel quel, Nebula ne le remplace jamais.') 10 '#A8B7C6'))
     foreach ($row in @(Get-RuntimeOverview)) {
         $color = switch ($row.State) { 'vérifié' { '#78E0D3' } 'autre version' { '#FFD18D' } default { if ($row.Wanted) { '#EA7694' } else { '#7C91A6' } } }
         $tail = if ($row.State -eq 'absent' -and -not $row.Wanted) { 'inutile pour ta carte' } else { $row.State }
@@ -3888,7 +3959,7 @@ try {
                 <TextBlock Text="N E B U L A" Foreground="#F3FDFF" FontFamily="Bahnschrift" FontSize="17" FontWeight="Bold">
                   <TextBlock.Effect><DropShadowEffect Color="#39F0FF" BlurRadius="12" ShadowDepth="0" Opacity="0.7"/></TextBlock.Effect>
                 </TextBlock>
-                <TextBlock Text="GTA VI  //  VODKA ENGINE  //  ONLINE" Foreground="#5FD9EA" FontFamily="Consolas" FontSize="9"/>
+                <TextBlock x:Name="HeaderState" Text="GTA VI  //  VODKA" Foreground="#5FD9EA" FontFamily="Consolas" FontSize="9"/>
               </StackPanel>
               <Border Margin="22,0,0,0" Padding="11,5" CornerRadius="2,8,2,8" Background="#1A39F0FF" BorderBrush="#8839F0FF" BorderThickness="1">
                 <TextBlock Text="v__VERSION__" Foreground="#8CF6FF" FontFamily="Consolas" FontSize="10" FontWeight="Bold"/>
@@ -3925,7 +3996,7 @@ try {
                       </EventTrigger>
                     </Ellipse.Triggers>
                   </Ellipse>
-                  <TextBlock Text="SYSTÈME EN LIGNE" Foreground="#7FCFDD" FontFamily="Consolas" FontSize="9" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="SideState" Text="JEU FERMÉ" Foreground="#7FCFDD" FontFamily="Consolas" FontSize="9" VerticalAlignment="Center"/>
                 </StackPanel>
               </StackPanel>
             </Grid>
@@ -3934,7 +4005,7 @@ try {
         </Grid>
         <Grid Grid.Row="2" Margin="18,0,18,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <TextBlock Text="&gt; GARDE-FOU ACTIF  //  RUNTIMES VÉRIFIÉS  //  SAUVEGARDES PROTÉGÉES" Foreground="#4FA9BA" FontFamily="Consolas" FontSize="9" VerticalAlignment="Center"/>
+          <TextBlock x:Name="FooterFacts" Text="&gt;" Foreground="#4FA9BA" FontFamily="Consolas" FontSize="9" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
           <TextBlock x:Name="StatusText" Grid.Column="1" Text="VODKA PRÊT" Foreground="#39F0FF" FontFamily="Consolas" FontSize="9" FontWeight="Bold" VerticalAlignment="Center"/>
         </Grid>
       </Grid>
@@ -3985,6 +4056,8 @@ try {
     $script:Window.FindName('CloseBtn').Template=$script:ModernButtonTemplate
     Set-Page 'graphics'
     Set-Page 'home'
+    try { Initialize-LauncherState } catch { Write-NebulaLog ('État du launcher non affiché : ' + $_.Exception.Message) }
+    try { Initialize-Parallax } catch { Write-NebulaLog ('Parallaxe non active : ' + $_.Exception.Message) }
     try { Start-VodkaUpdateCheck } catch { Write-NebulaLog ('Vérification VODKA non lancée : ' + $_.Exception.Message) }
     [void]$script:Window.ShowDialog()
     Stop-HwMonitor
