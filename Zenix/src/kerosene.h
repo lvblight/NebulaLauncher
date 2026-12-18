@@ -343,6 +343,16 @@ void spawnWith(uint64_t key, const std::string& label, const std::string& setup,
 uint32_t presetOf(const Vehicle& v);  // the preset Kerosene put on a vehicle (0: none it knows of)
 float baseHeight(const Entity& v);  // its origin's height above its wheels' base (the model's own size; 1 m when unknown)
 }  // namespace vehicles
+// Golf 7R sound layer: original procedural engine/turbo WAV loops, rendered from the UI fiber only.
+namespace golf_sound {
+void load();
+void tick(double now);
+void shutdown();  // DllMain detach; there is no worker thread or callback into this module
+bool& enabled();
+int& volume();
+bool ready();
+std::string status();
+}  // namespace golf_sound
 namespace peds {
 int buildMenu();      // Player > Model Changer (0.11.0; the Peds page before)
 int spawnerMenu();    // Spawner > Ped Spawner (after buildMenu)

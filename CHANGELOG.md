@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.17.3 — Sound mod Golf 7R
+
+- **Sound mod original** : moteur turbo 4 cylindres synthétisé, sifflement turbo, passages DSG et crépitements à la décélération; aperçu WAV de 11 secondes, activation et volume dans le menu Zenix.
+- **Menu mod** : la page Golf 7R expose l'état du modèle et du son; le spawn n'apparaît qu'après enregistrement de `golf7r` dans le jeu.
+- Le modèle compatible doit être fourni séparément et enregistré sous le nom `golf7r`; le sound mod peut se superposer à l'audio donneur et n'écrase aucun fichier du jeu.
+
 ## 1.17.2 — Graphiques Ember et raccourci Golf 7R
 
 - **Page Graphiques plus lisible** : cartes de profils, panneaux d'état DLSS 5 et MFG-Unlocker, descriptions et avertissements regroupés dans la nouvelle présentation Ember.

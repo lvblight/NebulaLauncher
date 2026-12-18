@@ -889,6 +889,16 @@ int buildSpawner() {
             if (current->state == 0) return std::string("Checking...");
             return current->state > 0 ? std::string("Ready") : std::string("Add-on model not detected");
         });
+        m.toggle("Golf 7R Sound Mod", &golf_sound::enabled(),
+                 "Original synthetic 2.0 turbo four-cylinder overlay. Its engine note follows speed, throttle, gear shifts and lift-off. "
+                 "The runner's donor audio may remain underneath because the current native vehicle compiler has no independent engine-bank option.")
+            .saveAs("Golf 7R Sound Mod");
+        m.integer("Sound Mod Volume", &golf_sound::volume(), 0, 100, 5, "%d%%",
+                  "Volume of the optional Nebula engine/turbo layer; set to 0 to mute it.")
+            .saveAs("Golf 7R Sound Mod Volume");
+        m.info("SOUND MOD STATUS", "The sound pack is generated locally by Nebula and remains optional.", [] {
+            return golf_sound::status();
+        });
         if (!model) {
             m.info("Vehicle package required", "Install a compatible Golf 7R add-on package that registers the model name golf7r, then restart the game and reload data files.");
             return;
@@ -901,7 +911,7 @@ int buildSpawner() {
         }
         const std::string label = models::vehicleName(*model);
         m.action("Spawn Golf 7R", "Create the verified add-on vehicle in story mode.", [key, label] { spawn(key, label); });
-        m.info("Engine sound", "Audio comes from the compatible vehicle package. Zenix does not replace protected game audio archives.");
+        m.info("Golf 7R sound profile", "The original Nebula synthesis adds the turbo four-cylinder layer while driving; adjust its volume above or switch it off at any time.");
     };
 
     ui::get(funnyMenu).rebuild = [](ui::Menu& m) {

@@ -2,6 +2,12 @@
 
 Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old names.
 
+## 1.17.3 (2026-12-18)
+
+- Added original generated 48 kHz stereo WAV layers for a turbocharged four-cylinder, turbo whine, DSG shift transient and deceleration burbles, with an 11-second preview and a reproducible Python generator.
+- Added an optional in-game Zenix sound overlay with persistent enable/volume controls and estimated RPM/throttle/gear response. The runner's donor audio may remain underneath; protected game archives are untouched.
+- No vehicle model is included in this release. Spawning still requires a compatible add-on registered as `golf7r`; the sound assets work with that model once it is installed.
+
 ## 1.17.2 (2026-12-18)
 
 - Vehicle Spawner is grouped into setup, cleanup and library sections for faster navigation.

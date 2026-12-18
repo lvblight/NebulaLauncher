@@ -1,4 +1,4 @@
-# Zenix 1.17.2
+# Zenix 1.17.3
 
 Zenix est un menu autonome pour le mode histoire de GTA VI sous VODKA. Il possède sa propre interface à l'écran et ne s'ouvre pas dans **Menyoo > Plugins**.
 
@@ -12,7 +12,7 @@ Zenix est un menu autonome pour le mode histoire de GTA VI sous VODKA. Il possè
 
 Zenix regroupe les réglages de joueur, les armes, les véhicules, l'apparence, les déplacements, les lieux, les PNJ, le monde, les outils de caméra et les raccourcis. Les fonctions sont limitées aux natives et aux adresses vérifiées pour le build Xbox Series **1.0.2.1**; certaines options expérimentales restent verrouillées dans le menu. L'argent, les modèles et les tenues sont des fonctions de mode histoire uniquement.
 
-Le spawner comprend une entrée dédiée à la **Golf 7R**. Elle ne s'active que si un paquet de véhicule compatible a réellement enregistré le modèle `golf7r` dans la session. Le dépôt ne contient ni modèle 3D ni banque audio de la voiture; Zenix ne remplace pas les archives audio protégées du jeu.
+La page **Spawner > Golf 7R** comporte une couche audio originale synthétisée par Nebula avec réglages d'activation et de volume. Elle suit l'accélération et les changements de rapport; le son donneur du jeu peut rester audible en dessous. Le spawn demande un modèle Golf 7 R compatible qui enregistre `golf7r`; aucun modèle compatible n'est distribué dans cette version. La source fournie par l'utilisateur sera intégrée à partir de `Zenix/data/golf7r/reference-inbox`. Aucun enregistrement de voiture ni archive audio protégée du jeu n'est inclus ou modifié.
 
 ## Base et licences
 
