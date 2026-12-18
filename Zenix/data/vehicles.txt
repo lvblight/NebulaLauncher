@@ -3,6 +3,8 @@
 # the archive each model's body sits in (levels/americas/vehicles/vehicles_<category>.rpf), read from the game files
 # with research/vehicles/extract_vehicle_data.cmd (tools/extract_models.py). Helicopters and planes share one archive.
 # Optional third column overrides the key: category|name|0x0123456789ABCDEF
+# Add-on vehicle rows are only spawnable after a compatible vehicle package registers the same model name.
+Add-on Cars|golf7r||title=Volkswagen Golf 7R
 Super|emerus||title=Emerus
 Super|furia||title=Furia
 Super|tempesta||title=Tempesta

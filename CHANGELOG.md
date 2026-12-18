@@ -1,5 +1,13 @@
 # Notes de version
 
+## 1.17.2 — Graphiques Ember et raccourci Golf 7R
+
+- **Page Graphiques plus lisible** : cartes de profils, panneaux d'état DLSS 5 et MFG-Unlocker, descriptions et avertissements regroupés dans la nouvelle présentation Ember.
+- **Interface plus légère au repos** : les animations de carte ne tournent qu'au survol et l'accueil n'entretient plus la bannière animée en boucle.
+- **Menu Zenix amélioré** : le spawner regroupe les réglages, le nettoyage et la bibliothèque, avec une page dédiée Golf 7R et un contrôle de disponibilité avant de proposer le spawn.
+- **Golf 7R conditionnelle** : l'entrée `golf7r` apparaît dans le catalogue add-on; le véhicule n'est spawnable qu'après détection du modèle par le jeu.
+- **Modèle et audio non inclus** : aucun paquet Golf 7R compatible n'est présent dans le projet ou sur le PC. Le mod menu n'écrase aucun fichier audio du jeu; un pack de modèle et de son compatible reste nécessaire.
+
 ## 1.17.1 — Interface : état réel, profondeur, cartes vivantes
 
 - **État réel au lieu de mots figés** :

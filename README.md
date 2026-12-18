@@ -54,6 +54,8 @@ Zenix est sa propre interface de menu en jeu, indépendante de Menyoo. Pour l'ou
 
 Zenix est un menu de mode histoire hors ligne basé sur Kerosene (MIT), avec ViceHook (MIT). Les crédits et licences tierces sont inclus dans le code source et `ZenixPackage.zip`. Il ne permet pas de tricher en ligne. Les options de graphismes/DLSS de Nebula restent liées aux fonctions que VODKA expose réellement; Zenix n'invente pas de réglages du moteur.
 
+Le spawner propose une entrée **Golf 7R** quand le modèle add-on `golf7r` est disponible. Le paquet 3D et son audio ne sont pas redistribués avec Nebula; Zenix n'altère pas les archives audio protégées du jeu.
+
 La version 1.10.0 pousse **Police Mode** plus loin : les appels mènent à des braquages de banque ou de commerce avec deux suspects et un otage à secourir. Un agent d'accueil apparaît au commissariat pour ouvrir le casier de service. Les modèles de police se chargent pendant le service, et les interventions ont des repères dédiés. Zenix ne peut pas sauter directement une mission ; l'action Mission force un échec normal pour que le jeu affiche ses propres choix de reprise ou de saut.
 
 La version actuelle ajoute aussi une action facultative **Appliquer le style moderne** (elle ne remplace pas l'apparence enregistrée avant sélection), un accès direct à la recherche de PNJ et au modèle Mandy, un Dominator Buggy présent dans les données du jeu, et une bascule rapide des balles explosives. Les véhicules et skins personnalisés nécessitent leurs propres fichiers de modèle et de texture compatibles.
@@ -63,7 +65,7 @@ Sur Windows avec les assemblages de référence .NET Framework 4.8 (présents da
 
 ```powershell
     cmd /c "cd /d Zenix && build.bat < nul"
-    .\Build-Release.ps1 -Version 1.17.1 -Repository lvblight/NebulaLauncher -ViceHookPath Zenix\build\ViceHook.dll
+    .\Build-Release.ps1 -Version 1.17.2 -Repository lvblight/NebulaLauncher -ViceHookPath Zenix\build\ViceHook.dll
 ```
 
 La compilation crée `dist\NebulaLauncher.exe`, `dist\ZenixPackage.zip` et `dist\NebulaUpdate.json`. `ViceHook.dll` doit provenir du paquet VODKA compatible publié et être vérifié par SHA-256; le workflow GitHub épingle sa source et contrôle l'empreinte.

@@ -876,6 +876,33 @@ int buildSpawner() {
     g_catMenu = ui::create("Category", "vehicle_category");
     g_searchMenu = ui::create("Search Vehicles", "vehicle_search");
     const int funnyMenu = ui::create("Funny Rides", "funny_rides");
+    const int golfMenu = ui::create("Golf 7R", "vehicle_spawner");
+
+    // The catalog entry is only a name and a model key. The vehicle itself must be supplied by a compatible
+    // add-on package; never pretend the car exists or let the button try to spawn a rejected model.
+    ui::get(golfMenu).rebuild = [](ui::Menu& m) {
+        const uint64_t key = util::modelKey("golf7r");
+        const models::Model* model = models::find(models::VEHICLES, key);
+        m.info("MODEL STATUS", "Checked against the model loaded by the current game session.", [key] {
+            const models::Model* current = models::find(models::VEHICLES, key);
+            if (!current) return std::string("Catalog entry missing");
+            if (current->state == 0) return std::string("Checking...");
+            return current->state > 0 ? std::string("Ready") : std::string("Add-on model not detected");
+        });
+        if (!model) {
+            m.info("Vehicle package required", "Install a compatible Golf 7R add-on package that registers the model name golf7r, then restart the game and reload data files.");
+            return;
+        }
+        if (model->state <= 0) {
+            m.info(model->state == 0 ? "Still checking" : "Vehicle package required",
+                   model->state == 0 ? "Wait for the background model check to finish, then reopen this page." :
+                   "The game did not accept golf7r. Install a compatible model package and restart the game before spawning it.");
+            return;
+        }
+        const std::string label = models::vehicleName(*model);
+        m.action("Spawn Golf 7R", "Create the verified add-on vehicle in story mode.", [key, label] { spawn(key, label); });
+        m.info("Engine sound", "Audio comes from the compatible vehicle package. Zenix does not replace protected game audio archives.");
+    };
 
     ui::get(funnyMenu).rebuild = [](ui::Menu& m) {
         struct Pick { const char* model; };
@@ -943,7 +970,8 @@ int buildSpawner() {
         if (!total) m.info("No presets", "The game files list no presets for this vehicle: it has only the plain version.");
     };
 
-    ui::get(id).rebuild = [funnyMenu](ui::Menu& m) {
+    ui::get(id).rebuild = [funnyMenu, golfMenu](ui::Menu& m) {
+        m.info("SPAWN SETUP", "Choose where new vehicles appear and what happens to earlier spawns.", [] { return std::string(); });
         m.toggle("Spawn Inside", &g_spawnInside, "Seat you in the driver's seat as soon as it spawns. Off: it appears in the "
                  "nearest clear spot in front of you.")
             .toggle("Despawn Previous", &g_despawnPrev, "One spawned vehicle at a time: the one you spawned before is deleted "
@@ -965,10 +993,13 @@ int buildSpawner() {
                     "appears (and again 1 s and 4 s later). Vehicle > Fuel & Keys > Unlock (No Key) does it for the car you're in.")
             .integer("Spawn Limit", &g_limit, 2, 50, 1, "%d", "With Despawn Previous off: the most spawned vehicles kept. "
                      "Spawning one more deletes the oldest (never the one you're in).")
+            .info("CLEANUP", "Remove vehicles created by this spawner.", [] { return std::string(); })
             .action("Delete Last Spawned", "Remove the last vehicle you spawned.", [] { deleteVehicleJob(g_last, g_lastName); })
             .val([] { return game::exists(g_last) ? g_lastName : std::string(); })
             .action("Delete All Spawned", "Remove every vehicle this spawner made that's still in the world.", [] { deleteAllSpawned(); })
             .val([] { return g_spawned.empty() ? std::string() : util::fmt("%zu", g_spawned.size()); })
+            .info("VEHICLE LIBRARY", "Browse the built-in catalog and compatible add-on vehicles.", [] { return std::string(); })
+            .link("Golf 7R (Add-on)", golfMenu, "Checks for the golf7r model package and enables spawning only when the game accepts it.")
             .link("Funny Rides", funnyMenu,
                   "Spawn a curated set of real vehicles included in the game. Search All Vehicles still lists the full model catalogue.")
             .link("Search All Vehicles", g_searchMenu, "Find any vehicle by name.")

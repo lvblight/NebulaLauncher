@@ -2,6 +2,12 @@
 
 Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old names.
 
+## 1.17.2 (2026-12-18)
+
+- Vehicle Spawner is grouped into setup, cleanup and library sections for faster navigation.
+- Added a Golf 7R add-on entry with a model-readiness check. The spawn action appears only after the running game accepts `golf7r`.
+- No Golf model or engine-sound bank is bundled. The user must install a compatible add-on vehicle package; Zenix does not edit protected game audio archives.
+
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
