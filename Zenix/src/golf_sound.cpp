@@ -329,7 +329,7 @@ void tick(double now) {
         if (vehicle.valid() && game::modelOf(vehicle) == util::modelKey("golf7r")) {
             isGolf = true;
             speedKmh = ENTITY::GET_ENTITY_SPEED(vehicle) * 3.6f;
-            throttle = std::clamp(CONTROLS::GET_CONTROL_NORMAL(0, 71), 0.0f, 1.0f);
+            throttle = std::clamp(PAD::GET_CONTROL_NORMAL(0, 71), 0.0f, 1.0f);
         }
     }
 
