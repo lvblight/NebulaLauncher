@@ -632,6 +632,15 @@ constexpr TacticalNpcPiece kTacticalNpcPieces[] = {
 };
 struct TacticalKitPin { uint64_t model; double nextAsk; };
 std::vector<TacticalKitPin> g_tacticalKitPins;
+metaped::PieceKey tacticalPieceKey(uint32_t item, uint32_t pack, int gender) {
+    metaped::PieceKey key{};
+    key.lo = uint64_t(item) | (uint64_t(pack ? pack : 0x44E21C90u) << 32);
+    // Match the key the game builds for NPC kit pieces: FF 0F 04 (gender << 4)|1.
+    // Omitting byte 9 (0x04) made the game accept these items but render partial or broken meshes.
+    key.hi = uint32_t((gender << 4) | 1) | (0x04u << 8) | (0x0Fu << 16) | (0xFFu << 24);
+    key.gender = gender;
+    return key;
+}
 const TacticalNpcPiece* tacticalNpcPiece(uint32_t item, uint32_t pack) {
     for (const TacticalNpcPiece& x : kTacticalNpcPieces)
         if (x.item == item && x.pack == pack) return &x;
@@ -1544,9 +1553,7 @@ bool extraKey(const Ped& p, uint32_t id, uint32_t pack, metaped::PieceKey* k) {
     if (g < 0) g = (x ? x->gender : npc->gender) == 1 ? 1 : 0;
     const uint32_t item = x ? x->item : npc->item;
     const uint32_t itemPack = x ? x->pack : npc->pack;
-    k->lo = uint64_t(item) | (uint64_t(itemPack ? itemPack : 0x44E21C90u) << 32);
-    k->hi = uint32_t((g << 4) | 1) | (0x0Fu << 16) | (0xFFu << 24);
-    k->gender = g;
+    *k = tacticalPieceKey(item, itemPack, g);
     return true;
 }
 bool wearOnPed(const Ped p, const std::string who, const uint32_t id, const std::string name, const bool quiet, const uint32_t pack) {
@@ -3004,11 +3011,7 @@ void applyTacticalPreset(size_t preset) {
             const TacticalNpcPiece& x = kTacticalNpcPieces[refs[i]];
             int gender = metaped::bodyGender(p);
             if (gender < 0) gender = x.gender == 1 ? 1 : 0;
-            metaped::PieceKey key;
-            key.lo = uint64_t(x.item) | (uint64_t(x.pack) << 32);
-            key.hi = uint32_t((gender << 4) | 1) | (0x0Fu << 16) | (0xFFu << 24);
-            key.gender = gender;
-            keys.push_back(key);
+            keys.push_back(tacticalPieceKey(x.item, x.pack, gender));
         }
         std::vector<uint32_t> missing;
         const int on = wearKeys(p, keys, &missing);
@@ -3093,7 +3096,7 @@ int buildMenu() {
         m.link("Outfits", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");
         m.link("Tactical Outfit Pack", g_tacticalMenu,
                "Zenix loads NPC-only tactical gear onto Jason or Lucia. Apply a complete look, then save it from Outfits.")
-            .markNew("1.17.4");
+            .markNew("1.17.5");
         m.action("Restore Story Outfit", "Put back the mission outfit that was on before the first wardrobe change (the prison jumpsuit, for example).",
                  [] { restoreStoryOutfit(); });
         m.toggle("Wardrobe Items Only", &g_ownedOnly, "On: list what the character owns. Off: the whole catalog. Selecting a piece adds it if needed, then puts it on or takes it off.",

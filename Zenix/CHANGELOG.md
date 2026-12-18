@@ -2,6 +2,12 @@
 
 Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old names.
 
+## 1.17.5 (2026-12-18)
+
+- Corrected the tactical clothing piece key so Jason and Lucia receive the full NPC-kit mesh instead of partial or distorted outfit pieces.
+- Reworked the optional sound layer with distinct idle/load engine loops, a softer turbo tone, quieter shift and lift-off accents, and a matching preview.
+- Renamed the menu option to Generic Turbo Sound Layer and clarified it overlays whichever in-game vehicle is being driven; it does not add a Golf or replace game audio.
+
 ## 1.17.4 (2026-12-18)
 
 - Added Delta Force-inspired Multicam and Ratnik-inspired tactical presets for Jason and Lucia using NPC-only military gear loaded through Zenix from the game's character kits. Saved outfit slots retain the worn item keys.

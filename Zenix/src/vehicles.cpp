@@ -878,14 +878,14 @@ int buildSpawner() {
     const int funnyMenu = ui::create("Funny Rides", "funny_rides");
     const int soundMenu = ui::create("Sound Mods", "vehicle_sound_mods");
     ui::get(soundMenu).rebuild = [](ui::Menu& m) {
-        m.toggle("Nebula Turbo Layer", &soundmod::enabled(),
-                 "Adds the original synthesized four-cylinder and turbo layer while you drive any vehicle. The game's own sound can remain underneath.")
+        m.toggle("Generic Turbo Sound Layer", &soundmod::enabled(),
+                 "Adds Nebula's optional synthesized four-cylinder and turbo layer to the vehicle you are driving. It follows estimated engine speed and throttle; original game audio stays underneath.")
             .saveAs("Nebula Turbo Layer");
         m.integer("Sound Mod Volume", &soundmod::volume(), 0, 100, 5, "%d%%",
-                  "Volume of the additional Nebula sound layer; set to 0 to mute it.")
+                  "Volume of the additional Nebula sound layer; lower it if it competes with the game's own vehicle sound.")
             .saveAs("Sound Mod Volume");
         m.info("Sound Mod Status", "The sound layer activates automatically in the driver's seat.", [] { return soundmod::status(); });
-        m.info("Sound profile", "Original synthetic turbo four-cylinder profile, following estimated RPM, throttle, speed and shifts. It adds a layer; it does not replace protected game audio banks.");
+        m.info("Sound profile", "Generic synthesized four-cylinder profile with separate idle and loaded loops, a softer turbo layer and restrained shift accents. It works with vehicles already in the game and overlays their original audio.");
     };
 
     ui::get(funnyMenu).rebuild = [](ui::Menu& m) {

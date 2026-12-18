@@ -20,6 +20,7 @@ constexpr uint32_t kChannels = 2;
 constexpr size_t kBlockFrames = 1536;  // 32 ms: keeps the script fiber's audio writes below game frame rate.
 constexpr size_t kBlockCount = 4;
 constexpr float kReferenceRpm = 6500.0f;
+constexpr float kIdleReferenceRpm = 900.0f;
 
 struct Loop {
     std::vector<int16_t> pcm;
@@ -54,6 +55,8 @@ int g_gear = 1;
 float g_smoothedGain = 0.0f;
 float g_targetGain = 0.0f;
 float g_previousThrottle = 0.0f;
+double g_lastOverrun = -10.0;
+Loop g_engineIdle;
 Loop g_engine;
 Loop g_turbo;
 OneShot g_shift;
@@ -177,6 +180,7 @@ void closeDevice() {
     waveOutClose(g_device);
     g_device = nullptr;
     g_engine.phase = 0.0;
+    g_engineIdle.phase = 0.0;
     g_turbo.phase = 0.0;
     g_shift.cursor = g_shift.frames;
     g_crackle.cursor = g_crackle.frames;
@@ -187,24 +191,30 @@ void render(OutputBlock& block) {
     const float master = float(std::clamp(g_volume, 0, 100)) / 100.0f;
     const float throttle = std::clamp(g_throttle, 0.0f, 1.0f);
     const float rpm = std::clamp(g_rpm, 850.0f, 6800.0f);
+    const float idleStep = rpm / kIdleReferenceRpm;
     const float engineStep = rpm / kReferenceRpm;
-    const float turboStep = 0.20f + 0.80f * engineStep;
-    const float engineGain = 0.36f + throttle * 0.42f;
-    const float turboGain = g_boost * throttle * 0.18f;
+    const float turboStep = 0.18f + 0.82f * engineStep;
+    const float loaded = std::clamp((rpm - 1150.0f) / 3000.0f + throttle * 0.42f, 0.0f, 1.0f);
+    const float idleGain = (1.0f - loaded) * (0.32f + throttle * 0.08f);
+    const float engineGain = loaded * (0.34f + throttle * 0.22f);
+    const float turboGain = g_boost * 0.14f;
 
     for (size_t frame = 0; frame < kBlockFrames; ++frame) {
         g_smoothedGain += (g_targetGain - g_smoothedGain) * 0.0025f;
-        float left = interpolated(g_engine, 0) * engineGain;
-        float right = interpolated(g_engine, 1) * engineGain;
+        const float shiftDuck = g_shift.cursor < g_shift.frames
+                                    ? 1.0f - 0.20f * std::exp(-float(g_shift.cursor) / float(kRate) * 18.0f)
+                                    : 1.0f;
+        float left = (interpolated(g_engineIdle, 0) * idleGain + interpolated(g_engine, 0) * engineGain) * shiftDuck;
+        float right = (interpolated(g_engineIdle, 1) * idleGain + interpolated(g_engine, 1) * engineGain) * shiftDuck;
         left += interpolated(g_turbo, 0) * turboGain;
         right += interpolated(g_turbo, 1) * turboGain;
         if (g_shift.cursor < g_shift.frames) {
-            left += shotAt(g_shift, 0) * 0.58f;
-            right += shotAt(g_shift, 1) * 0.58f;
+            left += shotAt(g_shift, 0) * 0.30f;
+            right += shotAt(g_shift, 1) * 0.30f;
         }
         if (g_crackle.cursor < g_crackle.frames) {
-            left += shotAt(g_crackle, 0) * 0.48f;
-            right += shotAt(g_crackle, 1) * 0.48f;
+            left += shotAt(g_crackle, 0) * 0.22f;
+            right += shotAt(g_crackle, 1) * 0.22f;
         }
         left *= g_smoothedGain * master;
         right *= g_smoothedGain * master;
@@ -213,8 +223,10 @@ void render(OutputBlock& block) {
         right = std::tanh(right * 1.65f);
         block.pcm[frame * kChannels] = int16_t(std::clamp(left, -1.0f, 1.0f) * 32767.0f);
         block.pcm[frame * kChannels + 1] = int16_t(std::clamp(right, -1.0f, 1.0f) * 32767.0f);
+        g_engineIdle.phase += idleStep;
         g_engine.phase += engineStep;
         g_turbo.phase += turboStep;
+        if (g_engineIdle.frames && g_engineIdle.phase >= double(g_engineIdle.frames)) g_engineIdle.phase -= double(g_engineIdle.frames);
         if (g_engine.frames && g_engine.phase >= double(g_engine.frames)) g_engine.phase -= double(g_engine.frames);
         if (g_turbo.frames && g_turbo.phase >= double(g_turbo.frames)) g_turbo.phase -= double(g_turbo.frames);
         if (g_shift.cursor < g_shift.frames) ++g_shift.cursor;
@@ -246,7 +258,7 @@ bool openDevice() {
     if (waveOutOpen(&g_device, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
         g_device = nullptr;
         g_openFailed = true;
-            util::log("Sound Mod: Windows couldn't open the default audio output");
+        util::log("Sound Mod: Windows couldn't open the default audio output");
         return false;
     }
     for (OutputBlock& block : g_blocks) {
@@ -315,12 +327,13 @@ void load() {
     g_volume = std::clamp(ini.geti("sound_mod_volume", 72), 0, 100);
     g_savedEnabled = g_enabled;
     g_savedVolume = g_volume;
+    const bool idleOk = readLoop(L"engine_idle_loop.wav", &g_engineIdle);
     const bool engineOk = readLoop(L"engine_loop.wav", &g_engine);
     const bool turboOk = readLoop(L"turbo_loop.wav", &g_turbo);
     const bool shiftOk = readShot(L"dsg_shift.wav", &g_shift);
     const bool crackleOk = readShot(L"overrun_burbles.wav", &g_crackle);
-    g_ready = engineOk && turboOk && shiftOk && crackleOk;
-    if (g_ready) util::log("Sound Mod assets loaded: synthetic four-cylinder, turbo, shift and overrun layers");
+    g_ready = idleOk && engineOk && turboOk && shiftOk && crackleOk;
+    if (g_ready) util::log("Sound Mod assets loaded: generic four-cylinder idle/load, soft turbo, shift and overrun layers");
 }
 
 void tick(double now) {
@@ -347,11 +360,14 @@ void tick(double now) {
         const float rpm = rpmFor(speedKmh, throttle, &g_gear, &shifted);
         g_rpm += (rpm - g_rpm) * 0.18f;
         g_throttle += (throttle - g_throttle) * 0.32f;
-        const float rpmBoost = std::clamp((g_rpm - 1500.0f) / 3600.0f, 0.0f, 1.0f);
-        g_boost += (rpmBoost * g_throttle - g_boost) * 0.12f;
+        const float rpmBoost = std::clamp((g_rpm - 1550.0f) / 3900.0f, 0.0f, 1.0f);
+        const float requestedBoost = rpmBoost * std::clamp((g_throttle - 0.16f) / 0.84f, 0.0f, 1.0f);
+        g_boost += (requestedBoost - g_boost) * 0.10f;
         if (audible && shifted) g_shift.cursor = 0;
-        if (audible && g_previousThrottle > 0.48f && throttle < 0.07f && g_rpm > 2600.0f && speedKmh > 18.0f)
+        if (audible && now - g_lastOverrun > 1.2 && g_previousThrottle > 0.58f && throttle < 0.06f && g_rpm > 3200.0f && speedKmh > 24.0f) {
             g_crackle.cursor = 0;
+            g_lastOverrun = now;
+        }
         g_previousThrottle = throttle;
     } else {
         g_previousThrottle = 0.0f;
@@ -379,6 +395,6 @@ std::string status() {
     if (g_openFailed) return "Sortie Windows indisponible : redémarrer Zenix après avoir vérifié le périphérique audio";
     if (!g_enabled) return "Couche audio désactivée dans le menu";
     if (g_playing) return util::fmt("Couche moteur active • %d%% • %d tr/min estimés", g_volume, int(g_rpm));
-    return util::fmt("Prête • audio synthétique 2.0 turbo • volume %d%%", g_volume);
+    return util::fmt("Prête • moteur 4 cylindres synthétique • %d%%", g_volume);
 }
 }  // namespace soundmod

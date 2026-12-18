@@ -1,13 +1,14 @@
-Nebula Turbo sound mod
+Nebula Turbo sound layer
 
-These original synthetic WAVs are Nebula's optional in-game sound layer. It activates automatically while the player is driving and follows estimated engine speed, throttle, road speed and gear changes. It adds a 4-cylinder turbo layer to the vehicle's game audio.
+These original synthetic WAVs are Nebula's optional generic turbocharged four-cylinder layer. It is not tied to a Golf or a specific vehicle model. Idle and loaded engine loops crossfade with estimated RPM and throttle; the softer turbo, shift and overrun details respond to boost and gear changes.
 
-- engine_loop.wav: synthetic four-cylinder exhaust layer, looped and pitch shifted by estimated engine speed.
-- turbo_loop.wav: synthetic compressor and intake layer.
-- dsg_shift.wav: short transmission shift accent.
-- overrun_burbles.wav: synthesized lift-off burbles.
+- engine_idle_loop.wav: low-load four-cylinder loop, tuned around idle speed.
+- engine_loop.wav: loaded four-cylinder exhaust loop, tuned around 6,500 RPM.
+- turbo_loop.wav: softer compressor whistle and filtered intake hiss.
+- dsg_shift.wav: restrained transmission hand-over accent.
+- overrun_burbles.wav: two quiet lift-off burbles, only triggered after a hard pull.
 - turbo_preview_drive.wav: 11-second stereo preview.
 
-The layer is synthesized and is not a recording of a specific car. It may overlap the game's own vehicle sound. No protected game audio bank is included or changed.
+The sound is synthesized, not a recording. Nebula adds it over the audio of whichever in-game vehicle you are driving; it does not replace the game's audio bank, so it remains an optional generic layer rather than a full vehicle-specific replacement.
 
-Run `../../../tools/generate_turbo_sound.py` to regenerate the WAV files.
+Run `../../../tools/generate_turbo_sound.py` to regenerate the WAV files. The generator and WAVs are original Nebula content under CC BY 4.0; see `audio/LICENSE.txt`.
