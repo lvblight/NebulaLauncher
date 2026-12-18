@@ -1,4 +1,4 @@
-"""Generate Nebula's original synthetic Golf 7 R sound pack using only Python's standard library."""
+"""Generate Nebula's original synthetic turbo sound pack using only Python's standard library."""
 from __future__ import annotations
 import math
 import random
@@ -6,7 +6,7 @@ import struct
 import wave
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "data" / "golf7r"
+OUT = ROOT / "data" / "soundmods" / "turbo"
 AUDIO = OUT / "audio"
 RATE = 48_000
 REFERENCE_RPM = 6_500.0
@@ -25,7 +25,7 @@ def write_wave(path: Path, samples: list[tuple[float, float]]) -> None:
 
 def engine_sample(phase: float, rpm: float, throttle: float) -> tuple[float, float]:
     # Four evenly firing cylinders (two exhaust pulses per crank revolution) with a broad,
-    # slightly gritty EA888-style exhaust body. This is synthesis, not a copied recording.
+    # slightly gritty inline-four exhaust body. This is synthesis, not a copied recording.
     base = 0.0
     for harmonic in range(1, 19):
         weight = 1.0 / (harmonic ** 0.88)
@@ -129,7 +129,7 @@ def build_audio() -> None:
                 break
             old_left, old_right = preview[at]
             preview[at] = (old_left + left * gain, old_right + right * gain)
-    write_wave(AUDIO / "golf7r_preview_drive.wav", preview)
+    write_wave(AUDIO / "turbo_preview_drive.wav", preview)
 
 
 if __name__ == "__main__":

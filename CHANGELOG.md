@@ -1,5 +1,13 @@
 # Notes de version
 
+## 1.17.4 — Tenues tactiques et Sound Mods
+
+- **Tenues tactiques chargées par Zenix** : préréglages d'inspiration Delta Force et Ratnik pour Jason et Lucia. Ils équipent de l'équipement militaire réservé aux PNJ, hors du catalogue normal des deux personnages, depuis les kits de vêtements du jeu.
+- **Enregistrement en jeu** : après avoir essayé une tenue, ouvrez **Wardrobe > Outfits > Save Current As...** et choisissez un emplacement. Les sauvegardes de Jason et Lucia sont séparées.
+- **Armes assorties** : deux préréglages de style M4A1 et AK-12 sont disponibles dans **Weapons > Loadouts** avec les armes présentes dans le jeu.
+- **Sound Mods visible et fonctionnel** : l'overlay turbo Nebula suit maintenant le véhicule conduit et se règle depuis **Vehicle Spawner > Sound Mods**. Les sons sont des créations synthétiques et s'ajoutent à l'audio du jeu, qui peut rester audible en dessous.
+- La Golf est retirée du spawner. Les ressources vestimentaires proviennent des kits présents dans les fichiers du jeu; aucun mesh externe n'est fourni.
+
 ## 1.17.3 — Sound mod Golf 7R
 
 - **Sound mod original** : moteur turbo 4 cylindres synthétisé, sifflement turbo, passages DSG et crépitements à la décélération; aperçu WAV de 11 secondes, activation et volume dans le menu Zenix.

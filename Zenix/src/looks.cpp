@@ -382,6 +382,46 @@ bool ids(const Target& t, std::vector<uint32_t>* out, std::string* why) {
 
 bool supported(std::string* why) { return gameCheck(why); }
 
+// Register an NPC clothing kit the same way the game does when it builds a ped's first look.
+// NPC-only pieces cannot be loaded by their item/pack key until at least one defining kit is resident.
+int pinKit(uint64_t model, std::string* why) {
+    if (!gameCheck(why)) return -1;
+#if defined(_WIN32) && defined(_MSC_VER)
+    uint32_t number = 0;
+    uint64_t record = 0;
+    const int found = guardedModel(model, &number, &record);
+    if (found < 0) {
+        if (why) *why = "the game's model lookup faulted (switched off for this session)";
+        return -1;
+    }
+    if (!found) {
+        if (why) *why = "that model isn't in the game's model list";
+        return 0;
+    }
+    alignas(16) uint8_t key[16];
+    int got = -1;
+    for (int i = 0; i < kKeyReads && got < 0; ++i) got = guardedLook(number, 0, key);
+    uint32_t id = 0;
+    memcpy(&id, key, sizeof id);
+    if (got < 0 || !id) {
+        if (why) *why = "that model has no look of its own";
+        return 0;
+    }
+    metaped::PieceKey k;
+    memcpy(&k.lo, key, sizeof k.lo);
+    memcpy(&k.hi, key + sizeof k.lo, sizeof k.hi);
+    if (metaped::requestPiece(k, why)) return 1;
+    return metaped::canWear(nullptr) ? 0 : -1;
+#else
+    const auto it = simLooks.find(model);
+    if (it == simLooks.end() || it->second <= 0) {
+        if (why) *why = "that model has no look of its own";
+        return 0;
+    }
+    return 1;
+#endif
+}
+
 bool list(const Ped& p, std::vector<uint32_t>* out, std::string* why) {
     out->clear();
     Target t;

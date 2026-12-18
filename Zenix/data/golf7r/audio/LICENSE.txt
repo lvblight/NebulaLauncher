@@ -1,9 +1,0 @@
-Nebula Golf 7 R sound assets
-Copyright (c) 2026 Nebula contributors
-
-The original WAV audio and `../../tools/generate_golf7r_audio.py` are licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0).
-
-License details: https://creativecommons.org/licenses/by/4.0/
-Attribution: Nebula, Golf 7 R sound pack (original synthetic audio).
-
-No Volkswagen recording, game asset, or protected game audio is included. Vehicle names identify the sound layer's intended use only.

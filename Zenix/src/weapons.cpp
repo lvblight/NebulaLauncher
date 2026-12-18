@@ -426,6 +426,8 @@ const struct { const char* name; uint32_t w[6]; } kPresets[] = {
                   0xA96D4140u /*Scorpio Akulus*/, 0x6B992EEEu /*Hunting Knife*/, 0x82ACE2D4u /*Flash Grenade*/}},
     {"Heavy", {0xD1882243u /*AdB M350 Combat MG*/, 0x1FEF3CBDu /*Hauners H-AT RPG*/, 0x5875B5DCu /*Klose K17*/,
                0x40C2BFB8u /*Wortham WCR1*/, 0x027DF103u /*Sledgehammer*/, 0x25EAE03Cu /*Sticky Bomb*/}},
+    {"Delta Force - M4A1 style", {0x298D4E30u /*Duke 556*/, 0, 0x5875B5DCu /*Klose K17*/, 0, 0x4969611Cu /*Combat Knife*/, 0xC24E18BFu /*Frag Grenade*/}},
+    {"Russian Ratnik - AK-12 style", {0x5DD5E66Du /*Kozlov KZ-59*/, 0, 0x5875B5DCu /*Klose K17*/, 0, 0x4969611Cu /*Combat Knife*/, 0xC24E18BFu /*Frag Grenade*/}},
 };
 Loadout preset(size_t i) {
     Loadout lo{i18n::tr(kPresets[i].name), {}};

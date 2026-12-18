@@ -2,6 +2,13 @@
 
 Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old names.
 
+## 1.17.4 (2026-12-18)
+
+- Added Delta Force-inspired Multicam and Ratnik-inspired tactical presets for Jason and Lucia using NPC-only military gear loaded through Zenix from the game's character kits. Saved outfit slots retain the worn item keys.
+- Added matching M4A1-style and AK-12-style weapon loadouts using weapons from the game build.
+- Moved the optional synthetic turbo sound layer out of the Golf-only page into Vehicle Spawner > Sound Mods. It now activates while the player is driving any vehicle; the game's donor audio can remain audible underneath.
+- Removed the Golf 7R catalog entry and its dedicated menu page. No external clothing mesh or protected game archive is bundled or changed.
+
 ## 1.17.3 (2026-12-18)
 
 - Added original generated 48 kHz stereo WAV layers for a turbocharged four-cylinder, turbo whine, DSG shift transient and deceleration burbles, with an 11-second preview and a reproducible Python generator.

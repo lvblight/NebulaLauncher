@@ -153,7 +153,7 @@ namespace {
 constexpr uint32_t kJason = 0x072B3FF4u, kLucia = 0xD058819Fu;
 int g_who = 0;                 // 0 automatic (the character you are), 1 Jason, 2 Lucia
 bool g_ownedOnly = false, g_allGenders = false;  // 0.10.0: the whole catalog by default (people only saw what they owned)
-int g_catMenu = -1, g_cat = 0, g_wearingMenu = -1, g_outfitsMenu = -1, g_storySave = -1, g_storyDelete = -1;
+int g_catMenu = -1, g_cat = 0, g_wearingMenu = -1, g_outfitsMenu = -1, g_tacticalMenu = -1, g_storySave = -1, g_storyDelete = -1;
 Contents g_c;                  // the last wardrobe read
 bool g_cOk = false;
 // Stay Undressed (0.9.2): the game dresses the character again when it rebuilds the look (walking into a safe house or
@@ -203,6 +203,8 @@ std::string xlabel(const ExtraItem& x) {
     if (x.variant && kStr[x.variant][0]) n += " (" + std::string(kStr[x.variant]) + ")";
     return n;
 }
+struct TacticalNpcPiece;
+const TacticalNpcPiece* tacticalNpcPiece(uint32_t item, uint32_t pack);
 // An extra piece by item (and pack: a kit item can come in several; 0 the first one listed).
 const ExtraItem* extra(uint32_t item, uint32_t pack = 0) {
     const ExtraItem* first = nullptr;
@@ -588,6 +590,72 @@ void applyList(const std::string& list, std::string what) {
         ui::refresh();
     });
 }
+// NPC-only kit pieces used by the one-click tactical outfits. Zenix registers the
+// defining ped kit before loading an item, then the normal outfit saver keeps its key.
+struct TacticalNpcPiece {
+    const char* name;
+    uint32_t item, pack;
+    uint8_t gender;
+    uint64_t kitA, kitB;
+};
+constexpr TacticalNpcPiece kTacticalNpcPieces[] = {
+    {"Tactical Shirt 2 (style 1)", 0x9175BC0Cu, 0xAAD3FFA8u, 1, 0x840523A8D5E06B7Full, 0xF696E2E66386F821ull},
+    {"Military Torso Armor 1 (style 1)", 0x45BE4A85u, 0x5921D4BEu, 1, 0x45C68EFF553E0E5Bull, 0x840523A8D5E06B7Full},
+    {"Tactical Pants 1 (style 1)", 0x849DDE4Eu, 0x44E21C90u, 1, 0x25AAF93C4A9F21E7ull, 0x840523A8D5E06B7Full},
+    {"Tactical Boots 1 (style 1)", 0x96DBEBA7u, 0x44E21C90u, 1, 0x326D9D8326B0AAB7ull, 0x68DB25F75050B20Cull},
+    {"Tactical Mask 5 (style 1)", 0x4AB96B33u, 0x44E21C90u, 1, 0x70B312E416B5E7CAull, 0x7C560DE7DD8B77C6ull},
+    {"Military Belt Gear 1 (style 2)", 0x90DB9E48u, 0x44E21C90u, 1, 0x25AAF93C4A9F21E7ull, 0x3579E24182108F8Cull},
+    {"Tactical Shirt 2 (style 1)", 0xB252A0DEu, 0x44E21C90u, 2, 0x2565FF1B35C166F7ull, 0x4EB0B1C3241D1C65ull},
+    {"Military Torso Armor 1", 0xDF546B39u, 0xEACFBA90u, 2, 0x2565FF1B35C166F7ull, 0x4EB0B1C3241D1C65ull},
+    {"Tactical Pants 1 (style 1)", 0x8026C797u, 0x44E21C90u, 2, 0x3812A0BCF4385975ull, 0xF2C8F7E154CFC6B1ull},
+    {"Tactical Boots 1 (style 1)", 0xF2590CD3u, 0x0D64B8DAu, 2, 0x3812A0BCF4385975ull, 0xEC06BDC661ABD630ull},
+    {"Tactical Mask 5 (style 1)", 0xE09AC382u, 0x44E21C90u, 2, 0xAB56D0EF8532666Bull, 0xC9146A9BE4C8E729ull},
+    {"Military Belt Gear 1 (style 2)", 0x8AC530E5u, 0x44E21C90u, 2, 0x3812A0BCF4385975ull, 0xE9648A99E2870F62ull},
+    {"Tactical Shirt 2 (style 2)", 0x6BF5A81Cu, 0xAAD3FFA8u, 1, 0x604BDCAD272422B4ull, 0},
+    {"Military Torso Armor 1 (style 2)", 0x6A2F99FEu, 0x44E21C90u, 1, 0x052C28DD4E645BE0ull, 0x344FA2B9A6AEA164ull},
+    {"Tactical Pants 2 (style 1)", 0xA47D53FAu, 0x3B218482u, 1, 0x25AAF93C4A9F21E7ull, 0x5727C08733A5C6BFull},
+    {"Combat Boots 2 (style 1)", 0x9BC9EB7Fu, 0x1E2F0834u, 1, 0x1532E68F8CBDF5A2ull, 0x68DB25F75050B20Cull},
+    {"Tactical Helmet 1 (style 1)", 0x4E4382A5u, 0x44E21C90u, 1, 0x326D9D8326B0AAB7ull, 0x840523A8D5E06B7Full},
+    {"Tactical Mask 5 (style 2)", 0xE059150Fu, 0x44E21C90u, 1, 0x70B312E416B5E7CAull, 0x7C560DE7DD8B77C6ull},
+    {"Tactical Goggles 2 (style 1)", 0xDF0D77D1u, 0x44E21C90u, 1, 0x13CF8DD2D23DE0C4ull, 0xD3993191EAB01790ull},
+    {"Tactical Gloves 1 (style 2)", 0x6798C8E9u, 0x44E21C90u, 1, 0x25AAF93C4A9F21E7ull, 0x326D9D8326B0AAB7ull},
+    {"Military Belt Gear 3 (style 1)", 0x54C397B0u, 0x44E21C90u, 1, 0x43DBA4A6E89C7E24ull, 0x68DB25F75050B20Cull},
+    {"Tactical Shirt 2 (style 2)", 0x00B5B40Eu, 0xDD6CF7CCu, 2, 0x2565FF1B35C166F7ull, 0x4EB0B1C3241D1C65ull},
+    {"Military Torso Armor 1", 0xDF546B39u, 0xEACFBA90u, 2, 0x2565FF1B35C166F7ull, 0x4EB0B1C3241D1C65ull},
+    {"Tactical Pants 1 (style 2)", 0xF51D9523u, 0x44E21C90u, 2, 0x2B13D818F3E5E50Dull, 0x3C3E8979E6DCF578ull},
+    {"Combat Boots 2 (style 1)", 0x06FCC724u, 0x44E21C90u, 2, 0x1790F600F07B321Bull, 0xDC7B96063B7DE949ull},
+    {"Tactical Helmet 1 (style 1)", 0xAC14A1DBu, 0x44E21C90u, 2, 0x8EAF250247F58274ull, 0xBDEE4EFC1DB696C3ull},
+    {"Tactical Mask 5 (style 1)", 0xE09AC382u, 0x44E21C90u, 2, 0xAB56D0EF8532666Bull, 0xC9146A9BE4C8E729ull},
+    {"Tactical Goggles 2 (style 1)", 0x32BA9FF0u, 0x44E21C90u, 2, 0x6B13B6B43F959856ull, 0},
+    {"Tactical Gloves 1 (style 1)", 0x14AB9757u, 0x44E21C90u, 2, 0x3812A0BCF4385975ull, 0xFA25FE0CDAF5B302ull},
+    {"Military Belt Gear 1 (style 2)", 0x8AC530E5u, 0x44E21C90u, 2, 0x3812A0BCF4385975ull, 0xE9648A99E2870F62ull},
+};
+struct TacticalKitPin { uint64_t model; double nextAsk; };
+std::vector<TacticalKitPin> g_tacticalKitPins;
+const TacticalNpcPiece* tacticalNpcPiece(uint32_t item, uint32_t pack) {
+    for (const TacticalNpcPiece& x : kTacticalNpcPieces)
+        if (x.item == item && x.pack == pack) return &x;
+    return nullptr;
+}
+constexpr uint8_t kDeltaJason[] = {0, 1, 2, 3, 4, 5};
+constexpr uint8_t kDeltaLucia[] = {6, 7, 8, 9, 10, 11};
+constexpr uint8_t kRatnikJason[] = {12, 13, 14, 15, 16, 17, 18, 19, 20};
+constexpr uint8_t kRatnikLucia[] = {21, 22, 23, 24, 25, 26, 27, 28, 29};
+struct TacticalPreset {
+    const char* name;
+    const char* description;
+    const uint8_t* jason;
+    size_t jasonCount;
+    const uint8_t* lucia;
+    size_t luciaCount;
+};
+constexpr TacticalPreset kTacticalPresets[] = {
+    {"Delta Force - Multicam Operator", "NPC-only tactical shirt, military plate carrier, field pants, boots, gaiter and belt gear. Inspired by your reference.",
+     kDeltaJason, std::size(kDeltaJason), kDeltaLucia, std::size(kDeltaLucia)},
+    {"Ratnik - Russian Assault", "NPC-only combat uniform, military armor, helmet, gaiter, tactical goggles, gloves and boots. Olive military style.",
+     kRatnikJason, std::size(kRatnikJason), kRatnikLucia, std::size(kRatnikLucia)},
+};
+
 void rememberOriginal() {
     util::Ini ini;
     ini.load(outfitsPath());
@@ -1359,9 +1427,53 @@ metaped::PieceKey allLods(metaped::PieceKey k) {
     k.hi = (k.hi & ~0x00FF0000u) | 0x000F0000u;
     return k;
 }
+void rememberTacticalKitPin(uint64_t model) {
+    for (TacticalKitPin& pin : g_tacticalKitPins)
+        if (pin.model == model) { pin.nextAsk = util::now() + 3.0; return; }
+    g_tacticalKitPins.push_back({model, util::now() + 3.0});
+}
+// NPC kits register asynchronously. Wait for the selected item's key builder to see the item
+// before requesting that piece, otherwise the game permanently marks the piece as failed.
+bool ensureTacticalKit(uint32_t item, uint32_t pack, int gender, const Ped& p) {
+    const int fits = metaped::itemFits(item, gender);
+    if (fits != 0) return true;  // already registered, or this build cannot answer the fit query
+    const TacticalNpcPiece* x = tacticalNpcPiece(item, pack);
+    if (!x || !game::exists(p)) return false;
+    const double totalStart = util::now();
+    for (uint64_t model : {x->kitA, x->kitB}) {
+        if (!model) continue;
+        const double modelStart = util::now();
+        double nextAsk = 0;
+        std::string why;
+        while (util::now() - modelStart < 8.0 && util::now() - totalStart < 12.0 && game::exists(p)) {
+            if (util::now() >= nextAsk) {
+                const int r = looks::pinKit(model, &why);
+                if (r <= 0) break;
+                nextAsk = util::now() + 1.0;
+            }
+            if (metaped::itemFits(item, gender) == 1) {
+                rememberTacticalKitPin(model);
+                util::log("wardrobe: NPC kit for %08X/%08X registered through %016llX", item, pack,
+                          (unsigned long long)model);
+                return true;
+            }
+            WAIT(100);
+        }
+        util::log("wardrobe: NPC kit for %08X/%08X through %016llX: %s", item, pack,
+                  (unsigned long long)model, why.empty() ? "item not registered" : why.c_str());
+    }
+    return false;
+}
 // Worker fiber: ask the game for every key, then wait (polling every 100 ms) until all are loaded or `limit` passes.
 std::vector<char> loadAll(const std::vector<metaped::PieceKey>& keys, double limit, const Ped& p, int* asks) {
     std::vector<char> ok(keys.size(), 0), refused(keys.size(), 0);
+    for (size_t i = 0; i < keys.size(); ++i) {
+        const uint32_t item = uint32_t(keys[i].lo);
+        const uint32_t pack = uint32_t(keys[i].lo >> 32);
+        if (!tacticalNpcPiece(item, pack)) continue;
+        const int gender = keys[i].gender >= 0 ? keys[i].gender : metaped::bodyGender(p);
+        if (!ensureTacticalKit(item, pack, gender, p)) refused[i] = 1;
+    }
     const double t0 = util::now();
     double nextAsk = 0;
     for (;;) {
@@ -1426,10 +1538,13 @@ std::vector<uint32_t> coveredBy(const Ped& p, uint32_t id, bool story) {
 // the builder makes one (metaped.cpp: item, pack, (gender << 4) | 1, 0, every LOD, 0xFF) for p's body.
 bool extraKey(const Ped& p, uint32_t id, uint32_t pack, metaped::PieceKey* k) {
     const ExtraItem* x = extra(id, pack);
-    if (!x) return false;
+    const TacticalNpcPiece* npc = tacticalNpcPiece(id, pack);
+    if (!x && !npc) return false;
     int g = metaped::bodyGender(p);
-    if (g < 0) g = x->gender == 1 ? 1 : 0;
-    k->lo = uint64_t(x->item) | (uint64_t(x->pack ? x->pack : 0x44E21C90u) << 32);
+    if (g < 0) g = (x ? x->gender : npc->gender) == 1 ? 1 : 0;
+    const uint32_t item = x ? x->item : npc->item;
+    const uint32_t itemPack = x ? x->pack : npc->pack;
+    k->lo = uint64_t(item) | (uint64_t(itemPack ? itemPack : 0x44E21C90u) << 32);
     k->hi = uint32_t((g << 4) | 1) | (0x0Fu << 16) | (0xFFu << 24);
     k->gender = g;
     return true;
@@ -2856,6 +2971,61 @@ void liveTick(double now) {
                   done ? "taken off" : why.c_str());
     }
 }
+void applyTacticalPreset(size_t preset) {
+    if (preset >= std::size(kTacticalPresets)) return;
+    if (!reload()) return util::notify("Wardrobe unavailable: %s", i18n::tr(g_cWhy).c_str());
+    const bool male = whoMale() == 1;
+    const Ped p = persPed();
+    const std::string who = whoLabel();
+    if (!alive(p)) return util::notify(i18n::tr("%s isn't here").c_str(), who.c_str());
+    const TacticalPreset& presetData = kTacticalPresets[preset];
+    const uint8_t* refs = male ? presetData.jason : presetData.lucia;
+    const size_t count = male ? presetData.jasonCount : presetData.luciaCount;
+    const std::string name = presetData.name;
+    keepOff("you changed into a tactical outfit");
+    jobs::post((i18n::tr("Dressing") + " " + who).c_str(), [p, who, refs, count, name]() mutable {
+        if (p == game::me() && wearlook::active()) {
+            wearlook::takeOff(nullptr, true);
+            p = persPed();
+        }
+        if (!alive(p)) return util::notify(i18n::tr("%s isn't here").c_str(), who.c_str());
+        clearStoryOutfit();
+        snapshot(p);
+        std::vector<metaped::Component> before, afterStrip, afterWear;
+        metaped::look(p, &before, nullptr);
+        const metaped::StripResult stripped = metaped::strip(p, true);
+        if (!stripped.ok) return util::notify(i18n::tr("%s: couldn't clear the old outfit: %s").c_str(), who.c_str(),
+                                              i18n::tr(stripped.why.c_str()).c_str());
+        settle(p, before, &afterStrip);
+
+        std::vector<metaped::PieceKey> keys;
+        keys.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            const TacticalNpcPiece& x = kTacticalNpcPieces[refs[i]];
+            int gender = metaped::bodyGender(p);
+            if (gender < 0) gender = x.gender == 1 ? 1 : 0;
+            metaped::PieceKey key;
+            key.lo = uint64_t(x.item) | (uint64_t(x.pack) << 32);
+            key.hi = uint32_t((gender << 4) | 1) | (0x0Fu << 16) | (0xFFu << 24);
+            key.gender = gender;
+            keys.push_back(key);
+        }
+        std::vector<uint32_t> missing;
+        const int on = wearKeys(p, keys, &missing);
+        settle(p, afterStrip, &afterWear);
+        if (!alive(p)) return util::notify(i18n::tr("%s isn't here").c_str(), who.c_str());
+        PedState& state = stateOf(p);
+        state.look = -1;
+        state.added.clear();
+        for (const metaped::PieceKey& key : keys)
+            if (std::find(missing.begin(), missing.end(), uint32_t(key.lo)) == missing.end()) state.added.push_back(uint32_t(key.lo));
+        util::log("wardrobe: tactical preset %s for %s: %d of %zu NPC pieces applied, %zu missing", name.c_str(), who.c_str(), on, count,
+                  missing.size());
+        util::notify(i18n::tr("%s: %d of %d tactical pieces applied. Save it in Wardrobe > Outfits > Save Current As...").c_str(),
+                     name.c_str(), on, int(count));
+        ui::refresh();
+    });
+}
 }  // namespace
 
 int buildMenu() {
@@ -2865,6 +3035,7 @@ int buildMenu() {
     g_catMenu = ui::create("Category", "wardrobe_category");
     g_wearingMenu = ui::create("Wearing Now", "wardrobe_wearing");
     g_outfitsMenu = ui::create("Outfits", "wardrobe_outfits");
+    g_tacticalMenu = ui::create("Tactical Outfit Pack", "wardrobe_tactical");
     g_storySave = ui::create("Save Current As", "wardrobe_outfits_save");
     g_storyDelete = ui::create("Delete an Outfit", "wardrobe_outfits_delete");
     buildLiveMenus();
@@ -2920,6 +3091,9 @@ int buildMenu() {
         m.link("Body Shape", shape, "Reshape the character you play: fat and muscle per body part, chest, hips, butt, body size, face shape, "
                "clothes fit and bounce. Jason and Lucia each keep their own.").exp();
         m.link("Outfits", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");
+        m.link("Tactical Outfit Pack", g_tacticalMenu,
+               "Zenix loads NPC-only tactical gear onto Jason or Lucia. Apply a complete look, then save it from Outfits.")
+            .markNew("1.17.4");
         m.action("Restore Story Outfit", "Put back the mission outfit that was on before the first wardrobe change (the prison jumpsuit, for example).",
                  [] { restoreStoryOutfit(); });
         m.toggle("Wardrobe Items Only", &g_ownedOnly, "On: list what the character owns. Off: the whole catalog. Selecting a piece adds it if needed, then puts it on or takes it off.",
@@ -2946,6 +3120,22 @@ int buildMenu() {
             .markNew("0.11.0");
     };
     ui::get(body).rebuild = [](ui::Menu& m) { reload(); header(m); addCategories(m, 1); };
+
+    ui::get(g_tacticalMenu).rebuild = [](ui::Menu& m) {
+        reload();
+        header(m);
+        for (size_t i = 0; i < std::size(kTacticalPresets); ++i) {
+            const size_t preset = i;
+            const std::string name = kTacticalPresets[i].name;
+            const std::string description = kTacticalPresets[i].description;
+            m.action(name, description + " Zenix registers the clothing kit, applies the gear, and keeps it available for saved outfits.",
+                     [preset] { applyTacticalPreset(preset); })
+                .val([male = whoMale()] { return i18n::tr(male ? "Jason fit" : "Lucia fit"); });
+        }
+        m.info("Save the outfit", "After the look appears, open Wardrobe > Outfits > Save Current As..., then choose a slot. Jason and Lucia have separate saved outfits.");
+        m.info("Weapon presets", "Open Weapons > Loadouts for the matching M4-style and AK-style loadouts.");
+        m.info("About these looks", "These are Zenix outfits made from NPC-only tactical kit pieces, outside Jason and Lucia's normal clothing catalog. The gear assets come from the installed game; Zenix loads them and saves the finished look.");
+    };
 
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         if (g_cat < 0 || g_cat >= kCatCount) return;
@@ -3112,6 +3302,18 @@ int buildMenu() {
 // really on the character, and never while a wardrobe job is running.
 void tick(double now) {
     liveTick(now);
+    for (size_t i = 0; i < g_tacticalKitPins.size();) {
+        TacticalKitPin& pin = g_tacticalKitPins[i];
+        if (now < pin.nextAsk) { ++i; continue; }
+        pin.nextAsk = now + 3.0;
+        std::string why;
+        const int r = looks::pinKit(pin.model, &why);
+        if (r > 0) { ++i; continue; }
+        util::log("wardrobe: NPC kit pin %016llX released: %s", (unsigned long long)pin.model,
+                  why.empty() ? "no longer available" : why.c_str());
+        if (r < 0) { g_tacticalKitPins.clear(); break; }
+        g_tacticalKitPins.erase(g_tacticalKitPins.begin() + std::ptrdiff_t(i));
+    }
     if (!g_keep || now < g_keepNext) return;
     g_keepNext = now + kKeepEvery;
     if (jobs::busy()) return;

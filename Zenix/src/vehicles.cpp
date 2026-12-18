@@ -876,42 +876,16 @@ int buildSpawner() {
     g_catMenu = ui::create("Category", "vehicle_category");
     g_searchMenu = ui::create("Search Vehicles", "vehicle_search");
     const int funnyMenu = ui::create("Funny Rides", "funny_rides");
-    const int golfMenu = ui::create("Golf 7R", "vehicle_spawner");
-
-    // The catalog entry is only a name and a model key. The vehicle itself must be supplied by a compatible
-    // add-on package; never pretend the car exists or let the button try to spawn a rejected model.
-    ui::get(golfMenu).rebuild = [](ui::Menu& m) {
-        const uint64_t key = util::modelKey("golf7r");
-        const models::Model* model = models::find(models::VEHICLES, key);
-        m.info("MODEL STATUS", "Checked against the model loaded by the current game session.", [key] {
-            const models::Model* current = models::find(models::VEHICLES, key);
-            if (!current) return std::string("Catalog entry missing");
-            if (current->state == 0) return std::string("Checking...");
-            return current->state > 0 ? std::string("Ready") : std::string("Add-on model not detected");
-        });
-        m.toggle("Golf 7R Sound Mod", &golf_sound::enabled(),
-                 "Original synthetic 2.0 turbo four-cylinder overlay. Its engine note follows speed, throttle, gear shifts and lift-off. "
-                 "The runner's donor audio may remain underneath because the current native vehicle compiler has no independent engine-bank option.")
-            .saveAs("Golf 7R Sound Mod");
-        m.integer("Sound Mod Volume", &golf_sound::volume(), 0, 100, 5, "%d%%",
-                  "Volume of the optional Nebula engine/turbo layer; set to 0 to mute it.")
-            .saveAs("Golf 7R Sound Mod Volume");
-        m.info("SOUND MOD STATUS", "The sound pack is generated locally by Nebula and remains optional.", [] {
-            return golf_sound::status();
-        });
-        if (!model) {
-            m.info("Vehicle package required", "Install a compatible Golf 7R add-on package that registers the model name golf7r, then restart the game and reload data files.");
-            return;
-        }
-        if (model->state <= 0) {
-            m.info(model->state == 0 ? "Still checking" : "Vehicle package required",
-                   model->state == 0 ? "Wait for the background model check to finish, then reopen this page." :
-                   "The game did not accept golf7r. Install a compatible model package and restart the game before spawning it.");
-            return;
-        }
-        const std::string label = models::vehicleName(*model);
-        m.action("Spawn Golf 7R", "Create the verified add-on vehicle in story mode.", [key, label] { spawn(key, label); });
-        m.info("Golf 7R sound profile", "The original Nebula synthesis adds the turbo four-cylinder layer while driving; adjust its volume above or switch it off at any time.");
+    const int soundMenu = ui::create("Sound Mods", "vehicle_sound_mods");
+    ui::get(soundMenu).rebuild = [](ui::Menu& m) {
+        m.toggle("Nebula Turbo Layer", &soundmod::enabled(),
+                 "Adds the original synthesized four-cylinder and turbo layer while you drive any vehicle. The game's own sound can remain underneath.")
+            .saveAs("Nebula Turbo Layer");
+        m.integer("Sound Mod Volume", &soundmod::volume(), 0, 100, 5, "%d%%",
+                  "Volume of the additional Nebula sound layer; set to 0 to mute it.")
+            .saveAs("Sound Mod Volume");
+        m.info("Sound Mod Status", "The sound layer activates automatically in the driver's seat.", [] { return soundmod::status(); });
+        m.info("Sound profile", "Original synthetic turbo four-cylinder profile, following estimated RPM, throttle, speed and shifts. It adds a layer; it does not replace protected game audio banks.");
     };
 
     ui::get(funnyMenu).rebuild = [](ui::Menu& m) {
@@ -980,7 +954,7 @@ int buildSpawner() {
         if (!total) m.info("No presets", "The game files list no presets for this vehicle: it has only the plain version.");
     };
 
-    ui::get(id).rebuild = [funnyMenu, golfMenu](ui::Menu& m) {
+    ui::get(id).rebuild = [funnyMenu, soundMenu](ui::Menu& m) {
         m.info("SPAWN SETUP", "Choose where new vehicles appear and what happens to earlier spawns.", [] { return std::string(); });
         m.toggle("Spawn Inside", &g_spawnInside, "Seat you in the driver's seat as soon as it spawns. Off: it appears in the "
                  "nearest clear spot in front of you.")
@@ -1008,8 +982,8 @@ int buildSpawner() {
             .val([] { return game::exists(g_last) ? g_lastName : std::string(); })
             .action("Delete All Spawned", "Remove every vehicle this spawner made that's still in the world.", [] { deleteAllSpawned(); })
             .val([] { return g_spawned.empty() ? std::string() : util::fmt("%zu", g_spawned.size()); })
-            .info("VEHICLE LIBRARY", "Browse the built-in catalog and compatible add-on vehicles.", [] { return std::string(); })
-            .link("Golf 7R (Add-on)", golfMenu, "Checks for the golf7r model package and enables spawning only when the game accepts it.")
+        .info("VEHICLE LIBRARY", "Browse the built-in vehicle catalog.", [] { return std::string(); })
+            .link("Sound Mods", soundMenu, "Enable and tune the Nebula sound layer for the vehicle you drive.")
             .link("Funny Rides", funnyMenu,
                   "Spawn a curated set of real vehicles included in the game. Search All Vehicles still lists the full model catalogue.")
             .link("Search All Vehicles", g_searchMenu, "Find any vehicle by name.")

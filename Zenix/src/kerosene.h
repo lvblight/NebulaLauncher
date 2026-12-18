@@ -343,8 +343,8 @@ void spawnWith(uint64_t key, const std::string& label, const std::string& setup,
 uint32_t presetOf(const Vehicle& v);  // the preset Kerosene put on a vehicle (0: none it knows of)
 float baseHeight(const Entity& v);  // its origin's height above its wheels' base (the model's own size; 1 m when unknown)
 }  // namespace vehicles
-// Golf 7R sound layer: original procedural engine/turbo WAV loops, rendered from the UI fiber only.
-namespace golf_sound {
+// Optional sound-mod overlay: original turbo loop, rendered from the UI fiber only.
+namespace soundmod {
 void load();
 void tick(double now);
 void shutdown();  // DllMain detach; there is no worker thread or callback into this module
@@ -352,7 +352,7 @@ bool& enabled();
 int& volume();
 bool ready();
 std::string status();
-}  // namespace golf_sound
+}  // namespace soundmod
 namespace peds {
 int buildMenu();      // Player > Model Changer (0.11.0; the Peds page before)
 int spawnerMenu();    // Spawner > Ped Spawner (after buildMenu)
@@ -730,6 +730,8 @@ Result wearFrom(const Ped& p, uint64_t donor, int index, std::string* why = null
 int countOf(const Ped& p, uint64_t donor, std::string* why = nullptr);                // the donor's looks; -1 unreadable
 // The looks of p's model whose files are in now (worn by a ped near you, or put on lately): the ones worth trying first.
 bool loaded(const Ped& p, std::vector<int>* indices, std::string* why = nullptr);
+// NPC kit pieces: request look 0 of a model so the game registers its clothing kit.
+int pinKit(uint64_t model, std::string* why = nullptr);  // 1 requested, 0 no usable model, -1 unavailable
 }  // namespace looks
 // One Kerosene per game (instance.cpp): copies of Kerosene in the same game elect one that runs; the others wait.
 // Addons (addons.cpp, 0.10.0, pull request #30 by NaVAWU): other plugins that add pages to the menu through

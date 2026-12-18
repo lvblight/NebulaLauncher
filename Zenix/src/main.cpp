@@ -196,7 +196,7 @@ void uiMain() {
     speedometer::load();
     visuals::load();
     models::load();
-    golf_sound::load();
+    soundmod::load();
     bookmarks::load();
     locations::load();
     buildMenus();
@@ -262,7 +262,7 @@ void uiMain() {
             PERF("updates::tick", updates::tick(now));
             PERF("weapons::tick", weapons::tick(now));
             PERF("vehicles::tick", vehicles::tick(now));
-            PERF("golf_sound::tick", golf_sound::tick(now));
+            PERF("soundmod::tick", soundmod::tick(now));
             PERF("wardrobe::tick", wardrobe::tick(now));
             PERF("teleport::tick", teleport::tick(now));
             PERF("speedometer::tick", speedometer::tick(now));
@@ -289,7 +289,7 @@ void uiMain() {
             PERF("visuals::draw", visuals::draw());
             PERF("speedometer::draw", speedometer::draw());
             perf::frameEnd(now);
-        } else golf_sound::shutdown();
+        } else soundmod::shutdown();
         WAIT(0);
     }
 }
@@ -310,7 +310,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         keyboardHandlerRegister(ui::onKeyboard);
         break;
     case DLL_PROCESS_DETACH:
-        golf_sound::shutdown();      // no callback into the module; release the optional Windows audio stream
+        soundmod::shutdown();      // no callback into the module; release the optional Windows audio stream
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)

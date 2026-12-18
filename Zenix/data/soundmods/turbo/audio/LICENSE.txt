@@ -1,0 +1,9 @@
+Nebula Turbo sound assets
+Copyright (c) 2026 Nebula contributors
+
+The original WAV audio and `../../../../tools/generate_turbo_sound.py` are licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0).
+
+License details: https://creativecommons.org/licenses/by/4.0/
+Attribution: Nebula, Turbo sound pack (original synthetic audio).
+
+No vehicle recording, game asset, or protected game audio is included.
