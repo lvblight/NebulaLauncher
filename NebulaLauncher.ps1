@@ -25,6 +25,7 @@ $script:AppDataPath = Join-Path $env:LOCALAPPDATA 'NebulaLauncher'
 $script:ConfigPath = Join-Path $script:AppDataPath 'runtime-config.json'
 $script:LegacyConfigPath = Join-Path $env:APPDATA 'app.skuza.vodka\launcher-config.json'
 $script:RuntimeRoot = Join-Path $script:AppDataPath 'engine'
+$script:EngineRepo = 'lvblight/NebulaEngine'
 $script:ProfilePath = Join-Path $script:AppDataPath 'profiles.json'
 $script:LocalConfigPath = Join-Path $script:AppDataPath 'nebula-local.json'
 $script:ConfigBackupPath = Join-Path $script:AppDataPath 'config-backups'
@@ -334,8 +335,8 @@ function Get-ShaderReplaceHealth {
     return [pscustomobject]@{ Directory=$dir; Missing=$missing; Version=$version }
 }
 
-# Restores only the missing shader-replace files from the official VODKA release of the installed version,
-# after checking the archive against the release's SHA256SUMS.txt. Nothing present is replaced.
+# Restores missing shader-replace files from the matching Nebula Engine release after SHA-256 verification.
+# Nothing already present is replaced.
 function Repair-ShaderReplace {
     $health = Get-ShaderReplaceHealth
     if ($health.Missing.Count -eq 0) { Message 'Les shaders optimisés de VODKA sont complets.' 'Shaders' 'Information'; return }
@@ -346,15 +347,14 @@ function Repair-ShaderReplace {
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $web = New-Object System.Net.WebClient; $web.Headers['User-Agent'] = 'NebulaLauncher'
-        $base = "https://github.com/skuza-oss/vodka/releases/download/$tag"
-        $sums = $web.DownloadString("$base/SHA256SUMS.txt")
-        $line = @($sums -split "`n" | Where-Object { $_ -match '^\s*([0-9a-fA-F]{64})\s+\*?vodka-win64\.zip\s*$' })
-        if ($line.Count -ne 1) { throw 'SHA256SUMS.txt ne donne pas l''empreinte de vodka-win64.zip.' }
-        $expected = ([regex]::Match($line[0],'[0-9a-fA-F]{64}')).Value.ToLowerInvariant()
+        $release = Invoke-RestMethod -Uri ('https://api.github.com/repos/' + $script:EngineRepo + '/releases/tags/' + $tag) -Headers @{ 'User-Agent'='NebulaLauncher'; 'Accept'='application/vnd.github+json' } -UseBasicParsing -TimeoutSec 20
+        $asset = @($release.assets | Where-Object name -EQ 'vodka-win64.zip' | Select-Object -First 1)[0]
+        if (-not $asset -or [string]$asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$' -or [string]$asset.browser_download_url -notmatch '^https://github\.com/lvblight/NebulaEngine/releases/download/') { throw 'Release Nebula Engine absente ou archive sans SHA-256 GitHub vérifiable.' }
+        $expected = $Matches[1].ToLowerInvariant()
         $zip = Join-Path $work 'vodka-win64.zip'
-        $web.DownloadFile("$base/vodka-win64.zip",$zip)
+        $web.DownloadFile([string]$asset.browser_download_url,$zip)
         $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($actual -ne $expected) { throw "Empreinte de l'archive VODKA différente de la publication officielle ($actual). Rien n'a été copié." }
+        if ($actual -ne $expected) { throw "Empreinte de l'archive Nebula Engine différente de la publication ($actual). Rien n'a été copié." }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $archive = [System.IO.Compression.ZipFile]::OpenRead($zip); $added = 0
         try {
@@ -366,8 +366,8 @@ function Repair-ShaderReplace {
                 [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$target,$false); $added++
             }
         } finally { $archive.Dispose() }
-        Write-NebulaLog ("Shaders VODKA réparés : $added fichier(s) ajouté(s) depuis $tag (SHA-256 $actual).")
-        Message ("$added fichier(s) de liaison ajouté(s) depuis VODKA $tag officiel (empreinte vérifiée). Les 4 shaders optimisés de VODKA sont de nouveau utilisés.") 'Shaders réparés' 'Information'
+        Write-NebulaLog ("Shaders Nebula réparés : $added fichier(s) ajouté(s) depuis $tag (SHA-256 $actual).")
+        Message ("$added fichier(s) de liaison ajouté(s) depuis Nebula Engine $tag (empreinte vérifiée). Les shaders optimisés du moteur sont de nouveau utilisés.") 'Shaders réparés' 'Information'
     } catch { Message ('Réparation impossible : ' + $_.Exception.Message) 'Shaders' 'Error' }
     finally { $script:Window.Cursor = $oldCursor; try { Remove-Item -LiteralPath $work -Recurse -Force } catch { } }
     Set-Page 'home'
@@ -539,6 +539,7 @@ function Install-NebulaRuntime {
     $bar.Left = 22; $bar.Top = 82; $bar.Width = 500; $bar.Height = 20; $bar.Style = 'Marquee'; $bar.MarqueeAnimationSpeed = 24
     [void]$form.Controls.Add($label); [void]$form.Controls.Add($bar)
     $worker = New-Object System.ComponentModel.BackgroundWorker
+    $engineRepo = $script:EngineRepo
     $work = {
         param($sender, $eventArgs)
         $stage = Join-Path ([IO.Path]::GetTempPath()) ('Nebula-runtime-' + [guid]::NewGuid().ToString('N'))
@@ -547,14 +548,14 @@ function Install-NebulaRuntime {
             [Net.ServicePointManager]::SecurityProtocol = $previousTls -bor [Net.SecurityProtocolType]::Tls12
             New-Item -ItemType Directory -Path $stage -Force | Out-Null
             $headers = @{ 'User-Agent'='NebulaLauncher'; 'Accept'='application/vnd.github+json' }
-            $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/skuza-oss/vodka/releases/latest' -Headers $headers -UseBasicParsing
-            if ([string]$release.tag_name -notmatch '^v\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$') { throw 'Numéro de version invalide dans la release officielle.' }
+            $release = Invoke-RestMethod -Uri ('https://api.github.com/repos/' + $engineRepo + '/releases/latest') -Headers $headers -UseBasicParsing
+            if ([string]$release.tag_name -notmatch '^v\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$') { throw 'Numéro de version invalide dans la release Nebula Engine.' }
             $asset = @($release.assets | Where-Object name -EQ 'vodka-win64.zip' | Select-Object -First 1)[0]
-            if (-not $asset) { throw 'La release officielle ne contient pas lʼarchive Windows x64.' }
+            if (-not $asset) { throw 'La release Nebula Engine ne contient pas lʼarchive Windows x64.' }
             $digestText = [string]$asset.digest
-            if ($digestText -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'La release officielle ne fournit pas de SHA-256 vérifiable pour le moteur.' }
+            if ($digestText -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'La release Nebula Engine ne fournit pas de SHA-256 vérifiable pour le moteur.' }
             $expectedHash = $Matches[1]
-            if ([string]$asset.browser_download_url -notmatch '^https://github\.com/skuza-oss/vodka/releases/download/') { throw 'URL du moteur inattendue; téléchargement interrompu.' }
+            if ([string]$asset.browser_download_url -notmatch '^https://github\.com/lvblight/NebulaEngine/releases/download/') { throw 'URL du moteur inattendue; téléchargement interrompu.' }
             $zipPath = Join-Path $stage 'vodka-win64.zip'
             Invoke-WebRequest -Uri ([string]$asset.browser_download_url) -OutFile $zipPath -UseBasicParsing
             $actual = Get-FileSha256 $zipPath
@@ -724,14 +725,16 @@ function Compare-VodkaVersion([string]$A,[string]$B) {
 }
 
 # Asks GitHub for VODKA's latest release in the background; the home page shows a card when it is newer.
-function Start-VodkaUpdateCheck {
+function Start-NebulaEngineUpdateCheck {
     $ps = [PowerShell]::Create()
+    $engineRepo = $script:EngineRepo
     [void]$ps.AddScript({
+        param($engineRepo)
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/skuza-oss/vodka/releases/latest' -Headers @{ 'User-Agent'='NebulaLauncher'; 'Accept'='application/vnd.github+json' } -UseBasicParsing -TimeoutSec 15
+        $r = Invoke-RestMethod -Uri ('https://api.github.com/repos/' + $engineRepo + '/releases/latest') -Headers @{ 'User-Agent'='NebulaLauncher'; 'Accept'='application/vnd.github+json' } -UseBasicParsing -TimeoutSec 15
         $asset = @($r.assets | Where-Object name -EQ 'vodka-win64.zip' | Select-Object -First 1)[0]
         [pscustomobject]@{ Tag=[string]$r.tag_name; Url=[string]$asset.browser_download_url; Digest=[string]$asset.digest; SizeMb=[Math]::Round([double]$asset.size / 1MB) }
-    })
+    }).AddArgument($engineRepo)
     $script:VodkaCheckJob = [pscustomobject]@{ Shell=$ps; Handle=$ps.BeginInvoke() }
     $script:VodkaCheckTimer = New-Object System.Windows.Threading.DispatcherTimer
     $script:VodkaCheckTimer.Interval = [TimeSpan]::FromSeconds(2)
@@ -743,10 +746,10 @@ function Start-VodkaUpdateCheck {
             $release = @($job.Shell.EndInvoke($job.Handle))[0]
             if ($release -and $release.Tag -match '^v\d+\.\d+\.\d+' -and (Compare-VodkaVersion $release.Tag $script:VodkaVersion) -gt 0) {
                 $script:VodkaLatest = $release
-                Write-NebulaLog ('VODKA ' + $release.Tag + ' disponible (installé : ' + $script:VodkaVersion + ')')
+                Write-NebulaLog ('Nebula Engine ' + $release.Tag + ' disponible (installé : ' + $script:VodkaVersion + ')')
                 if ($script:CurrentPage -eq 'home') { Set-Page 'home' }
             }
-        } catch { Write-NebulaLog ('Vérification VODKA impossible : ' + $_.Exception.Message) }
+        } catch { Write-NebulaLog ('Vérification Nebula Engine impossible : ' + $_.Exception.Message) }
         finally { $job.Shell.Dispose() }
     })
     $script:VodkaCheckTimer.Start()
@@ -756,18 +759,18 @@ function Start-VodkaUpdateCheck {
 # GitHub for it) replaces only the files it contains, each replaced file is copied to
 # Nebula-engine-backups first. Mods, Zenix, DLSS runtimes, caches, saves and settings stay as they are.
 function Update-VodkaInPlace {
-    if ($null -ne $script:RuntimeJob) { Message 'Un téléchargement est déjà en cours.' 'Mise à jour VODKA' 'Information'; return }
+    if ($null -ne $script:RuntimeJob) { Message 'Un téléchargement est déjà en cours.' 'Mise à jour Nebula Engine' 'Information'; return }
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/skuza-oss/vodka/releases/latest' -Headers @{ 'User-Agent'='NebulaLauncher'; 'Accept'='application/vnd.github+json' } -UseBasicParsing -TimeoutSec 20
-    } catch { Message ('GitHub ne répond pas : ' + $_.Exception.Message) 'Mise à jour VODKA' 'Error'; return }
+        $r = Invoke-RestMethod -Uri ('https://api.github.com/repos/' + $script:EngineRepo + '/releases/latest') -Headers @{ 'User-Agent'='NebulaLauncher'; 'Accept'='application/vnd.github+json' } -UseBasicParsing -TimeoutSec 20
+    } catch { Message ('GitHub ne répond pas : ' + $_.Exception.Message) 'Mise à jour Nebula Engine' 'Error'; return }
     $tag = [string]$r.tag_name
     $asset = @($r.assets | Where-Object name -EQ 'vodka-win64.zip' | Select-Object -First 1)[0]
-    if ($tag -notmatch '^v\d+\.\d+\.\d+' -or -not $asset -or [string]$asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$' -or [string]$asset.browser_download_url -notmatch '^https://github\.com/skuza-oss/vodka/releases/download/') { Message 'La release officielle de VODKA ne fournit pas d''archive Windows vérifiable; rien n''est changé.' 'Mise à jour VODKA' 'Warning'; return }
+    if ($tag -notmatch '^v\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$' -or -not $asset -or [string]$asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$' -or [string]$asset.browser_download_url -notmatch '^https://github\.com/lvblight/NebulaEngine/releases/download/') { Message 'La release Nebula Engine ne fournit pas d''archive Windows vérifiable; rien n''est changé.' 'Mise à jour Nebula Engine' 'Warning'; return }
     $sha = $Matches[1]
-    if ((Compare-VodkaVersion $tag $script:VodkaVersion) -le 0) { Message ('VODKA ' + $script:VodkaVersion + ' est déjà la dernière version publiée.') 'Mise à jour VODKA' 'Information'; return }
+    if ((Compare-VodkaVersion $tag $script:VodkaVersion) -le 0) { Message ('Nebula Engine ' + $script:VodkaVersion + ' est déjà la dernière version publiée.') 'Mise à jour Nebula Engine' 'Information'; return }
     $root = $script:CoreRoot
-    $answer = [System.Windows.MessageBox]::Show($script:Window,('Mettre à jour VODKA ' + $script:VodkaVersion + ' → ' + $tag + ' (~' + [Math]::Round([double]$asset.size / 1MB) + ' Mo) dans :' + [Environment]::NewLine + $root + [Environment]::NewLine + [Environment]::NewLine + 'Nebula vérifie l''empreinte SHA-256 de l''archive officielle et ne remplace que les fichiers qu''elle contient, après les avoir copiés dans Nebula-engine-backups. Mods, Zenix, runtimes DLSS, caches de shaders et de pipelines, sauvegardes et réglages ne sont pas touchés : rien à recompiler.'),'Mise à jour VODKA',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
+    $answer = [System.Windows.MessageBox]::Show($script:Window,('Mettre à jour Nebula Engine ' + $script:VodkaVersion + ' → ' + $tag + ' (~' + [Math]::Round([double]$asset.size / 1MB) + ' Mo) dans :' + [Environment]::NewLine + $root + [Environment]::NewLine + [Environment]::NewLine + 'Nebula vérifie le SHA-256 publié par GitHub et sauvegarde les anciens fichiers avant remplacement. Les mods, caches, sauvegardes et réglages restent en place.'),'Mise à jour Nebula Engine',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
     if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return }
     $worker = {
         param($Url,$Sha,$Root,$Tag)
@@ -801,8 +804,8 @@ function Update-VodkaInPlace {
     }
     $ps = [PowerShell]::Create()
     [void]$ps.AddScript($worker).AddArgument([string]$asset.browser_download_url).AddArgument($sha).AddArgument($root).AddArgument($tag)
-    Start-NebulaJob $ps ('Mise à jour VODKA ' + $tag) 'tools' 'Redémarre Nebula pour qu''il relise la nouvelle version, puis regarde Outils > Runtimes.'
-    Message ('Mise à jour vers VODKA ' + $tag + ' lancée en arrière-plan. Ne lance pas le jeu avant la fin; Nebula te prévient.') 'Mise à jour VODKA' 'Information'
+    Start-NebulaJob $ps ('Mise à jour Nebula Engine ' + $tag) 'tools' 'Redémarre Nebula pour qu''il relise la nouvelle version.'
+    Message ('Mise à jour vers Nebula Engine ' + $tag + ' lancée en arrière-plan. Ne lance pas le jeu avant la fin; Nebula te prévient.') 'Mise à jour Nebula Engine' 'Information'
 }
 
 function Get-VodkaVersion {
@@ -1592,7 +1595,7 @@ function Update-LauncherState {
     if ($null -eq $w -or $w.WindowState -eq [System.Windows.WindowState]::Minimized) { return }
     $running = @(Get-GameProcess | Where-Object { $_.ProcessName -ne 'vodka-launcher' }).Count -gt 0
     $state = if ($running) { 'JEU EN COURS' } else { 'PRÊT À LANCER' }
-    $w.FindName('HeaderState').Text = 'GTA VI  //  VODKA ' + $script:VodkaVersion + '  //  ' + $state
+    $w.FindName('HeaderState').Text = 'GTA VI  //  NEBULA ' + $script:VodkaVersion + '  //  ' + $state
     $w.FindName('SideState').Text = $(if ($running) { 'JEU EN COURS' } else { 'JEU FERMÉ' })
 }
 
@@ -4101,7 +4104,7 @@ function Install-ZenixStandalone {
         }
     }
     if(-not (Test-Path -LiteralPath $script:CoreRoot -PathType Container)) {
-        Message 'Le dossier du moteur VODKA sélectionné par Nebula est introuvable.' 'VODKA introuvable' 'Warning'; return
+        Message 'Le dossier du moteur Nebula sélectionné est introuvable.' 'Nebula Engine introuvable' 'Warning'; return
     }
     $package=Join-Path $script:AppDataPath 'mods\ZenixPackage.zip'
     $packageHashFile=Join-Path $script:AppDataPath 'mods\ZenixPackage.sha256'
@@ -4383,7 +4386,7 @@ function Page-Tools {
     $runtime=Panel 20; $r=New-Object System.Windows.Controls.StackPanel
     [void]$r.Children.Add((Txt 'TOUCHES EN JEU' 14 '#F0F5F9' 'SemiBold'))
     [void]$r.Children.Add((Txt ('F9  overlay performances VODKA (FPS, VRAM)  •  F10  panneau VODKA  •  F4 / R1 + ←  menu Zenix ' + $script:ZenixVersion + '  •  Insert  panneau performances Zenix  •  Alt+Entrée  plein écran fenêtré') 11 '#C1CEDA'))
-    [void]$r.Children.Add((Txt 'Nebula utilise le moteur VODKA installé, conserve les caches, prépare les shaders selon le mode choisi et démarre le jeu directement.' 11 '#A8B7C6'))
+    [void]$r.Children.Add((Txt 'Nebula utilise son moteur Nebula Engine, conserve les caches et lance directement le jeu.' 11 '#A8B7C6'))
     if ($script:HardwareProfile.IsRadeon) { [void]$r.Children.Add((Txt 'AMD Radeon RDNA 2+ : support expérimental dans VODKA 0.7+. Profil FSR, Frame Generation FSR/XeSS 2× facultative; DLSS et Reflex restent indisponibles.' 11 '#FFBD96' 'SemiBold')) }
     $dlssVersion = $null
     try { $dlssVersion = (Get-Item -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlss.dll') -ErrorAction Stop).VersionInfo.FileVersion } catch { }
@@ -4483,7 +4486,7 @@ try {
                 <TextBlock Text="N E B U L A" Foreground="#F3FDFF" FontFamily="Bahnschrift" FontSize="17" FontWeight="Bold">
                   <TextBlock.Effect><DropShadowEffect Color="#39F0FF" BlurRadius="12" ShadowDepth="0" Opacity="0.7"/></TextBlock.Effect>
                 </TextBlock>
-                <TextBlock x:Name="HeaderState" Text="GTA VI  //  VODKA" Foreground="#5FD9EA" FontFamily="Consolas" FontSize="9"/>
+                <TextBlock x:Name="HeaderState" Text="GTA VI  //  NEBULA ENGINE" Foreground="#5FD9EA" FontFamily="Consolas" FontSize="9"/>
               </StackPanel>
               <Border Margin="22,0,0,0" Padding="11,5" CornerRadius="2,8,2,8" Background="#1A39F0FF" BorderBrush="#8839F0FF" BorderThickness="1">
                 <TextBlock Text="v__VERSION__" Foreground="#8CF6FF" FontFamily="Consolas" FontSize="10" FontWeight="Bold"/>
@@ -4537,7 +4540,7 @@ try {
         <Grid Grid.Row="2" Margin="18,0,18,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <TextBlock x:Name="FooterFacts" Text="&gt;" Foreground="#4FA9BA" FontFamily="Consolas" FontSize="9" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-          <TextBlock x:Name="StatusText" Grid.Column="1" Text="VODKA PRÊT" Foreground="#39F0FF" FontFamily="Consolas" FontSize="9" FontWeight="Bold" VerticalAlignment="Center"/>
+          <TextBlock x:Name="StatusText" Grid.Column="1" Text="NEBULA PRÊT" Foreground="#39F0FF" FontFamily="Consolas" FontSize="9" FontWeight="Bold" VerticalAlignment="Center"/>
         </Grid>
       </Grid>
     </Grid>
@@ -4605,7 +4608,7 @@ try {
     Set-Page 'home'
     try { Initialize-LauncherState } catch { Write-NebulaLog ('État du launcher non affiché : ' + $_.Exception.Message) }
     try { Initialize-Parallax } catch { Write-NebulaLog ('Parallaxe non active : ' + $_.Exception.Message) }
-    try { Start-VodkaUpdateCheck } catch { Write-NebulaLog ('Vérification VODKA non lancée : ' + $_.Exception.Message) }
+    try { Start-NebulaEngineUpdateCheck } catch { Write-NebulaLog ('Vérification Nebula Engine non lancée : ' + $_.Exception.Message) }
     [void]$script:Window.ShowDialog()
     Stop-HwMonitor
 } catch {
