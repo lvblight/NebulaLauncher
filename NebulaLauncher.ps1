@@ -3612,12 +3612,21 @@ function Save-CurrentSettings {
         $script:Config.launch.perfOverlay=[bool]($script:Controls.perfOverlay.IsChecked -and $script:Config.launch.perfOverlayMode -ne 'off')
         Save-Json $script:ConfigPath $script:Config
         $mfgConfigPath=Join-Path $script:CoreRoot 'RTXMFG-Universal.json'
-        if($script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgConfigPath) -and $ini.frame_generator -eq 'dlss' -and $ini.frame_generation -match '^[2-4]x$' -and ([string]$script:Ini.frame_generation -ne [string]$ini.frame_generation -or $prevMfgMultiplier -ne [string]$script:Config.launch.mfgMultiplier)) {
-            Copy-Item -LiteralPath $mfgConfigPath -Destination (Join-Path $script:ConfigBackupPath "mfg-settings-$stamp.json")
+        if($script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgConfigPath) -and $ini.frame_generator -eq 'dlss' -and $ini.frame_generation -match '^[2-4]x$') {
             $mfgConfig=Get-Content -LiteralPath $mfgConfigPath -Raw | ConvertFrom-Json
-            $mfgConfig.multiplier=if([string]$script:Config.launch.mfgMultiplier -in @('5','6')){[int]$script:Config.launch.mfgMultiplier}else{[int]$ini.frame_generation.Substring(0,1)}
-            $mfgConfig.mode='fixed'
-            Save-Json $mfgConfigPath $mfgConfig
+            # "Comme la Frame Generation" must track 2x/3x/4x changes made in game.
+            # Fixed 5x/6x remain MFG-Unlocker's own modes, with the title requesting 2x.
+            $followGame=[string]$script:Config.launch.mfgMultiplier -notin @('5','6')
+            $desiredMultiplier=if($followGame){[int]$ini.frame_generation.Substring(0,1)}else{[int]$script:Config.launch.mfgMultiplier}
+            $desiredMode=if($followGame){'follow'}else{'fixed'}
+            $mfgNeedsUpdate=([bool]$mfgConfig.followGame -ne $followGame) -or ([string]$mfgConfig.mode -ne $desiredMode) -or ([int]$mfgConfig.multiplier -ne $desiredMultiplier)
+            if($mfgNeedsUpdate) {
+                Copy-Item -LiteralPath $mfgConfigPath -Destination (Join-Path $script:ConfigBackupPath "mfg-settings-$stamp.json")
+                $mfgConfig.followGame=$followGame
+                $mfgConfig.multiplier=$desiredMultiplier
+                $mfgConfig.mode=$desiredMode
+                Save-Json $mfgConfigPath $mfgConfig
+            }
         }
         Write-PictureIni $ini; $script:Ini=Read-Ini $script:SettingsPath
         Write-NebulaLog ('Réglages appliqués (' + $ini.Count + ' valeurs). ' + $guard.Summary)
