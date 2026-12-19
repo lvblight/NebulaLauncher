@@ -377,7 +377,7 @@ function Repair-ShaderReplace {
 function Get-OverlayThemeEnv {
     # Ember theme: VODKA's own "ember" preset (launcher/src/theme.css), so F9 / F10 match the launcher.
     if ($script:UiTheme -eq 'ember') { return 'ember;bg=#0C0B0A;bg-elevated=#141210;surface=#1C1917;surface-hover=#26221F;border=#2A2522;border-strong=#433B35;fg=#F5F2EE;fg-muted=#A89F96;fg-subtle=#736A62;accent=#F97316;accent-fg=#140900;ok=#4ADE80;warn=#FBBF24;danger=#F87171' }
-    return 'obsidian;bg=#0B111A;bg-elevated=#121A27;surface=#171F2C;surface-hover=#1E2735;border=#2D3C53;border-strong=#414D69;fg=#F3F6FA;fg-muted=#B2BECE;fg-subtle=#8C9BB0;accent=#62D8C8;accent-fg=#0B111A;ok=#6FE0C8;warn=#EDB7CA;danger=#EA7694'
+    return 'nebula;bg=#090713;bg-elevated=#110C20;surface=#1B1430;surface-hover=#291E45;border=#30234D;border-strong=#574080;fg=#F7F2FF;fg-muted=#C0B3D8;fg-subtle=#8979A6;accent=#A879FF;accent-fg=#130A22;ok=#55E6C1;warn=#FFC36E;danger=#FF6E91'
 }
 
 # TrueKeys needs WM_INPUT on the game window: the VODKA 0.7.6 launcher sets LARP_MOUSE_RAW_THREAD=0 when
@@ -4469,11 +4469,15 @@ try {
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <Grid Width="42" Height="42">
-                <Path Data="M21,1 L39,11 L39,31 L21,41 L3,31 L3,11 Z" StrokeThickness="1.5" Fill="#14102A3A">
-                  <Path.Stroke><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#39F0FF" Offset="0"/><GradientStop Color="#8B6CFF" Offset="1"/></LinearGradientBrush></Path.Stroke>
-                  <Path.Effect><DropShadowEffect Color="#39F0FF" BlurRadius="14" ShadowDepth="0" Opacity="0.8"/></Path.Effect>
+                <Ellipse Width="25" Height="25" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <Ellipse.Fill><RadialGradientBrush Center="0.32,0.28" RadiusX="0.8" RadiusY="0.8"><GradientStop Color="#D9C3FF" Offset="0"/><GradientStop Color="#A879FF" Offset="0.52"/><GradientStop Color="#5526A8" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+                  <Ellipse.Effect><DropShadowEffect Color="#A879FF" BlurRadius="14" ShadowDepth="0" Opacity="0.75"/></Ellipse.Effect>
+                </Ellipse>
+                <Path Data="M3,22 C10,7 32,7 39,22 C32,36 10,36 3,22 Z" Fill="#16FFFFFF" StrokeThickness="1.5">
+                  <Path.Stroke><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#F0DFFF" Offset="0"/><GradientStop Color="#A879FF" Offset="1"/></LinearGradientBrush></Path.Stroke>
                 </Path>
-                <TextBlock Text="N" Foreground="#E6FBFF" FontFamily="Bahnschrift" FontSize="19" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Ellipse Width="4" Height="4" Fill="#F7F2FF" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                <TextBlock Text="N" Foreground="#FFFFFF" FontFamily="Bahnschrift" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Grid>
               <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="N E B U L A" Foreground="#F3FDFF" FontFamily="Bahnschrift" FontSize="17" FontWeight="Bold">
