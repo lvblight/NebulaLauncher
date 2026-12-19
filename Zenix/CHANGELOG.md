@@ -2,7 +2,7 @@
 
 ## 1.17.10 (2026-12-19)
 
-- Added a Zenix Wardrobe action that selects and hot-applies an external rigged `.glb` operator model for Jason or Lucia through VIper Model Replacement. It clearly distinguishes the imported model from the existing in-game clothing presets.
+- Added a Zenix Wardrobe action that hot-applies external rigged `.glb` operator models for both Jason and Lucia through VIper Model Replacement. It clearly distinguishes the imported models from the existing in-game clothing presets.
 - The Zenix action checks the VIper host, model plugin, and character model file before changing the live-reload configuration.
 
 ## 1.17.9 (2026-12-19)
