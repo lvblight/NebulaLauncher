@@ -4490,6 +4490,13 @@ try {
               </Border>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+              <Border Width="34" Height="34" CornerRadius="17" Margin="0,0,10,0" BorderBrush="#887A56B5" BorderThickness="1" ToolTip="Profil Nebula local">
+                <Border.Background><RadialGradientBrush Center="0.35,0.28"><GradientStop Color="#CFAFFF" Offset="0"/><GradientStop Color="#7040B9" Offset="0.62"/><GradientStop Color="#25143F" Offset="1"/></RadialGradientBrush></Border.Background>
+                <Grid>
+                  <Ellipse Width="9" Height="9" Fill="#F7F2FF" VerticalAlignment="Top" Margin="0,5,0,0"/>
+                  <Path Data="M7,28 C8,20 12,17 17,17 C22,17 26,20 27,28 Z" Fill="#F7F2FF" Stretch="Fill" Width="22" Height="14" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
+                </Grid>
+              </Border>
               <Button x:Name="MinBtn" Content="—" Width="36" Height="32" Margin="0,0,8,0" Background="#1B2230" Foreground="#D4DBE6" BorderBrush="#344158" BorderThickness="1" FontSize="14"/>
               <Button x:Name="CloseBtn" Content="×" Width="36" Height="32" Background="#382735" Foreground="#F0A5B8" BorderBrush="#604456" BorderThickness="1" FontSize="18"/>
             </StackPanel>
