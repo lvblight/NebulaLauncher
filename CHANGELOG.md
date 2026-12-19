@@ -1,5 +1,12 @@
 # Notes de version
 
+## 1.17.8 — Nebula Engine 0.8.2 et profil local
+
+- Le launcher installe, vérifie et met à jour le moteur Nebula depuis `lvblight/NebulaEngine`.
+- Répare les shaders depuis la même version du moteur; les anciens fichiers sont sauvegardés avant mise à jour.
+- Ajoute un avatar local et harmonise le HUD F9/F10 avec le thème violet planète.
+- XeSS Super Resolution est choisi automatiquement sur Intel Arc quand la DLL est installée; FSR reste le repli.
+
 ## 1.17.7 — Correctif du démarrage Nebula
 
 - Corrige le type WPF de la planète de la bannière (Shapes.Ellipse), qui empêchait le lanceur de démarrer.
