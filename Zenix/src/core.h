@@ -424,6 +424,9 @@ void labTrace(bool on);  // lab bg trace on|off: what each guard does in a fight
 namespace peds {
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
 }  // namespace peds
+namespace weapons {
+void equipDeltaM4();  // the real in-game Duke 556 loadout used with the external operator outfit
+}  // namespace weapons
 // Speedometer: the speed of the vehicle you're in, on screen (speedometer.cpp).
 namespace speedometer {
 void load();       // settings.ini: speedo_on, speedo_units, speedo_pos

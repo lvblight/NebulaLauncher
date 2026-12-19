@@ -684,6 +684,8 @@ void onShotImpl() {
 
 }  // namespace
 
+void equipDeltaM4() { apply(preset(4), true); }
+
 void testImpact(int mode) {
     int keep = g_impact;
     g_impact = mode;
