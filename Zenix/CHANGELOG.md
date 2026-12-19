@@ -1,5 +1,9 @@
 # Kerosene changelog
 
+## 1.17.9 (2026-12-19)
+
+- Synchronize the bundled plugin version with Nebula Launcher 1.17.9.
+
 ## 1.17.6 (2026-12-18)
 
 - Rebuilt the Delta Force and Ratnik protagonist presets from complete playable wardrobe items and applies each piece through the story characters' normal wardrobe path, avoiding the partial NPC-kit meshes reported by the user.

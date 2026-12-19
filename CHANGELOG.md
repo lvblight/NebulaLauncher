@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.17.9 — MFG suit le réglage du jeu
+
+- Corrige le mode **Comme la Frame Generation** : l'Unlocker suit maintenant le multiplicateur DLSS 2×/3×/4× demandé par le jeu, y compris les changements faits dans F10.
+- À l'application, Nebula répare aussi un ancien `RTXMFG-Universal.json` resté en mode fixe même si les réglages affichés n'ont pas changé.
+- Les modes fixes 5×/6× restent configurés séparément dans MFG-Unlocker.
+
 ## 1.17.8 — Nebula Engine 0.8.2 et profil local
 
 - Le launcher installe, vérifie et met à jour le moteur Nebula depuis `lvblight/NebulaEngine`.
