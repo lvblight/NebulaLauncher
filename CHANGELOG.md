@@ -1,5 +1,12 @@
 # Notes de version
 
+## 1.17.12 — MFG jusqu'à 6× dans le dossier du jeu
+
+- Le panneau MFG garde les modes 1× à 6×; choisir 5× ou 6× configure le jeu en 2× de base puis applique le multiplicateur MFG fixe.
+- Corrige le chemin de `RTXMFG-Universal.json` : MFG-Unlocker le lit à côté de l'exécutable du jeu, pas dans le dossier du moteur.
+- Crée ce fichier au premier **Appliquer** si le MFG-Unlocker vérifié est installé, avec une sauvegarde préalable lorsqu'il existe déjà.
+- Ne modifie pas DLSS Super Resolution ni les autres réglages graphiques.
+
 ## 1.17.11 — confirmation explicite des mises à jour
 
 - Une mise à jour du launcher propose maintenant **Oui / Non** avec **Non** sélectionné par défaut. Elle ne s'installe que si l'utilisateur choisit Oui.

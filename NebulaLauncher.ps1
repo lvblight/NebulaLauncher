@@ -3077,9 +3077,9 @@ function New-MfgPanel {
     if ($hw.MfgUnlockerAvailable -and -not $hw.NativeMfg) {
         [void]$ctl.Children.Add((ComboRow 'mfgMultiplier' 'Multiplicateur MFG-Unlocker' 'Nebula Engine s''arrête à 4×; MFG-Unlocker va jusqu''à 6× (5 images générées pour 1 vraie). Demande « DLSS » comme générateur et une Frame Generation de 2× à 4×. Choisis-le avant de lancer : MFG-Unlocker ne garde pas un changement fait en pleine partie.' @(@('Comme la Frame Generation','auto'),@('5× — MFG-Unlocker','5'),@('6× — MFG-Unlocker','6'))))
     }
-    $jsonPath = Join-Path $script:CoreRoot 'RTXMFG-Universal.json'
-    $jsonText = 'Fichier RTXMFG-Universal.json de Nebula Engine : absent (il est créé par Nebula Engine au premier lancement avec MFG-Unlocker).'
-    if (Test-Path -LiteralPath $jsonPath) { try { $j = Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json; $jsonText = 'Fichier RTXMFG-Universal.json de Nebula Engine aujourd''hui : mode ' + [string]$j.mode + ', multiplicateur ' + [string]$j.multiplier + '×. « Appliquer » le met à jour après une copie dans config-backups.' } catch { $jsonText = 'Fichier RTXMFG-Universal.json illisible : Nebula ne le modifiera pas.' } }
+    $jsonPath = Join-Path ([string]$script:Config.paths.gameDir) 'RTXMFG-Universal.json'
+    $jsonText = 'Fichier RTXMFG-Universal.json du jeu : absent (Nebula le crée avec le multiplicateur choisi quand tu appliques les réglages).'
+    if (Test-Path -LiteralPath $jsonPath) { try { $j = Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json; $jsonText = 'Fichier RTXMFG-Universal.json du jeu : mode ' + [string]$j.mode + ', multiplicateur ' + [string]$j.multiplier + '×. « Appliquer » le synchronise avec le choix du panneau.' } catch { $jsonText = 'Fichier RTXMFG-Universal.json du jeu illisible : vérifie-le avant de le modifier.' } }
     $jt = Txt $jsonText 10 '#8F8072'; $jt.Margin = [System.Windows.Thickness]::new(0,4,0,0); [void]$ctl.Children.Add($jt)
     [void]$body.Children.Add($ctl)
 
@@ -3628,17 +3628,18 @@ function Save-CurrentSettings {
         foreach($key in $script:LaunchToggleKeys){ if($script:Controls.ContainsKey($key)){ $script:Config.launch.$key=[bool]$script:Controls[$key].IsChecked } }
         $script:Config.launch.perfOverlay=[bool]($script:Controls.perfOverlay.IsChecked -and $script:Config.launch.perfOverlayMode -ne 'off')
         Save-Json $script:ConfigPath $script:Config
-        $mfgConfigPath=Join-Path $script:CoreRoot 'RTXMFG-Universal.json'
-        if($script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath $mfgConfigPath) -and $ini.frame_generator -eq 'dlss' -and $ini.frame_generation -match '^[2-4]x$') {
-            $mfgConfig=Get-Content -LiteralPath $mfgConfigPath -Raw | ConvertFrom-Json
+        $mfgConfigPath=Join-Path ([string]$script:Config.paths.gameDir) 'RTXMFG-Universal.json'
+        if($script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll')) -and $ini.frame_generator -eq 'dlss' -and $ini.frame_generation -match '^[2-4]x$') {
             # "Comme la Frame Generation" must track 2x/3x/4x changes made in game.
             # Fixed 5x/6x remain MFG-Unlocker's own modes, with the title requesting 2x.
             $followGame=[string]$script:Config.launch.mfgMultiplier -notin @('5','6')
             $desiredMultiplier=if($followGame){[int]$ini.frame_generation.Substring(0,1)}else{[int]$script:Config.launch.mfgMultiplier}
             $desiredMode=if($followGame){'follow'}else{'fixed'}
-            $mfgNeedsUpdate=([bool]$mfgConfig.followGame -ne $followGame) -or ([string]$mfgConfig.mode -ne $desiredMode) -or ([int]$mfgConfig.multiplier -ne $desiredMultiplier)
+            if(-not $followGame) { $ini.frame_generation='2x'; if($script:Controls.ContainsKey('frame_generation')) { Select-Combo $script:Controls.frame_generation '2x' } }
+            $mfgConfig=if(Test-Path -LiteralPath $mfgConfigPath){Get-Content -LiteralPath $mfgConfigPath -Raw | ConvertFrom-Json}else{[pscustomobject]@{followGame=$followGame;multiplier=$desiredMultiplier;mode=$desiredMode}}
+            $mfgNeedsUpdate=(-not (Test-Path -LiteralPath $mfgConfigPath)) -or ([bool]$mfgConfig.followGame -ne $followGame) -or ([string]$mfgConfig.mode -ne $desiredMode) -or ([int]$mfgConfig.multiplier -ne $desiredMultiplier)
             if($mfgNeedsUpdate) {
-                Copy-Item -LiteralPath $mfgConfigPath -Destination (Join-Path $script:ConfigBackupPath "mfg-settings-$stamp.json")
+                if(Test-Path -LiteralPath $mfgConfigPath) { Copy-Item -LiteralPath $mfgConfigPath -Destination (Join-Path $script:ConfigBackupPath "mfg-settings-$stamp.json") }
                 $mfgConfig.followGame=$followGame
                 $mfgConfig.multiplier=$desiredMultiplier
                 $mfgConfig.mode=$desiredMode
