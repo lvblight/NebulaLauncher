@@ -18,7 +18,7 @@ Nebula n'impose pas de plafond VRAM : VODKA n'en expose pas. Les profils limiten
 
 ## Mises à jour
 
-Nebula vérifie le manifeste HTTPS de la dernière publication à chaque démarrage, compare la version, vérifie le SHA-256 du nouvel exécutable, puis installe la mise à jour après fermeture. Les paramètres et caches locaux sont conservés. Une fois cette version initiale installée, les nouvelles publications s'appliquent automatiquement au lancement suivant.
+Nebula vérifie le manifeste HTTPS de la dernière publication à chaque démarrage et affiche une demande de confirmation si une version plus récente existe. **Oui** télécharge l'exécutable, vérifie son SHA-256, l'installe après fermeture puis relance Nebula. **Non** ouvre la version actuelle sans installer la mise à jour. Aucune mise à jour du launcher ne s'installe sans confirmation. Les paramètres et caches locaux sont conservés.
 
 Pour publier une version, créez une publication GitHub avec un tag `vX.Y.Z`; GitHub Actions compile l'exécutable, calcule le SHA-256 et ajoute le manifeste et le binaire à la publication.
 

@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.17.11 — confirmation explicite des mises à jour
+
+- Une mise à jour du launcher propose maintenant **Oui / Non** avec **Non** sélectionné par défaut. Elle ne s'installe que si l'utilisateur choisit Oui.
+- La page d'accueil garde un avis visible pour les nouvelles versions de Nebula Engine, avec **Mettre à jour** et **Plus tard**.
+- Le paquet Zenix porte la même version que le launcher.
+
 ## 1.17.9 — MFG suit le réglage du jeu
 
 - Corrige le mode **Comme la Frame Generation** : l'Unlocker suit maintenant le multiplicateur DLSS 2×/3×/4× demandé par le jeu, y compris les changements faits dans F10.
