@@ -78,6 +78,8 @@ $resourceArgs = @(
 $heroArt = Join-Path $root 'assets\jason-lucia-robbery.jpg'
 if (-not (Test-Path -LiteralPath $heroArt -PathType Leaf)) { throw "Visuel de fond introuvable : $heroArt" }
 $resourceArgs += "/resource:$heroArt,NebulaHeroArt"
+$iconPath = Join-Path $root 'assets\NebulaIcon.ico'
+if (-not (Test-Path -LiteralPath $iconPath -PathType Leaf)) { throw "Icône Nebula introuvable : $iconPath" }
 $compiler = $null
 $compilerIsDotnet = $false
 $legacyCsc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -130,7 +132,7 @@ if (-not (Test-Path -LiteralPath $formsAssembly -PathType Leaf) -or -not (Test-P
 if (-not (Test-Path -LiteralPath $formsAssembly -PathType Leaf) -or -not (Test-Path -LiteralPath $webAssembly -PathType Leaf)) {
     throw 'Assemblies de référence .NET Framework introuvables : System.Windows.Forms et System.Web.Extensions sont requis.'
 }
-$compilerArgs = @('/nologo', '/target:winexe', '/platform:anycpu', "/reference:$formsAssembly", "/reference:$webAssembly") + $resourceArgs + @("/out:$exe", $hostPath)
+$compilerArgs = @('/nologo', '/target:winexe', '/platform:anycpu', "/win32icon:$iconPath", "/reference:$formsAssembly", "/reference:$webAssembly") + $resourceArgs + @("/out:$exe", $hostPath)
 if ($compilerIsDotnet) {
     $dotnet = Get-Command dotnet -ErrorAction Stop
     & $dotnet.Source $compiler @compilerArgs
