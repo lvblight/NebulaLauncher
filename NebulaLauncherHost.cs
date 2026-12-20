@@ -211,6 +211,10 @@ internal static class NebulaLauncherHost
             if (manifest == null || !manifest.ContainsKey("version") || !manifest.ContainsKey("exeUrl") || !manifest.ContainsKey("sha256")) return false;
             Version latest, current = Assembly.GetExecutingAssembly().GetName().Version;
             if (!Version.TryParse(Convert.ToString(manifest["version"]), out latest) || latest <= current) return false;
+            DialogResult choice = MessageBox.Show(
+                "Une mise à jour Nebula Launcher " + latest.ToString() + " est disponible (version actuelle : " + current.ToString() + ").\r\n\r\nOui : télécharger, installer puis relancer Nebula.\r\nNon : ouvrir cette version pour l'instant.",
+                "Mise à jour Nebula disponible", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1);
+            if (choice != DialogResult.Yes) return false;
             string exeUrl = Convert.ToString(manifest["exeUrl"]);
             string expectedHash = Convert.ToString(manifest["sha256"]).Trim().ToUpperInvariant();
             if (!exeUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || expectedHash.Length != 64) return false;

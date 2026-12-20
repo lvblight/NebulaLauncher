@@ -747,7 +747,7 @@ function Start-NebulaEngineUpdateCheck {
             if ($release -and $release.Tag -match '^v\d+\.\d+\.\d+' -and (Compare-VodkaVersion $release.Tag $script:VodkaVersion) -gt 0) {
                 $script:VodkaLatest = $release
                 Write-NebulaLog ('Nebula Engine ' + $release.Tag + ' disponible (installé : ' + $script:VodkaVersion + ')')
-                if ($script:CurrentPage -eq 'home') { Set-Page 'home' }
+                Set-Page $script:CurrentPage
             }
         } catch { Write-NebulaLog ('Vérification Nebula Engine impossible : ' + $_.Exception.Message) }
         finally { $job.Shell.Dispose() }
@@ -1521,9 +1521,8 @@ public static class NebulaHiddenProcess {
     return [NebulaHiddenProcess]::Start($FilePath,$Arguments,$WorkingDirectory,$OutLog,$ErrLog)
 }
 
-# Small click-through FPS counter. VODKA logs the title's real frame rate every 5 s
-# ("larp_gpu::host: 31.5 fps") and, every 10 s while DLSS frame generation runs, how many frames reach the
-# screen for each title frame ("presented_each=6", MFG-Unlocker included). Shown = real × presented_each.
+# Nebula telemetry capsule. The game log supplies rendered FPS and, when frame generation
+# is active, the present multiplier; the UI labels both values instead of conflating them.
 function Start-FpsCounter($Process,[string]$ErrLog) {
     if (-not ('NebulaClickThrough' -as [type])) {
         Add-Type -TypeDefinition @"
@@ -1540,17 +1539,32 @@ public static class NebulaClickThrough {
     $w.WindowStyle = 'None'; $w.AllowsTransparency = $true; $w.Background = [System.Windows.Media.Brushes]::Transparent
     $w.Topmost = $true; $w.ShowInTaskbar = $false; $w.ShowActivated = $false; $w.Focusable = $false; $w.SizeToContent = 'WidthAndHeight'; $w.IsHitTestVisible = $false
     $border = New-Object System.Windows.Controls.Border
-    $border.CornerRadius = [System.Windows.CornerRadius]::new(2,10,2,10); $border.Padding = [System.Windows.Thickness]::new(10,3,10,4)
-    $border.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(150,3,7,15))
-    $border.BorderBrush = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(150,57,240,255)); $border.BorderThickness = [System.Windows.Thickness]::new(1)
+    $border.CornerRadius = [System.Windows.CornerRadius]::new(18); $border.Padding = [System.Windows.Thickness]::new(14,10,16,11)
+    $gradient = New-Object System.Windows.Media.LinearGradientBrush
+    $gradient.StartPoint = [System.Windows.Point]::new(0,0); $gradient.EndPoint = [System.Windows.Point]::new(1,1)
+    $gradient.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(238,20,13,39),0))
+    $gradient.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(242,42,25,72),1))
+    $border.Background = $gradient
+    $border.BorderBrush = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(230,155,104,255)); $border.BorderThickness = [System.Windows.Thickness]::new(1)
+    $stack = New-Object System.Windows.Controls.StackPanel
+    $brandRow = New-Object System.Windows.Controls.StackPanel; $brandRow.Orientation = 'Horizontal'
+    $mark = New-Object System.Windows.Controls.Border; $mark.Width = 22; $mark.Height = 22; $mark.CornerRadius = [System.Windows.CornerRadius]::new(11)
+    $mark.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(155,104,255))
+    $markText = New-Object System.Windows.Controls.TextBlock; $markText.Text = 'N'; $markText.HorizontalAlignment = 'Center'; $markText.VerticalAlignment = 'Center'; $markText.FontSize = 13; $markText.FontWeight = 'Bold'; $markText.Foreground = [System.Windows.Media.Brushes]::White
+    $mark.Child = $markText; [void]$brandRow.Children.Add($mark)
+    $brand = New-Object System.Windows.Controls.TextBlock; $brand.Text = 'ZENIX  /  LIVE'; $brand.Margin = [System.Windows.Thickness]::new(8,3,0,0); $brand.FontFamily = [System.Windows.Media.FontFamily]::new('Segoe UI'); $brand.FontSize = 10; $brand.FontWeight = 'SemiBold'; $brand.Foreground = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(208,198,237)); [void]$brandRow.Children.Add($brand)
+    [void]$stack.Children.Add($brandRow)
     $text = New-Object System.Windows.Controls.TextBlock
-    $text.Text = '-- FPS'; $text.FontFamily = [System.Windows.Media.FontFamily]::new('Bahnschrift, Consolas'); $text.FontSize = 17; $text.FontWeight = 'Bold'
-    $text.Foreground = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(57,240,255))
-    $border.Child = $text; $w.Content = $border
+    $text.Text = '--'; $text.Margin = [System.Windows.Thickness]::new(1,1,0,-1); $text.FontFamily = [System.Windows.Media.FontFamily]::new('Bahnschrift, Segoe UI'); $text.FontSize = 30; $text.FontWeight = 'Bold'
+    $text.Foreground = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(248,245,255)); [void]$stack.Children.Add($text)
+    $detail = New-Object System.Windows.Controls.TextBlock
+    $detail.Text = 'FPS AFFICHÉS  ·  RENDU —'; $detail.FontFamily = [System.Windows.Media.FontFamily]::new('Segoe UI'); $detail.FontSize = 9; $detail.FontWeight = 'SemiBold'
+    $detail.Foreground = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(150,135,187)); [void]$stack.Children.Add($detail)
+    $border.Child = $stack; $w.Content = $border
     $area = [System.Windows.SystemParameters]::WorkArea
-    $w.Left = $area.Right - 130; $w.Top = $area.Top + 12
+    $w.Left = $area.Right - 206; $w.Top = $area.Top + 18
     $w.Add_SourceInitialized({ param($sender,$e) [NebulaClickThrough]::Apply((New-Object System.Windows.Interop.WindowInteropHelper($sender)).Handle) })
-    $state = [pscustomobject]@{ Window=$w; Text=$text; Process=$Process; Log=$ErrLog; Offset=[long]0; Rest=''; Real=0.0; Each=1; EachAt=[datetime]::MinValue; Timer=$null }
+    $state = [pscustomobject]@{ Window=$w; Text=$text; Detail=$detail; Process=$Process; Log=$ErrLog; Offset=[long]0; Rest=''; Real=0.0; Each=1; EachAt=[datetime]::MinValue; Timer=$null }
     $timer = New-Object System.Windows.Threading.DispatcherTimer; $timer.Interval = [TimeSpan]::FromSeconds(1); $state.Timer = $timer
     $script:FpsCounter = $state
     $timer.Add_Tick({
@@ -1579,8 +1593,9 @@ public static class NebulaClickThrough {
             if ($s.Real -le 0) { return }
             $each = if (((Get-Date) - $s.EachAt).TotalSeconds -le 25) { $s.Each } else { 1 }
             $shown = [int][Math]::Round($s.Real * $each)
-            $s.Text.Text = "$shown FPS"
-            $s.Text.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if ($shown -ge 60) { [System.Windows.Media.Color]::FromRgb(57,240,255) } elseif ($shown -ge 30) { [System.Windows.Media.Color]::FromRgb(255,206,84) } else { [System.Windows.Media.Color]::FromRgb(255,92,120) }))
+            $s.Text.Text = [string]$shown
+            $s.Detail.Text = ('FPS AFFICHÉS  ·  RENDU {0:N0}' -f $s.Real)
+            $s.Text.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if ($shown -ge 60) { [System.Windows.Media.Color]::FromRgb(82,230,208) } elseif ($shown -ge 30) { [System.Windows.Media.Color]::FromRgb(255,195,110) } else { [System.Windows.Media.Color]::FromRgb(255,110,145) }))
         } catch { }
     })
     $w.Show()
@@ -2697,7 +2712,7 @@ function New-CinematicBackdrop {
 }
 
 function Page-Home {
-    [void]$script:Stack.Children.Add((Header ('NEBULA / VODKA ' + $script:VodkaVersion) 'Vice City, à ton rythme.' 'Un launcher autonome qui démarre directement le jeu via le cœur VODKA.'))
+    [void]$script:Stack.Children.Add((Header ('NEBULA ENGINE ' + $script:VodkaVersion) 'Vice City, à ton rythme.' 'Launcher Nebula et moteur de jeu intégrés.'))
     $hero=Panel 0; $hero.Margin=[System.Windows.Thickness]::new(0,0,14,14); $hero.Padding=[System.Windows.Thickness]::new(0); $hero.Height=330; $hero.ClipToBounds=$true; $hero.CornerRadius=[System.Windows.CornerRadius]::new(18)
     $hero.Child=New-CinematicBackdrop
     [void]$script:Stack.Children.Add($hero)
@@ -2729,11 +2744,13 @@ function Page-Home {
         [void]$g.Children.Add($gb); $g5.Child=$g; [void]$script:Stack.Children.Add($g5)
     }
     if ($null -ne $script:VodkaLatest) {
-        $up=Panel 18; $up.BorderBrush=Brush '#8B83FF'; $u=New-Object System.Windows.Controls.StackPanel
-        [void]$u.Children.Add((Txt ('VODKA ' + $script:VodkaLatest.Tag + ' EST SORTI') 13 '#A8ABFF' 'Bold'))
-        [void]$u.Children.Add((Txt ('Tu as ' + $script:VodkaVersion + '. Nebula le met à jour lui-même, dans ton dossier actuel : pas besoin du launcher VODKA, mods, Zenix, runtimes et caches gardés, rien à recompiler.') 11 '#C0CAD7'))
-        $ub=Button 'METTRE À JOUR VODKA' { Update-VodkaInPlace } $true; $ub.Margin=[System.Windows.Thickness]::new(0,10,0,0); $ub.HorizontalAlignment='Left'; [void]$u.Children.Add($ub)
-        $up.Child=$u; [void]$script:Stack.Children.Add($up)
+        $up=Panel 18; $up.BorderBrush=Brush '#9B68FF'; $u=New-Object System.Windows.Controls.StackPanel
+        [void]$u.Children.Add((Txt ('MISE À JOUR NEBULA ENGINE DISPONIBLE  •  ' + $script:VodkaLatest.Tag) 13 '#C7ABFF' 'Bold'))
+        [void]$u.Children.Add((Txt ('Version installée : ' + $script:VodkaVersion + '. Mise à jour sur place avec sauvegarde des fichiers remplacés; mods, Zenix, runtimes, caches et sauvegardes conservés.') 11 '#D0C6ED'))
+        $actions=New-Object System.Windows.Controls.StackPanel; $actions.Orientation='Horizontal'; $actions.Margin=[System.Windows.Thickness]::new(0,10,0,0)
+        $ub=Button 'METTRE À JOUR' { Update-VodkaInPlace } $true; $ub.HorizontalAlignment='Left'; [void]$actions.Children.Add($ub)
+        $later=Button 'PLUS TARD' { $script:VodkaLatest=$null; Set-Page 'home' }; $later.Margin=[System.Windows.Thickness]::new(8,0,0,0); [void]$actions.Children.Add($later)
+        [void]$u.Children.Add($actions); $up.Child=$u; [void]$script:Stack.Children.Insert(1,$up)
     }
     try {
         $missingRt = @(Get-RuntimeOverview | Where-Object { $_.Official -and $_.Wanted -and $_.State -eq 'absent' })
@@ -4206,18 +4223,18 @@ function Install-ZenixStandalone {
             Message 'La vérification après copie a échoué. Les sauvegardes sont conservées.' 'Installation Zenix' 'Error'; return
         }
         Update-ZenixStatus
-        Message 'Zenix autonome est installé dans le dossier mods de VODKA. En jeu : F4 au clavier ou R1 + flèche gauche sur la manette; Insert ouvre le panneau de performances Zenix et F10 reste le panneau de réglages VODKA. Au premier lancement Zenix, ViceHook.ini sera sauvegardé et son rechargement clavier Insert désactivé; le combo manette reste actif. Aucun réglage graphique ni fichier Menyoo n''a été modifié.' 'Zenix installé' 'Information'
+        Message 'Zenix autonome est installé dans le dossier mods du jeu. En jeu : F4 au clavier ou R1 + flèche gauche sur la manette; Insert ouvre le panneau de performances Zenix et F10 le panneau graphique Nebula. Au premier lancement Zenix, ViceHook.ini sera sauvegardé et son rechargement clavier Insert désactivé; le combo manette reste actif. Aucun réglage graphique ni fichier Menyoo n''a été modifié.' 'Zenix installé' 'Information'
     } finally {
         if(Test-Path -LiteralPath $staging){Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue}
     }
 }
 function Page-Mods {
-    [void]$script:Stack.Children.Add((Header 'MODS / VODKA MOD LOADER' 'Tes mods, sous contrôle.' 'Nebula installe Zenix comme menu autonome en jeu, indépendant de Menyoo.'))
+    [void]$script:Stack.Children.Add((Header 'MODS / ZENIX' 'Tes mods, sous contrôle.' 'Nebula installe Zenix comme menu autonome en jeu, indépendant de Menyoo.'))
     $card=Panel 22; $body=New-Object System.Windows.Controls.StackPanel
     [void]$body.Children.Add((Txt 'ZENIX · MODE HISTOIRE' 15 '#EEF4FA' 'SemiBold'))
     $script:ZenixStatusText=Txt '' 11 '#A9B8C6'
     [void]$body.Children.Add($script:ZenixStatusText)
-    [void]$body.Children.Add((Txt 'Zenix est un menu de jeu autonome pour le mode histoire, sans Menyoo. Il se charge depuis VODKA\mods. Ouverture : F4 au clavier (ou la touche choisie dans mods\Zenix\settings.ini), R1 + flèche gauche à la manette. Insert affiche le panneau de performances Zenix, F10 reste le panneau VODKA. Les paramètres du jeu restent intacts.' 10 '#A9B8C6'))
+    [void]$body.Children.Add((Txt 'Zenix est un menu de jeu autonome pour le mode histoire, sans Menyoo. Il se charge depuis le dossier mods du moteur Nebula. Ouverture : F4 au clavier (ou la touche choisie dans mods\Zenix\settings.ini), R1 + flèche gauche à la manette. Insert affiche le panneau de performances Zenix, F10 ouvre le panneau graphique Nebula.' 10 '#A9B8C6'))
     $zenixButtons=New-Object System.Windows.Controls.WrapPanel
     [void]$zenixButtons.Children.Add((Button 'INSTALLER / METTRE À JOUR ZENIX' { Install-ZenixStandalone } $true))
     [void]$zenixButtons.Children.Add((Button 'OUVRIR LE DOSSIER MODS VODKA' {
@@ -4303,7 +4320,7 @@ function Page-Tools {
     [void]$script:Stack.Children.Add((Header 'TOOLS / RUNTIME' 'Outils & chemins' 'Nebula installe, met à jour et vérifie lui-même VODKA et ses runtimes : le launcher VODKA n''est plus nécessaire.'))
     $paths=Panel 20; $p=New-Object System.Windows.Controls.StackPanel
     [void]$p.Children.Add((Txt 'FICHIERS ACTIFS' 15 '#F0F5F9' 'SemiBold'))
-    [void]$p.Children.Add((Txt ('MOTEUR VODKA ' + $script:VodkaVersion + ' • ' + $script:CorePath) 10 '#BBC8D6'))
+    [void]$p.Children.Add((Txt ('MOTEUR NEBULA ' + $script:VodkaVersion + ' • ' + $script:CorePath) 10 '#BBC8D6'))
     [void]$p.Children.Add((Txt ('JEU : ' + [string]$script:Config.paths.gameDir) 10 '#BBC8D6'))
     [void]$p.Children.Add((Txt ('PARAMÈTRES : ' + $script:SettingsPath) 10 '#BBC8D6'))
     [void]$p.Children.Add((Txt ('SAUVEGARDES : ' + $script:SaveRoot) 10 '#BBC8D6'))
