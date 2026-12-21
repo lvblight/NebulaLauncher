@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $script:AppDataPath = Join-Path $env:LOCALAPPDATA 'NebulaLauncher'
 $script:Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 try {
@@ -1619,6 +1619,7 @@ function Initialize-LauncherState {
     $hw = $script:HardwareProfile
     $facts = New-Object System.Collections.Generic.List[string]
     $facts.Add('Nebula Engine ' + $script:VodkaVersion)
+    if ($script:LightUi) { $facts.Add('MODE LÉGER (' + $script:LightUiReason + ')') }
     try {
         $zen = Join-Path $script:ModsRoot 'Zenix.asi'
         if (Test-Path -LiteralPath $zen) { $facts.Add('ZENIX ' + (Get-ZenixAsiVersion $zen)) } else { $facts.Add('ZENIX NON INSTALLÉ') }
@@ -1638,6 +1639,7 @@ function Initialize-LauncherState {
 }
 
 function Initialize-Parallax {
+    if ($script:LightUi) { return }
     $w = $script:Window
     $art = $w.FindName('HeroArt'); $glow = $w.FindName('HoloGlow')
     if ($null -eq $art) { return }
@@ -2607,6 +2609,32 @@ function Header([string]$Tag,[string]$Title,[string]$Description) {
     return $s
 }
 
+# Light mode for small PCs: chosen automatically, never stored in the settings. It drops the glow effects,
+# page transitions, the mouse parallax and the 3D tilt; every page and button stays the same.
+function Test-LightUi {
+    if ($env:NEBULA_LIGHT_UI -eq '1') { return 'forcé (NEBULA_LIGHT_UI=1)' }
+    if ($env:NEBULA_LIGHT_UI -eq '0') { return $null }
+    try { if (([System.Windows.Media.RenderCapability]::Tier -shr 16) -lt 2) { return 'pas d''accélération graphique complète pour WPF' } } catch { }
+    $hw = $script:HardwareProfile
+    if ($null -ne $hw) {
+        if ([double]$hw.RamGb -gt 0 -and [double]$hw.RamGb -lt 12) { return ('{0} Go de RAM' -f [Math]::Round([double]$hw.RamGb)) }
+        if ([int]$hw.LogicalProcessors -gt 0 -and [int]$hw.LogicalProcessors -le 4) { return ('{0} threads processeur' -f [int]$hw.LogicalProcessors) }
+    }
+    try { if (-not [System.Windows.SystemParameters]::ClientAreaAnimation) { return 'animations Windows désactivées' } } catch { }
+    return $null
+}
+function Remove-HeavyEffects($Root) {
+    if (-not $script:LightUi -or $null -eq $Root) { return }
+    $queue = New-Object System.Collections.Generic.Queue[System.Windows.DependencyObject]
+    $queue.Enqueue($Root)
+    while ($queue.Count -gt 0) {
+        $node = $queue.Dequeue()
+        if ($node -is [System.Windows.UIElement] -and $null -ne $node.Effect) { $node.Effect = $null }
+        $count = 0; try { $count = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($node) } catch { }
+        for ($i = 0; $i -lt $count; $i++) { $queue.Enqueue([System.Windows.Media.VisualTreeHelper]::GetChild($node,$i)) }
+    }
+}
+
 function Set-Page([string]$Name) {
     foreach($key in $script:NavButtons.Keys) {
         $active = $key -eq $Name
@@ -2622,13 +2650,17 @@ function Set-Page([string]$Name) {
     $scroll = New-Object System.Windows.Controls.ScrollViewer; $scroll.VerticalScrollBarVisibility='Auto'; $scroll.Padding=[System.Windows.Thickness]::new(25,20,16,18); $scroll.Content=$root
     $script:Stack=$root; $script:PageHost.Content=$scroll
     Stop-HwMonitor
-    $fade=New-Object System.Windows.Media.Animation.DoubleAnimation; $fade.From=0.0; $fade.To=1.0; $fade.Duration=[System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(220))
-    $fade.EasingFunction=New-Object System.Windows.Media.Animation.QuadraticEase
-    $scroll.BeginAnimation([System.Windows.UIElement]::OpacityProperty,$fade)
-    $slide = New-Object System.Windows.Media.TranslateTransform 0,16; $scroll.RenderTransform = $slide
-    $rise = New-Object System.Windows.Media.Animation.DoubleAnimation 16.0,0.0,([System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(280)))
-    $riseEase = New-Object System.Windows.Media.Animation.CubicEase; $riseEase.EasingMode = 'EaseOut'; $rise.EasingFunction = $riseEase
-    $slide.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty,$rise)
+    if ($script:LightUi) {
+        [void]$script:Window.Dispatcher.BeginInvoke([Action]{ Remove-HeavyEffects $script:Window },[System.Windows.Threading.DispatcherPriority]::Loaded)
+    } else {
+        $fade=New-Object System.Windows.Media.Animation.DoubleAnimation; $fade.From=0.0; $fade.To=1.0; $fade.Duration=[System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(220))
+        $fade.EasingFunction=New-Object System.Windows.Media.Animation.QuadraticEase
+        $scroll.BeginAnimation([System.Windows.UIElement]::OpacityProperty,$fade)
+        $slide = New-Object System.Windows.Media.TranslateTransform 0,16; $scroll.RenderTransform = $slide
+        $rise = New-Object System.Windows.Media.Animation.DoubleAnimation 16.0,0.0,([System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(280)))
+        $riseEase = New-Object System.Windows.Media.Animation.CubicEase; $riseEase.EasingMode = 'EaseOut'; $rise.EasingFunction = $riseEase
+        $slide.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty,$rise)
+    }
     $script:MfgUi = $null; $script:Dlss5Ui = $null
     $script:CurrentPage = $Name
     switch($Name) { 'home' { Page-Home } 'graphics' { Page-Graphics } 'saves' { Page-Saves } 'mods' { Page-Mods } 'tools' { Page-Tools } }
@@ -2714,6 +2746,7 @@ function New-CinematicBackdrop {
 }
 
 function Add-Tilt3D([System.Windows.FrameworkElement]$Element, [double]$Degrees = 2.5, [System.Windows.Controls.Panel]$LightHost = $null) {
+    if ($script:LightUi) { return }
     # Reactive 3D feel: the card leans toward the cursor (skew + slight zoom) and, when a host is given,
     # a soft light follows it. Work happens only while the mouse moves over it; no endless animation.
     $skew = New-Object System.Windows.Media.SkewTransform
@@ -4532,6 +4565,8 @@ try {
     Read-VodkaConfig
     $script:VodkaVersion = Get-VodkaVersion
     $script:HardwareProfile = Get-HardwareProfile
+    $script:LightUiReason = Test-LightUi; $script:LightUi = $null -ne $script:LightUiReason
+    if ($script:LightUi) { Write-NebulaLog ('Mode léger du launcher : ' + $script:LightUiReason) }
     Initialize-NewInstallGraphics
     Ensure-XeMfgRuntime -GpuName ([string]$script:HardwareProfile.GpuName)
     New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
@@ -4679,6 +4714,10 @@ try {
   </Border>
 </Window>
 '@
+    if ($script:LightUi) {
+        # Small PCs: no endless blinking dot and no glow in the window itself.
+        foreach ($n in @($xaml.SelectNodes('//*[local-name()="Ellipse.Triggers" or local-name()="Ellipse.Effect" or local-name()="TextBlock.Effect" or local-name()="Border.Effect"]'))) { [void]$n.ParentNode.RemoveChild($n) }
+    }
     $reader=New-Object System.Xml.XmlNodeReader $xaml
     $script:Window=[System.Windows.Markup.XamlReader]::Load($reader)
     $workArea=[System.Windows.SystemParameters]::WorkArea

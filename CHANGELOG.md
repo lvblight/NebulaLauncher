@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.18.4 — mode léger pour les petits PC
+
+- Le launcher passe tout seul en **mode léger** sur les petites configs : moins de 12 Go de RAM, 4 threads processeur ou moins, pas d'accélération graphique complète pour WPF, ou animations Windows coupées. Il retire alors les lueurs, les transitions de page, la parallaxe et l'inclinaison 3D. Toutes les pages et tous les boutons restent les mêmes, et rien n'est changé dans tes réglages.
+- Le pied de page affiche « MODE LÉGER » et la raison. `NEBULA_LIGHT_UI=1` force le mode léger, `NEBULA_LIGHT_UI=0` le coupe.
+
 ## 1.18.3 — Nebula Engine 0.9.1
 
 - Pour Nebula Engine 0.9.1 : le filtrage 16× et le DLSS 5 « Visible » sont maintenant le comportement normal du moteur; Nebula n'envoie plus rien par défaut. « Filtres d'origine du jeu » et « Discret (ancien rendu) » restent possibles.
