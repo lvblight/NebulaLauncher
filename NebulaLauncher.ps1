@@ -235,7 +235,7 @@ $script:VodkaUntestedInfo = @{
 $script:VodkaObsoleteKeys = @('ray_tracing','graphics','fullscreen','memory_saver','prompts')
 # Render scale of each upscaler mode in VODKA 0.7.6 (rounded to 16-pixel tiles by the engine).
 # Nebula launch options shown as lists (stored in runtime-config.json, not in settings.ini).
-$script:LaunchComboKeys = @('console','resolution','subrenderWorkers','dlssPreset','shaderPrepMode','perfOverlayMode','rt','gamePriority','mipBias','vramReserveMb','dsInput','mfgMultiplier')
+$script:LaunchComboKeys = @('console','resolution','subrenderWorkers','dlssPreset','shaderPrepMode','perfOverlayMode','rt','gamePriority','mipBias','vramReserveMb','dsInput','mfgMultiplier','nrLook','anisotropy')
 # The four compute shaders VODKA 0.7.6 binds directly. Each needs its four binding files beside its .dxil:
 # the 0.7.1 updater skipped them, and VODKA then falls back to translated shaders (release notes v0.7.2).
 $script:VodkaBoundShaders = @('2dc364df5d3278b8','34fb51b8a0312e82','940c2635dc1312f4','f0c91b4d2578f5bf')
@@ -437,7 +437,7 @@ function Read-VodkaConfig {
     if ([string]::IsNullOrWhiteSpace($dataDir)) { $dataDir = Join-Path $script:AppDataPath 'game-data'; $script:Config.paths | Add-Member -NotePropertyName dataDir -NotePropertyValue $dataDir -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.cacheDir)) { $script:Config.paths | Add-Member -NotePropertyName cacheDir -NotePropertyValue (Join-Path $script:AppDataPath 'cache') -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.bindings)) { $script:Config.paths | Add-Member -NotePropertyName bindings -NotePropertyValue (Join-Path $dataDir 'bindings.ini') -Force }
-    $launchDefaults = [ordered]@{ fpsCounter=$true; mfgMultiplier='auto'; console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; shaderPrepMode='balanced'; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='default'; rt='hardware'; gamePriority='normal'; mipBias='default'; vramReserveMb=0; dsInput='auto'; recordPriority=$false; textureAtCache=$false; adaptiveMipLimits=$false; dstoragePriorityMatch=$false; instanceListGuard=$false; reflectionStripeFix=$false; parachuteGuard=$false; gpuCrashDiagnostics=$false; batchDetile=$false; scopedBarriers=$false; rainFix=$false; heapDirect=$false }
+    $launchDefaults = [ordered]@{ fpsCounter=$true; mfgMultiplier='auto'; nrLook='vodka'; anisotropy='auto'; console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; shaderPrepMode='balanced'; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='default'; rt='hardware'; gamePriority='normal'; mipBias='default'; vramReserveMb=0; dsInput='auto'; recordPriority=$false; textureAtCache=$false; adaptiveMipLimits=$false; dstoragePriorityMatch=$false; instanceListGuard=$false; reflectionStripeFix=$false; parachuteGuard=$false; gpuCrashDiagnostics=$false; batchDetile=$false; scopedBarriers=$false; rainFix=$false; heapDirect=$false }
     foreach ($entry in $launchDefaults.GetEnumerator()) { if ($null -eq $script:Config.launch.PSObject.Properties[$entry.Key]) { $script:Config.launch | Add-Member -NotePropertyName $entry.Key -NotePropertyValue $entry.Value -Force } }
     if ([string]$script:Config.launch.dlssPreset -match '^[a-z]$') { $script:Config.launch.dlssPreset = ([string]$script:Config.launch.dlssPreset).ToUpperInvariant() }
 
@@ -2176,6 +2176,7 @@ function Get-GraphicsPresetValues([string]$Preset) {
             $values.reflection_quality=if($small){'high'}else{'ultra'}
             $values.draw_scale='1.0'; $values.crowd_density='1.0'; $values.traffic_density='1.0'
             $values.ray_reconstruction=if($hw.IsNvidiaRtx -and $upscaler -eq 'dlss' -and -not $small){'on'}else{'off'}
+            $values.anisotropy='16'  # sharp roads and floors at an angle (engine with LARP_ANISOTROPY)
         }
         'DLSS 5' {
             # DLSS 5 Neural Rendering redraws the finished picture; ray tracing (the largest GPU cost measured in
@@ -2204,6 +2205,7 @@ function Get-GraphicsPresetValues([string]$Preset) {
             $values.draw_scale='1.0'; $values.crowd_density='1.0'; $values.traffic_density='1.0'
             $values.ray_reconstruction=if($hw.IsNvidiaRtx -and $upscaler -eq 'dlss'){'on'}else{'off'}
             $values.aim_vignette='off'
+            $values.anisotropy='16'
             if ($vram -eq 0 -or $vram -le 6) {
                 $values.resolution='1920x1080'; $values.texture_detail='2 levels down'; $values.rt='hardware'
                 $values.reflection_quality='low'; $values.upscaler_mode='balanced'; $values.draw_scale='0.9'
@@ -2562,7 +2564,7 @@ function Reset-GraphicsControls {
         traffic_density='1.0'; frame_rate='default'; hdr='default'; motion_blur='default'; depth_of_field='default'
         vignette='default'; aim_vignette='default'; dark_edges='default'; heat_haze='default'
         first_person_fov='default'; panel_scale='default'; global_illumination_quality='default'; lighting_quality='default'
-        mipBias='default'; vramReserveMb='0'; dsInput='auto'; neural_rendering='default'; neural_rendering_scale='default'
+        mipBias='default'; vramReserveMb='0'; dsInput='auto'; neural_rendering='default'; neural_rendering_scale='default'; anisotropy='auto'; nrLook='vodka'
     }
     foreach ($key in $defaults.Keys) {
         if ($script:Controls.ContainsKey($key) -and $script:Controls[$key] -is [System.Windows.Controls.ComboBox]) {
@@ -3112,6 +3114,21 @@ function Get-Dlss5LastRun {
     return $found
 }
 
+function Test-EngineFeature([string]$Variable) {
+    $exe = [string]$script:Config.paths.larpExe
+    if ([string]::IsNullOrWhiteSpace($exe) -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { return $false }
+    $item = Get-Item -LiteralPath $exe; $key = $exe + '|' + $item.Length + '|' + $item.LastWriteTimeUtc.Ticks
+    if ($null -eq $script:EngineTextCache -or $script:EngineTextCache.Key -ne $key) {
+        $text = ''; try { $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe)) } catch { }
+        $script:EngineTextCache = @{ Key=$key; Text=$text }
+    }
+    return $script:EngineTextCache.Text.Contains($Variable)
+}
+
+function Test-EngineNrTuning {
+    return (Test-EngineFeature 'LARP_NR_LOCAL_TONE')
+}
+
 function Set-Dlss5Scale([string]$Scale) {
     if (-not ($script:Controls.ContainsKey('neural_rendering') -and $script:Controls.neural_rendering.IsEnabled)) { Message (Get-NeuralRenderingState).Hint 'DLSS 5' 'Information'; return }
     Select-Combo $script:Controls.neural_rendering 'on'
@@ -3128,11 +3145,13 @@ function Apply-Dlss5VisibleProfile {
     if (-not ($script:Controls.ContainsKey('neural_rendering') -and $script:Controls.neural_rendering.IsEnabled)) { Apply-Dlss5TrialProfile; return }
     Apply-Dlss5TrialProfile
     Select-Combo $script:Controls.neural_rendering_scale '50%'
+    # The model's local tone at NVIDIA's own value: the part of DLSS 5 that relights the picture (engine with LARP_NR_LOCAL_TONE).
+    if ($script:Controls.ContainsKey('nrLook')) { Select-Combo $script:Controls.nrLook 'nvidia' }
     Update-VramGuard
     $w = [int]$script:HardwareProfile.DisplayWidth; $h = [int]$script:HardwareProfile.DisplayHeight
     $model = if ($w -gt 0) { ([int]($w / 2)).ToString() + '×' + ([int]($h / 2)).ToString() } else { 'moitié de la sortie' }
     $small = if ($w -gt 0) { ([int]($w / 4)).ToString() + '×' + ([int]($h / 4)).ToString() } else { 'un quart' }
-    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'DLSS 5 visible sélectionné : modèle à 50 % (' + $model + ' au lieu de ' + $small + ' à 25 %), soit 4 fois plus de pixels pour le réseau : l''effet sur l''éclairage, les matières et la peau se voit davantage. Frame Generation et MFG-Unlocker coupés (avec eux, Nebula Engine met DLSS 5 en pause sur RTX 40). Le coût à 50 % n''est pas encore mesuré sur ton PC : le rapport de session le donnera. Rien n''est écrit avant « Appliquer ».' }
+    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'DLSS 5 visible sélectionné : modèle à 50 % (' + $model + ' au lieu de ' + $small + ' à 25 %), soit 4 fois plus de pixels pour le réseau, et rendu DLSS 5 « Visible » (ton local à la valeur NVIDIA) : l''effet sur l''éclairage, les matières et la peau se voit davantage. Frame Generation et MFG-Unlocker coupés (avec eux, Nebula Engine met DLSS 5 en pause sur RTX 40). Le coût à 50 % n''est pas encore mesuré sur ton PC : le rapport de session le donnera. Rien n''est écrit avant « Appliquer ».' }
     if ($null -ne $script:Dlss5Ui) { Show-Pulse $script:Dlss5Ui.State }
 }
 
@@ -3198,6 +3217,10 @@ function New-Dlss5Panel {
         $tip = Txt ('Sur ta ' + $hw.GpuName + ' (' + [int]$hw.VramGb + ' Go) : 25 % est le réglage qui a tenu dans tes parties; 50 % rend l''effet nettement plus visible (4 fois plus de pixels pour le réseau) pour un coût GPU plus élevé, à vérifier dans le rapport de session. 100 % a donné 6 à 9 vraies images par seconde en 1440p sur une RTX 4060.') 10.5 '#E9DCCF'
         $tip.Margin = [System.Windows.Thickness]::new(0,2,0,8); [void]$body.Children.Add($tip)
     }
+    $engineTunes = Test-EngineNrTuning
+    $lookHint = 'Force du « ton local » du modèle DLSS 5 : c''est elle qui retouche la lumière et les contrastes par zone. le moteur d''origine la met à 0 (effet discret); le kit NVIDIA Streamline la met à 1 par défaut. Plus haut = effet DLSS 5 plus visible, image plus éloignée de l''étalonnage d''origine du jeu.'
+    if (-not $engineTunes) { $lookHint = 'Le moteur utilisé ne lit pas encore ce réglage (il faut le moteur Nebula avec réglage DLSS 5) : il est enregistré mais sans effet pour l''instant. ' + $lookHint }
+    [void]$body.Children.Add((ComboRow 'nrLook' 'Rendu DLSS 5' $lookHint @(@('Discret (réglage d''origine)','vodka'),@('Équilibré (ton local 0,5)','balanced'),@('Visible (ton local 1, valeur NVIDIA)','nvidia'))))
     $warn = Txt '' 11 '#F87171' 'SemiBold'; $warn.Margin = [System.Windows.Thickness]::new(0,0,0,8); [void]$body.Children.Add($warn)
     $actions = New-Object System.Windows.Controls.WrapPanel
     if ($hw.IsNvidiaRtx -and [int]$hw.VramGb -gt 0 -and [int]$hw.VramGb -lt 16) {
@@ -3335,7 +3358,7 @@ function Page-Graphics {
     [void]$quickButtons.Children.Add((New-PresetCard 'ÉCONOMIE' 'Le plus de FPS : upscaler plus agressif, textures et reflets baissés, distance de dessin 80 %, foule et trafic 65 %.' 'FPS ▲▲▲   IMAGE ▲' { Apply-GraphicsPreset 'Économie' }))
     [void]$quickButtons.Children.Add((New-PresetCard 'PERFORMANCES' 'Reflets bas, distance 80 %, foule 75 %. Ajoute la Frame Generation DLSS 2× sur RTX 40/50.' 'FPS ▲▲▲   IMAGE ▲▲' { Apply-GraphicsPreset 'Performances' }))
     [void]$quickButtons.Children.Add((New-PresetCard 'ÉQUILIBRÉ' ('DLSS Qualité, distance 90 %, foule 85 %, sans flous.' + $(if ($smallP) { ' Textures un niveau plus bas pour ' + $vramP + ' Go.' } else { '' })) 'FPS ▲▲   IMAGE ▲▲' { Apply-GraphicsPreset 'Équilibré' } $(if (-not ($hwP.IsNvidiaRtx -and $smallP)) { 'RECOMMANDÉ POUR TA CARTE' } else { '' })))
-    [void]$quickButtons.Children.Add((New-PresetCard 'QUALITÉ' ('Reflets hauts, distance, foule et trafic à 100 %.' + $(if ($smallP) { '' } else { ' Ray Reconstruction sur RTX.' })) 'FPS ▲▲   IMAGE ▲▲▲' { Apply-GraphicsPreset 'Qualité' }))
+    [void]$quickButtons.Children.Add((New-PresetCard 'QUALITÉ' ('Reflets hauts, distance, foule et trafic à 100 %, textures filtrées en 16×.' + $(if ($smallP) { '' } else { ' Ray Reconstruction sur RTX.' })) 'FPS ▲▲   IMAGE ▲▲▲' { Apply-GraphicsPreset 'Qualité' }))
     [void]$quickButtons.Children.Add((New-PresetCard 'QUALITÉ MAX' ('Le plus beau que ta carte tient' + $(if ($smallP) { ' : DLSS Qualité, Ray Reconstruction sur RTX.' } else { ' : rendu natif (DLAA), reflets ultra, Ray Reconstruction sur RTX.' })) 'FPS ▲   IMAGE ▲▲▲▲' { Apply-GraphicsPreset 'Qualité maximale' }))
     [void]$quickBody.Children.Add($quickButtons)
     $specialCap = Txt 'PROFILS SPÉCIAUX' 10 '#A8968A' 'Bold'; $specialCap.Margin=[System.Windows.Thickness]::new(0,6,0,8); [void]$quickBody.Children.Add($specialCap)
@@ -3398,6 +3421,9 @@ function Page-Graphics {
     [void]$l.Children.Add((ComboRow 'upscaler_sharpening' 'Netteté après upscaling' 'AMD RCAS/CAS sous DLSS, RCAS sous FSR. 0.3 retire le léger voile du DLSS sans halos.' @(@('Défaut','default'),@('Off','off'),@('0.1','0.1'),@('0.2','0.2'),@('0.3','0.3'),@('0.4','0.4'),@('0.5','0.5'),@('0.6','0.6'),@('0.8','0.8'),@('1.0','1'))))
     [void]$l.Children.Add((ComboRow 'upscaler_sharpener' 'Filtre de netteté DLSS' 'RCAS : anti-halo et débruitage (conseillé). CAS : micro-contraste plus marqué.' @(@('Défaut (RCAS)','default'),@('RCAS','rcas'),@('CAS','cas'))))
     [void]$l.Children.Add((ComboRow 'mipBias' 'Netteté des textures sous DLSS / FSR' 'LARP_MIP_BIAS de Nebula Engine. Auto applique la formule NVIDIA log2(rendu/sortie) − 1 : les textures restent aussi fines qu''en natif malgré le rendu interne réduit. Auto doux : log2(rendu/sortie). Sans upscaler, aucun effet. Peut ajouter un léger scintillement sur les grilles fines.' @(@('Défaut Nebula Engine','default'),@('Auto — formule NVIDIA (plus net)','auto'),@('Auto doux','auto-soft'),@('Désactivé (0)','0'))))
+    $afHint = 'Rend nets les sols, routes et murs vus de biais (au loin) : le moteur passe à 16× les filtres de textures répétées du jeu. Les ombres, filtres « pixel » et shaders de remplacement gardent les leurs. Coût en FPS très faible sur les cartes récentes. À la première partie en 16×, les pipelines concernés sont recompilés une fois (quelques saccades), puis gardés en cache. Repris d'une proposition open source (#4136) non encore intégrée au moteur d'origine.'
+    if (-not (Test-EngineFeature 'LARP_ANISOTROPY')) { $afHint = 'Le moteur utilisé ne lit pas encore ce réglage (il faut le moteur Nebula avec filtrage 16×) : enregistré mais sans effet pour l''instant. ' + $afHint }
+    [void]$l.Children.Add((ComboRow 'anisotropy' 'Filtrage des textures' $afHint @(@('Auto (filtres du jeu)','auto'),@('16× anisotrope','16'))))
     $rrHint = if (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlssd.dll')) { 'DLSS Ray Reconstruction remplace les débruiteurs du jeu pour les reflets et ombres RT : plus de détails, coût GPU en plus. Utile seulement avec le ray tracing matériel.' } else { 'nvngx_dlssd.dll absent du dossier dlss : Ray Reconstruction indisponible.' }
     [void]$l.Children.Add((ComboRow 'ray_reconstruction' 'Ray Reconstruction (DLSS-RR)' $rrHint @(@('Défaut','default'),@('Activé','on'),@('Désactivé','off'))))
     if (-not ($script:HardwareProfile.IsNvidiaRtx -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlssd.dll')))) { $script:Controls['ray_reconstruction'].IsEnabled = $false }
@@ -3610,6 +3636,8 @@ function Save-CurrentSettings {
         if(Test-Path $script:SettingsPath){Copy-Item -LiteralPath $script:SettingsPath -Destination (Join-Path $script:ConfigBackupPath "settings-$stamp.ini")}
         $prevMfgMultiplier=[string]$script:Config.launch.mfgMultiplier
         if($script:Controls.ContainsKey('mfgMultiplier')){ $script:Config.launch.mfgMultiplier=(Get-ComboValue $script:Controls.mfgMultiplier) }
+        if($script:Controls.ContainsKey('nrLook')){ $script:Config.launch.nrLook=(Get-ComboValue $script:Controls.nrLook) }
+        if($script:Controls.ContainsKey('anisotropy')){ $script:Config.launch.anisotropy=(Get-ComboValue $script:Controls.anisotropy) }
         $script:Config.launch.console=(Get-ComboValue $script:Controls.console)
         $script:Config.launch.resolution=(Get-ComboValue $script:Controls.resolution)
         $script:Config.launch.subrenderWorkers=[int](Get-ComboValue $script:Controls.subrenderWorkers)
@@ -3704,6 +3732,10 @@ function Get-VodkaSharedEnvironment {
         LARP_MFG_UNLOCKER=$(if(-not $xessFg -and $launch.useMfgUnlocker -and (Test-Path -LiteralPath $mfgPath)){$mfgPath}else{$null})
         LARP_RESOLUTION=$(Get-LaunchResolution $launch)
         LARP_RT=$(if([string]$launch.rt -eq 'off'){'off'}else{'hardware'})
+        # DLSS 5 look (Nebula Engine 0.8.3+nr): VODKA keeps the model's local tone at 0; Streamline's own default is 1.
+        # 16x anisotropic filtering of the title's repeating surfaces (Nebula Engine, opt-in; adapted from VODKA PR #4136).
+        LARP_ANISOTROPY=$(if([string]$launch.anisotropy -eq '16'){'16'}else{$null})
+        LARP_NR_LOCAL_TONE=$(switch([string]$launch.nrLook){'balanced'{'0.5'}'nvidia'{'1'}default{$null}})
         LARP_ULTRAWIDE=$(if($launch.ultrawide){'1'}else{'0'})
         LARP_MODS_DIR=$(if(-not [string]::IsNullOrWhiteSpace($modsDir)){$modsDir}else{$null})
         LARP_NO_MODS=$(if(-not $script:LocalSettings.modsEnabled){'1'}else{$null})

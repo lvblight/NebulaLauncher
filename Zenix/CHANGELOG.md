@@ -1,5 +1,9 @@
 # Kerosene changelog
 
+## 1.18.0 (2026-12-21)
+
+- No Zenix code change: version aligned with Nebula Launcher 1.18.0.
+
 ## 1.17.10 (2026-12-19)
 
 - Added a Zenix Wardrobe action that hot-applies external rigged `.glb` operator models for both Jason and Lucia through VIper Model Replacement. It clearly distinguishes the imported models from the existing in-game clothing presets.

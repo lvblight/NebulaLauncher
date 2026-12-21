@@ -1,5 +1,12 @@
 # Notes de version
 
+## 1.18.0 — DLSS 5 plus visible et textures nettes au loin
+
+- Nouveau réglage **Rendu DLSS 5** (Discret / Équilibré / Visible) dans le panneau DLSS 5. Il règle le « ton local » du modèle (`LARP_NR_LOCAL_TONE`) : 0 dans le moteur d'origine, 1 dans le kit NVIDIA Streamline. Le profil **DLSS 5 visible** le met sur Visible.
+- Nouveau réglage **Filtrage des textures** : Auto ou 16× anisotrope (`LARP_ANISOTROPY`), pour des routes et des sols nets vus de biais. Les profils Qualité l'activent. La première partie en 16× recompile une fois les pipelines concernés.
+- Ces deux réglages demandent le moteur Nebula Engine avec réglages DLSS 5 / filtrage 16× ; avec un moteur plus ancien, Nebula l'indique et le réglage n'a pas d'effet.
+- Non vérifié en jeu : l'effet à l'écran et le coût en FPS restent à juger en partie.
+
 ## 1.17.12 — MFG jusqu'à 6× dans le dossier du jeu
 
 - Le panneau MFG garde les modes 1× à 6×; choisir 5× ou 6× configure le jeu en 2× de base puis applique le multiplicateur MFG fixe.
