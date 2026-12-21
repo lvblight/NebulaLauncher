@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.18.2 — interface 3D réactive
+
+- L'image d'accueil, les choix **QUE VEUX-TU ?** et les cartes de profils s'inclinent vers la souris, avec une lumière qui suit le curseur sur l'image d'accueil. Rien ne bouge quand la souris est immobile.
+- Les trois choix de l'accueil sont maintenant des cartes orange (plus de survol bleu Windows).
+- Prêt pour Nebula Engine 0.9.0 (base Tequila 0.5.1) : le nom et la version du moteur sont lus dans son dossier.
+
 ## 1.18.1 — correctif de démarrage et choix simples
 
 - Corrige la 1.18.0 qui ne démarrait pas (apostrophe non échappée dans un texte).

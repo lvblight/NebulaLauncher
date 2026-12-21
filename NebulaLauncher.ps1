@@ -2713,10 +2713,55 @@ function New-CinematicBackdrop {
     return $layout
 }
 
+function Add-Tilt3D([System.Windows.FrameworkElement]$Element, [double]$Degrees = 2.5, [System.Windows.Controls.Panel]$LightHost = $null) {
+    # Reactive 3D feel: the card leans toward the cursor (skew + slight zoom) and, when a host is given,
+    # a soft light follows it. Work happens only while the mouse moves over it; no endless animation.
+    $skew = New-Object System.Windows.Media.SkewTransform
+    $zoom = New-Object System.Windows.Media.ScaleTransform 1.0,1.0
+    $group = New-Object System.Windows.Media.TransformGroup
+    [void]$group.Children.Add($skew); [void]$group.Children.Add($zoom)
+    $Element.RenderTransformOrigin = [System.Windows.Point]::new(0.5,0.5)
+    $Element.RenderTransform = $group
+    $light = $null
+    if ($null -ne $LightHost) {
+        $brush = New-Object System.Windows.Media.RadialGradientBrush
+        $brush.RadiusX = 0.35; $brush.RadiusY = 0.6
+        [void]$brush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(70,255,180,110),0))
+        [void]$brush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(0,255,180,110),1))
+        $light = New-Object System.Windows.Controls.Border
+        $light.Background = $brush; $light.IsHitTestVisible = $false; $light.Opacity = 0
+        [System.Windows.Controls.Grid]::SetColumnSpan($light,8); [System.Windows.Controls.Grid]::SetRowSpan($light,8)
+        [void]$LightHost.Children.Add($light)
+    }
+    $state = @{ Skew=$skew; Zoom=$zoom; Light=$light; Deg=$Degrees; Last=[DateTime]::MinValue }
+    $Element.Add_MouseMove({
+        param($s,$e)
+        $now = [DateTime]::UtcNow
+        if (($now - $state.Last).TotalMilliseconds -lt 16) { return }   # at most one update per frame
+        $state.Last = $now
+        $w = [Math]::Max(1.0,$s.ActualWidth); $h = [Math]::Max(1.0,$s.ActualHeight)
+        $p = $e.GetPosition($s); $nx = ($p.X / $w) * 2 - 1; $ny = ($p.Y / $h) * 2 - 1
+        foreach ($pr in @(@($state.Skew,[System.Windows.Media.SkewTransform]::AngleXProperty),@($state.Skew,[System.Windows.Media.SkewTransform]::AngleYProperty),@($state.Zoom,[System.Windows.Media.ScaleTransform]::ScaleXProperty),@($state.Zoom,[System.Windows.Media.ScaleTransform]::ScaleYProperty))) { $pr[0].BeginAnimation($pr[1],$null) }
+        $state.Skew.AngleX = -$nx * $state.Deg * 0.6; $state.Skew.AngleY = $ny * $state.Deg * 0.35
+        $state.Zoom.ScaleX = 1.012; $state.Zoom.ScaleY = 1.012
+        if ($null -ne $state.Light) { $state.Light.Opacity = 1; $state.Light.Background.Center = [System.Windows.Point]::new($p.X / $w, $p.Y / $h); $state.Light.Background.GradientOrigin = $state.Light.Background.Center }
+    }.GetNewClosure())
+    $Element.Add_MouseLeave({
+        param($s,$e)
+        $back = { param($target,$prop,$to) $a = New-Object System.Windows.Media.Animation.DoubleAnimation; $a.To = $to; $a.Duration = [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(260)); $a.EasingFunction = New-Object System.Windows.Media.Animation.CubicEase; $target.BeginAnimation($prop,$a) }
+        & $back $state.Skew ([System.Windows.Media.SkewTransform]::AngleXProperty) 0
+        & $back $state.Skew ([System.Windows.Media.SkewTransform]::AngleYProperty) 0
+        & $back $state.Zoom ([System.Windows.Media.ScaleTransform]::ScaleXProperty) 1
+        & $back $state.Zoom ([System.Windows.Media.ScaleTransform]::ScaleYProperty) 1
+        if ($null -ne $state.Light) { & $back $state.Light ([System.Windows.UIElement]::OpacityProperty) 0 }
+    }.GetNewClosure())
+}
+
 function Page-Home {
     [void]$script:Stack.Children.Add((Header ('NEBULA ENGINE ' + $script:VodkaVersion) 'Vice City, à ton rythme.' 'Launcher Nebula et moteur de jeu intégrés.'))
     $hero=Panel 0; $hero.Margin=[System.Windows.Thickness]::new(0,0,14,14); $hero.Padding=[System.Windows.Thickness]::new(0); $hero.Height=330; $hero.ClipToBounds=$true; $hero.CornerRadius=[System.Windows.CornerRadius]::new(18)
     $hero.Child=New-CinematicBackdrop
+    if ($hero.Child -is [System.Windows.Controls.Panel]) { Add-Tilt3D $hero 1.6 $hero.Child } else { Add-Tilt3D $hero 1.6 }
     [void]$script:Stack.Children.Add($hero)
     # Simple mode: three plain choices; each opens GRAPHIQUES with the values selected, nothing is written before « Appliquer ».
     $simple=Panel 18; $simple.Margin=[System.Windows.Thickness]::new(0,0,14,14); $sv=New-Object System.Windows.Controls.StackPanel
@@ -2731,12 +2776,15 @@ function Page-Home {
         @('ÉQUILIBRÉ', 'Bon compromis entre beauté et fluidité pour ta carte.', { Set-Page 'graphics'; Apply-GraphicsPreset 'Équilibré' }),
         @('LE PLUS BEAU', $beauText, { Set-Page 'graphics'; if ($script:HardwareProfile.IsNvidiaRtx) { Apply-Dlss5VisibleProfile } else { Apply-GraphicsPreset 'Qualité' } })
     )) {
-        $cb=New-Object System.Windows.Controls.Button; $cb.Cursor='Hand'; $cb.Margin=[System.Windows.Thickness]::new(0,0,10,0); $cb.Padding=[System.Windows.Thickness]::new(14,12,14,12)
-        $cb.Background=Brush '#26170F'; $cb.BorderBrush=Brush '#F97316'; $cb.BorderThickness=[System.Windows.Thickness]::new(1); $cb.HorizontalContentAlignment='Left'
+        $cb=New-Object System.Windows.Controls.Border; $cb.Cursor='Hand'; $cb.Margin=[System.Windows.Thickness]::new(0,0,10,0); $cb.Padding=[System.Windows.Thickness]::new(14,12,14,12)
+        $cb.Background=Brush '#26170F'; $cb.BorderBrush=Brush '#F97316'; $cb.BorderThickness=[System.Windows.Thickness]::new(1); $cb.CornerRadius=[System.Windows.CornerRadius]::new(12)
+        $cb.Add_MouseEnter({ param($s,$e) $s.Background=Brush '#3A2010'; $s.BorderBrush=Brush '#FDBA74' })
+        $cb.Add_MouseLeave({ param($s,$e) $s.Background=Brush '#26170F'; $s.BorderBrush=Brush '#F97316' })
         $cs=New-Object System.Windows.Controls.StackPanel
         [void]$cs.Children.Add((Txt $c[0] 15 '#FFEDD5' 'Bold'))
         $d=Txt $c[1] 11 '#D6C8BE'; $d.TextWrapping='Wrap'; $d.Margin=[System.Windows.Thickness]::new(0,4,0,0); [void]$cs.Children.Add($d)
-        $cb.Content=$cs; $action=$c[2]; $cb.Add_Click({ try { & $action } catch { Write-NebulaLog ('Choix simple : ' + $_.Exception.Message) } }.GetNewClosure())
+        $cb.Child=$cs; $action=$c[2]; $cb.Add_MouseLeftButtonUp({ try { & $action } catch { Write-NebulaLog ('Choix simple : ' + $_.Exception.Message) } }.GetNewClosure())
+        Add-Tilt3D $cb 3
         [void]$choices.Children.Add($cb)
     }
     [void]$sv.Children.Add($choices); $simple.Child=$sv; [void]$script:Stack.Children.Add($simple)
@@ -2967,6 +3015,7 @@ function New-PresetCard([string]$Title,[string]$Desc,[string]$Meter,[scriptblock
     $b.HorizontalContentAlignment = 'Stretch'; $b.VerticalContentAlignment = 'Top'; $b.Margin = [System.Windows.Thickness]::new(0,0,10,10)
     $b.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(215,26,19,14))
     $b.BorderBrush = $(if ($Badge) { Get-UiTint $BadgeColor 150 } else { Get-UiTint '#FB923C' 55 })
+    Add-Tilt3D $b 2.5
     return $b
 }
 
