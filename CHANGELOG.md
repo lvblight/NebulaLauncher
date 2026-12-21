@@ -1,5 +1,13 @@
 # Notes de version
 
+## 1.22.0 — nouvelle interface et page Moteurs
+
+- **Interface refaite** : plus de contours violets partout. Cartes unies aux coins arrondis, textes blancs et gris lisibles, titres en écriture normale, menu à gauche avec un bouton Jouer toujours visible, grande illustration à l'accueil.
+- **Page Moteurs** : ce que Nebula Engine reprend de chaque moteur, et les versions officielles à installer à côté pour comparer : larp-more-better 0.8.1, VODKA 0.8.1 et Tequila 0.5.2. Chaque téléchargement vient de la page GitHub du projet et son empreinte SHA-256 est vérifiée. Chaque moteur garde son propre dossier, ses réglages, ses shaders et ses sauvegardes : rien ne change dans Nebula Engine.
+- **Victory Bogdy** est affiché, mais il est réservé aux cartes AMD Radeon : Nebula donne seulement sa page officielle.
+- **Graphiques** : les réglages d'écran et HDR ont leur propre groupe, et les deux colonnes ont à peu près la même longueur.
+- Aucun réglage du jeu n'est modifié par cette version.
+
 ## 1.21.0 — nouveau look 3D et menu Zenix refait
 
 - **Nouveau logo** : une planète 3D à anneaux remplace le « N » (icône du programme, en-tête, photo de profil et accueil).

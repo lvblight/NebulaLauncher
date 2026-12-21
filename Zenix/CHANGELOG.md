@@ -1,5 +1,9 @@
 # Kerosene changelog
 
+## 1.22.0 (2026-12-21)
+
+- No Zenix code change: version aligned with Nebula Launcher 1.22.0.
+
 ## 1.21.0 (2026-12-21)
 
 - New **Modern** menu style, on by default: rounded panels, page icons, pill switches, sliders with a knob, key caps in the footer. The shapes are painted by Zenix on a background thread at the exact size in use and kept in `Zenix\ui_cache`. The previous look is Settings > Appearance > Menu Style > Classic; the Christmas theme and theme files with pictures of their own keep using it.
