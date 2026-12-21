@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.18.3 — Nebula Engine 0.9.1
+
+- Pour Nebula Engine 0.9.1 : le filtrage 16× et le DLSS 5 « Visible » sont maintenant le comportement normal du moteur; Nebula n'envoie plus rien par défaut. « Filtres d'origine du jeu » et « Discret (ancien rendu) » restent possibles.
+- Avec un moteur plus ancien, Nebula envoie toujours les valeurs nécessaires.
+
 ## 1.18.2 — interface 3D réactive
 
 - L'image d'accueil, les choix **QUE VEUX-TU ?** et les cartes de profils s'inclinent vers la souris, avec une lumière qui suit le curseur sur l'image d'accueil. Rien ne bouge quand la souris est immobile.
