@@ -1488,8 +1488,13 @@ function Get-NeuralRenderingState {
 # 4K on a 1440p screen (logs: "resolution 3840x2160 from LARP_RESOLUTION"), which cost GPU time and showed nothing more.
 function Get-LaunchResolution($Launch) {
     $res = [string]$Launch.resolution
-    if ([string]::IsNullOrWhiteSpace($res) -or $res -eq 'default') { return $null }
     $hw = $script:HardwareProfile
+    if ([string]::IsNullOrWhiteSpace($res) -or $res -eq 'default') {
+        # 1.19.0: « Auto » is the screen's size. Sending nothing let the title fall back to its own 1920x1080
+        # while the launcher showed 2560x1440 (log of 21/12/2026: output 1920x1080, render 1280x720).
+        if ($null -ne $hw -and [int]$hw.DisplayWidth -ge 1280 -and [int]$hw.DisplayHeight -ge 720) { return ('{0}x{1}' -f [int]$hw.DisplayWidth,[int]$hw.DisplayHeight) }
+        return $null
+    }
     if ($Launch.ultrawide -and $null -ne $hw -and [int]$hw.DisplayWidth -gt 0 -and $res -match '^(\d+)x(\d+)$') {
         if ([int]$Matches[1] -gt [int]$hw.DisplayWidth -or [int]$Matches[2] -gt [int]$hw.DisplayHeight) { return ('{0}x{1}' -f [int]$hw.DisplayWidth,[int]$hw.DisplayHeight) }
     }
@@ -3785,6 +3790,65 @@ function Save-CurrentSettings {
 }
 
 # One line per event in logs\nebula.log. No user name, no personal path: the profile folder is replaced.
+# 1.19.0: what other programs hold in the card's own memory, read from Windows' « GPU Process Memory »
+# counters (the same as Task Manager's « Dedicated GPU memory » column). On this PC (RTX 4060 8 GB), with
+# Discord and the NVIDIA overlay open, Windows gave the game 4.9 GB of the card instead of about 6.5 GB:
+# it spilled 1.4 GB into the PC's memory and ran at 14 real frames a second.
+$script:VramClosable = @('Discord','DiscordPTB','DiscordCanary','NVIDIA Overlay','NVIDIA Share')
+$script:VramBrowsers = @('chrome','msedge','firefox','opera','opera_gx','brave','vivaldi')
+function Get-GpuMemoryUsers([int]$MinMb = 300) {
+    $list = New-Object System.Collections.Generic.List[object]
+    if ($env:NEBULA_VRAM_CHECK -eq '0') { return $list }
+    try {
+        $samples = (Get-Counter '\GPU Process Memory(*)\Dedicated Usage' -ErrorAction Stop).CounterSamples
+    } catch { Write-NebulaLog ('Vérification VRAM impossible : ' + $_.Exception.Message); return $list }
+    $byName = @{}
+    foreach ($s in $samples) {
+        if ($s.CookedValue -lt 1MB) { continue }
+        $m = [regex]::Match([string]$s.InstanceName,'pid_(\d+)'); if (-not $m.Success) { continue }
+        $id = [int]$m.Groups[1].Value; if ($id -eq $PID) { continue }
+        $proc = Get-Process -Id $id -ErrorAction SilentlyContinue; if ($null -eq $proc) { continue }
+        $name = [string]$proc.ProcessName
+        if ($name -in @('dwm','vodka','vodka-launcher','System','Idle','csrss')) { continue }
+        if (-not $byName.ContainsKey($name)) { $byName[$name] = [pscustomobject]@{ Name=$name; Mb=0; Ids=(New-Object System.Collections.Generic.List[int]) } }
+        $byName[$name].Mb += [math]::Round($s.CookedValue / 1MB)
+        if (-not $byName[$name].Ids.Contains($id)) { $byName[$name].Ids.Add($id) }
+    }
+    foreach ($e in ($byName.Values | Sort-Object Mb -Descending)) { if ($e.Mb -ge $MinMb) { $list.Add($e) } }
+    return $list
+}
+
+# Before Play on a card of 8 GB or less: says which programs hold the card's memory and, only on « Oui »,
+# closes Discord and the NVIDIA overlay (both start again on their own; browsers are only named, so no tab is lost).
+# Returns $false when the player cancels the launch.
+function Invoke-VramPreflight {
+    $hw = $script:HardwareProfile
+    if ($null -eq $hw -or -not $hw.IsNvidiaRtx -or [int]$hw.VramGb -le 0 -or [int]$hw.VramGb -gt 8) { return $true }
+    $users = @(Get-GpuMemoryUsers 300)
+    if ($users.Count -eq 0) { return $true }
+    $closable = @($users | Where-Object { $_.Name -in $script:VramClosable })
+    $browsers = @($users | Where-Object { $_.Name -in $script:VramBrowsers })
+    $nl = [Environment]::NewLine
+    $lines = ($users | Select-Object -First 6 | ForEach-Object { '  • ' + $_.Name }) -join $nl
+    Write-NebulaLog ('Vérification VRAM avant lancement : ' + (($users | ForEach-Object { $_.Name + ' ' + $_.Mb + ' Mo' }) -join ', '))
+    if ($closable.Count -eq 0) {
+        if ($browsers.Count -gt 0) { Message ('Ces programmes gardent de la mémoire de ta carte graphique (' + [int]$hw.VramGb + ' Go) :' + $nl + $lines + $nl + $nl + 'Ferme ton navigateur avant de jouer : le jeu aura plus de mémoire vidéo, moins de saccades.') 'Mémoire vidéo' 'Information' }
+        return $true
+    }
+    $text = 'Ces programmes gardent de la mémoire de ta carte graphique (' + [int]$hw.VramGb + ' Go), que Windows ne donne alors pas au jeu :' + $nl + $lines + $nl + $nl + 'Oui : fermer ' + (($closable | ForEach-Object { $_.Name }) -join ' et ') + ' puis lancer (ils se rouvrent quand tu veux).' + $nl + 'Non : lancer sans rien fermer.' + $nl + 'Annuler : ne pas lancer.'
+    if ($browsers.Count -gt 0) { $text += $nl + $nl + 'Ton navigateur n''est pas fermé (tu perdrais tes onglets) : ferme-le toi-même pour encore plus de mémoire.' }
+    $answer = [System.Windows.MessageBox]::Show($script:Window,$text,'Libérer la mémoire vidéo',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Question)
+    if ($answer -eq [System.Windows.MessageBoxResult]::Cancel) { return $false }
+    if ($answer -eq [System.Windows.MessageBoxResult]::Yes) {
+        foreach ($e in $closable) {
+            foreach ($id in $e.Ids) { try { Stop-Process -Id $id -ErrorAction Stop } catch { } }
+            Get-Process -Name $e.Name -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill() } catch { } }
+        }
+        Write-NebulaLog ('Mémoire vidéo : fermés avant le lancement (choix de l''utilisateur) : ' + (($closable | ForEach-Object { $_.Name }) -join ', '))
+    }
+    return $true
+}
+
 function Write-NebulaLog([string]$Text) {
     try {
         New-Item -ItemType Directory -Path $script:LogPath -Force | Out-Null
@@ -3986,6 +4050,7 @@ function Start-GameDirect {
         if($nrAnswer -eq [System.Windows.MessageBoxResult]::Cancel){return}
         if($nrAnswer -eq [System.Windows.MessageBoxResult]::Yes){ Select-Combo $script:Controls.neural_rendering 'off'; Write-NebulaLog 'Garde-fou DLSS 5 : Neural Rendering coupé avant le lancement (choix de l''utilisateur).' }
     }
+    if(-not (Invoke-VramPreflight)){return}
     if(-not (Save-CurrentSettings)){return}
     Invoke-PipelinePrewarm
     if($script:Controls.ContainsKey('modsEnabled')) {

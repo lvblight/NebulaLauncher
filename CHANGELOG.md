@@ -1,5 +1,12 @@
 # Notes de version
 
+## 1.19.0 — libérer la mémoire vidéo
+
+- **Avant de jouer, sur une carte de 8 Go ou moins**, Nebula regarde quels programmes gardent de la mémoire de la carte graphique (les mêmes chiffres que la colonne « Mémoire GPU dédiée » du Gestionnaire des tâches). Si Discord ou l'overlay NVIDIA en gardent, il propose de les fermer avant le lancement : Oui (fermer puis lancer), Non (lancer sans rien fermer) ou Annuler. Rien n'est fermé sans ton Oui. Le navigateur est seulement nommé, jamais fermé, pour ne pas perdre tes onglets. `NEBULA_VRAM_CHECK=0` coupe cette vérification.
+- Pourquoi : sur une RTX 4060 8 Go avec Discord et l'overlay NVIDIA ouverts, Windows ne laissait que 4,9 Go de la carte au jeu au lieu d'environ 6,5. Le jeu débordait de 1,4 Go dans la mémoire du PC et tombait à 14 vraies images par seconde.
+- **Résolution « Auto / Comme l'écran »** : Nebula envoie maintenant la taille de ton écran (par exemple 2560×1440). Avant, il n'envoyait rien et le jeu reprenait sa propre résolution enregistrée, souvent 1920×1080, donc une image plus floue.
+- Pour Nebula Engine 0.14.0, qui libère les pipelines inutilisés sur les cartes de moins de 10 Go (environ 1,3 Go de mémoire vidéo en jeu).
+
 ## 1.18.4 — mode léger pour les petits PC
 
 - Le launcher passe tout seul en **mode léger** sur les petites configs : moins de 12 Go de RAM, 4 threads processeur ou moins, pas d'accélération graphique complète pour WPF, ou animations Windows coupées. Il retire alors les lueurs, les transitions de page, la parallaxe et l'inclinaison 3D. Toutes les pages et tous les boutons restent les mêmes, et rien n'est changé dans tes réglages.
