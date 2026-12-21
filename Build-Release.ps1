@@ -78,6 +78,9 @@ $resourceArgs = @(
 $heroArt = Join-Path $root 'assets\jason-lucia-robbery.jpg'
 if (-not (Test-Path -LiteralPath $heroArt -PathType Leaf)) { throw "Visuel de fond introuvable : $heroArt" }
 $resourceArgs += "/resource:$heroArt,NebulaHeroArt"
+$emblem = Join-Path $root 'assets\nebula-emblem.png'
+if (-not (Test-Path -LiteralPath $emblem -PathType Leaf)) { throw "Logo Nebula introuvable : $emblem" }
+$resourceArgs += "/resource:$emblem,NebulaEmblem"
 $iconPath = Join-Path $root 'assets\NebulaIcon.ico'
 if (-not (Test-Path -LiteralPath $iconPath -PathType Leaf)) { throw "Icône Nebula introuvable : $iconPath" }
 $compiler = $null

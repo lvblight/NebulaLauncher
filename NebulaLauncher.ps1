@@ -240,7 +240,7 @@ $script:LaunchComboKeys = @('console','resolution','subrenderWorkers','dlssPrese
 # the 0.7.1 updater skipped them, and VODKA then falls back to translated shaders (release notes v0.7.2).
 $script:VodkaBoundShaders = @('2dc364df5d3278b8','34fb51b8a0312e82','940c2635dc1312f4','f0c91b4d2578f5bf')
 $script:VodkaBindingExtensions = @('cbvs','srvs','tsrvs','tuavs')
-$script:LaunchToggleKeys = @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','autoMinimize','ultrawide','weatherFix','skipIntro','useMfgUnlocker','recordPriority','textureAtCache','parachuteGuard','gpuCrashDiagnostics','batchDetile','scopedBarriers','rainFix','heapDirect','fpsCounter','adaptiveMipLimits','dstoragePriorityMatch','instanceListGuard','reflectionStripeFix')
+$script:LaunchToggleKeys = @('asyncCompute','lazyPipelines','vsync','allowTearing','perfOverlay','autoMinimize','ultrawide','weatherFix','skipIntro','useMfgUnlocker','recordPriority','textureAtCache','parachuteGuard','gpuCrashDiagnostics','batchDetile','scopedBarriers','rainFix','heapDirect','fpsCounter','adaptiveMipLimits','dstoragePriorityMatch','instanceListGuard','reflectionStripeFix','gpuTimes')
 $script:UpscalerScale = @{ 'native'=1.0; 'ultra quality'=0.77; 'quality'=(2.0/3.0); 'balanced'=0.58; 'performance'=0.5; 'ultra performance'=(1.0/3.0) }
 
 function Test-VodkaValue([string]$Key,[string]$Value) {
@@ -437,7 +437,7 @@ function Read-VodkaConfig {
     if ([string]::IsNullOrWhiteSpace($dataDir)) { $dataDir = Join-Path $script:AppDataPath 'game-data'; $script:Config.paths | Add-Member -NotePropertyName dataDir -NotePropertyValue $dataDir -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.cacheDir)) { $script:Config.paths | Add-Member -NotePropertyName cacheDir -NotePropertyValue (Join-Path $script:AppDataPath 'cache') -Force }
     if ([string]::IsNullOrWhiteSpace([string]$script:Config.paths.bindings)) { $script:Config.paths | Add-Member -NotePropertyName bindings -NotePropertyValue (Join-Path $dataDir 'bindings.ini') -Force }
-    $launchDefaults = [ordered]@{ fpsCounter=$true; mfgMultiplier='auto'; nrLook='nvidia'; weatherMode='fix'; anisotropy='auto'; console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; shaderPrepMode='balanced'; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='default'; rt='hardware'; gamePriority='normal'; mipBias='default'; vramReserveMb=0; dsInput='auto'; recordPriority=$false; textureAtCache=$false; adaptiveMipLimits=$false; dstoragePriorityMatch=$false; instanceListGuard=$false; reflectionStripeFix=$false; parachuteGuard=$false; gpuCrashDiagnostics=$false; batchDetile=$false; scopedBarriers=$false; rainFix=$false; heapDirect=$false }
+    $launchDefaults = [ordered]@{ fpsCounter=$true; mfgMultiplier='auto'; nrLook='nvidia'; weatherMode='fix'; anisotropy='auto'; console='series-s'; resolution='default'; subrenderWorkers=5; asyncCompute=$false; lazyPipelines=$false; shaderPrepMode='balanced'; vsync=$false; allowTearing=$true; perfOverlay=$true; perfOverlayMode='medium'; autoMinimize=$true; ultrawide=$false; weatherFix=$false; skipIntro=$false; useMfgUnlocker=$false; dlssPreset='default'; rt='hardware'; gamePriority='normal'; mipBias='default'; vramReserveMb=0; dsInput='auto'; recordPriority=$false; textureAtCache=$false; adaptiveMipLimits=$false; dstoragePriorityMatch=$false; instanceListGuard=$false; reflectionStripeFix=$false; gpuTimes=$false; parachuteGuard=$false; gpuCrashDiagnostics=$false; batchDetile=$false; scopedBarriers=$false; rainFix=$false; heapDirect=$false }
     foreach ($entry in $launchDefaults.GetEnumerator()) { if ($null -eq $script:Config.launch.PSObject.Properties[$entry.Key]) { $script:Config.launch | Add-Member -NotePropertyName $entry.Key -NotePropertyValue $entry.Value -Force } }
     if ([string]$script:Config.launch.dlssPreset -match '^[a-z]$') { $script:Config.launch.dlssPreset = ([string]$script:Config.launch.dlssPreset).ToUpperInvariant() }
 
@@ -1666,7 +1666,7 @@ function Initialize-Parallax {
         $script:ParallaxLast = [System.Windows.Point]::new($nx,$ny)
         $script:ArtShift.X = -$nx * 18; $script:ArtShift.Y = -$ny * 10
         $script:GlowShift.X = $nx * 26; $script:GlowShift.Y = $ny * 14
-        if ($null -ne $script:BannerShift -and $script:CurrentPage -eq 'home') { $script:BannerShift.X = -$nx * 22; $script:BannerShift.Y = -$ny * 12 }
+        if ($null -ne $script:BannerShift -and $script:CurrentPage -eq 'home') { $script:BannerShift.X = -$nx * 22; $script:BannerShift.Y = -$ny * 12; if ($null -ne $script:PlanetShift) { $script:PlanetShift.X = $nx * 16; $script:PlanetShift.Y = $ny * 10 } }
     })
 }
 
@@ -1755,7 +1755,7 @@ function Start-HwMonitor($Label) {
 }
 
 function Get-GameProcess {
-    @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(vodka|game_scarlett_master|gta6)$' })
+    @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(vodka|larp|larp-znver5|game_scarlett_master|gta6)$' })
 }
 
 $script:UiThemePath = Join-Path $script:AppDataPath 'ui-theme.txt'
@@ -2701,20 +2701,15 @@ function New-CinematicBackdrop {
     # No endless drift in 1.17.2: it kept the GPU redrawing the home page (~3.5 % of an RTX 4060 measured). The mouse parallax moves the art instead.
     [void]$layout.Children.Add($heroImage)
 
-    # A violet planet gives Nebula its own identity without replacing the GTA VI hero artwork.
-    $planet = New-Object System.Windows.Shapes.Ellipse
-    $planet.Width=286; $planet.Height=286; $planet.HorizontalAlignment='Right'; $planet.VerticalAlignment='Top'
-    $planet.Margin=[System.Windows.Thickness]::new(0,-104,102,0); $planet.Opacity=.76; $planet.IsHitTestVisible=$false
-    $planetFill=New-Object System.Windows.Media.RadialGradientBrush; $planetFill.Center=[System.Windows.Point]::new(.34,.28); $planetFill.GradientOrigin=[System.Windows.Point]::new(.30,.22); $planetFill.RadiusX=.76; $planetFill.RadiusY=.76
-    [void]$planetFill.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(246,204,190,255)),0))
-    [void]$planetFill.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(230,139,92,246)),.28))
-    [void]$planetFill.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(225,76,29,149)),.70))
-    [void]$planetFill.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(0,36,16,83)),1))
-    $planet.Fill=$planetFill
-    $planetGlow=New-Object System.Windows.Media.Effects.DropShadowEffect; $planetGlow.Color=(ThemeColor @(151,88,255)); $planetGlow.BlurRadius=34; $planetGlow.ShadowDepth=0; $planetGlow.Opacity=.40; $planet.Effect=$planetGlow
-    [void]$layout.Children.Add($planet)
-    $ring=New-Object System.Windows.Shapes.Ellipse; $ring.Width=380; $ring.Height=78; $ring.HorizontalAlignment='Right'; $ring.VerticalAlignment='Top'; $ring.Margin=[System.Windows.Thickness]::new(0,-2,56,0); $ring.Stroke=[System.Windows.Media.SolidColorBrush]::new((ThemeColor @(180,196,160,255))); $ring.StrokeThickness=2; $ring.Opacity=.56; $ring.IsHitTestVisible=$false
-    $ring.RenderTransform=[System.Windows.Media.RotateTransform]::new(-22); $ring.RenderTransformOrigin=[System.Windows.Point]::new(.5,.5); [void]$layout.Children.Add($ring)
+    # The rendered planet sits in the empty sky at the right and moves against the picture (depth, Initialize-Parallax).
+    $script:PlanetShift=$null
+    if ($null -ne $script:Emblem) {
+        $planet=New-Object System.Windows.Controls.Image; $planet.Source=$script:Emblem; $planet.Width=270; $planet.Height=270; $planet.IsHitTestVisible=$false
+        $planet.HorizontalAlignment='Right'; $planet.VerticalAlignment='Top'; $planet.Margin=[System.Windows.Thickness]::new(0,-62,-70,0)
+        [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($planet,[System.Windows.Media.BitmapScalingMode]::HighQuality)
+        $script:PlanetShift=New-Object System.Windows.Media.TranslateTransform; $planet.RenderTransform=$script:PlanetShift
+        [void]$layout.Children.Add($planet)
+    }
 
     $shade=New-Object System.Windows.Controls.Border
     $shadeBrush=New-Object System.Windows.Media.LinearGradientBrush; $shadeBrush.StartPoint=[System.Windows.Point]::new(0,0); $shadeBrush.EndPoint=[System.Windows.Point]::new(1,0)
@@ -2746,6 +2741,8 @@ function New-CinematicBackdrop {
     [void]$copy.Children.Add((Txt ('GPU détecté : ' + $script:HardwareProfile.GpuName + '  •  ' + [string]$script:HardwareProfile.VramGb + ' Go VRAM') 10 '#B2BECE'))
     $profileLabel = if ($script:HardwareProfile.IsTarget3070Profile) { 'RTX 3070 • PROFIL NET / STABLE DISPONIBLE' } elseif ($script:HardwareProfile.IsRadeonRdna2Plus -and $script:HardwareProfile.SupportsRadeonCore) { 'RADEON • PROFIL FSR EXPÉRIMENTAL DISPONIBLE' } elseif ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasDlss) { 'RTX • PROFIL DLSS DISPONIBLE' } else { 'PROFIL MANUEL / ' + [string]$script:HardwareProfile.Resolution + ' / FG ' + [string]$script:HardwareProfile.FrameGeneration }
     [void]$copy.Children.Add((Txt $profileLabel 10 '#B89AFF' 'SemiBold'))
+    $play=Button 'JOUER' { Start-GameDirect } $true; $play.FontSize=19; $play.Padding=[System.Windows.Thickness]::new(46,13,46,13); $play.Margin=[System.Windows.Thickness]::new(0,18,0,0); $play.HorizontalAlignment='Left'; $play.BorderThickness=[System.Windows.Thickness]::new(1,1,1,4)
+    [void]$copy.Children.Add($play)
     [void]$layout.Children.Add($copy)
     return $layout
 }
@@ -2795,6 +2792,72 @@ function Add-Tilt3D([System.Windows.FrameworkElement]$Element, [double]$Degrees 
     }.GetNewClosure())
 }
 
+# larp-more-better 0.8.1 (GPL-3.0), the official release, as a second engine beside Nebula Engine: its own folder,
+# settings (lmb.toml), shader cache and saves. Nothing of Nebula's or of the player's is changed by it.
+$script:LmbVersion = '0.8.1'
+$script:LmbUrl = 'https://github.com/larp-more-better/larp-more-better/releases/download/v0.8.1/LarpMoreBetter-0.8.1.zip'
+$script:LmbSha = '4366518eda1362ad040477a591da75699098dbb70355e000490974cc29d7c724'
+$script:LmbRoot = Join-Path $script:AppDataPath 'engine\larp-more-better-0.8.1'
+function Get-LmbLauncher { $exe = Join-Path $script:LmbRoot 'larp-launcher.exe'; if ((Test-Path -LiteralPath $exe -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $script:LmbRoot 'bin\larp.exe') -PathType Leaf)) { return $exe } return $null }
+$script:LmbInstallWorker = {
+    param($Url,$Sha,$Root,$GameDir)
+    $ErrorActionPreference = 'Stop'
+    if (Test-Path -LiteralPath $Root) { throw "le dossier existe déjà : $Root" }
+    $parent = Split-Path -Parent $Root; New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    $work = Join-Path $parent ('lmb-install-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $work | Out-Null
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $zip = Join-Path $work 'download.zip'
+        $web = New-Object System.Net.WebClient; $web.Headers['User-Agent'] = 'NebulaLauncher'; $web.DownloadFile($Url,$zip); $web.Dispose()
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Sha) { throw 'empreinte du fichier différente de celle publiée par larp-more-better : rien n''a été installé' }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $files = Join-Path $work 'files'; [System.IO.Compression.ZipFile]::ExtractToDirectory($zip,$files)
+        $exe = @(Get-ChildItem -LiteralPath $files -Recurse -Filter 'larp-launcher.exe' -File | Where-Object { Test-Path -LiteralPath (Join-Path $_.DirectoryName 'bin\larp.exe') })
+        if ($exe.Count -ne 1) { throw 'contenu inattendu de l''archive' }
+        $source = $exe[0].DirectoryName; $toml = Join-Path $source 'lmb.toml'
+        if ($GameDir -and $GameDir.IndexOf([char]39) -lt 0 -and -not (Test-Path -LiteralPath $toml)) {
+            [IO.File]::WriteAllText($toml,"[meta]`nschema_version = 1`ngame_dir = '$GameDir'`n",[Text.UTF8Encoding]::new($false))
+        }
+        Move-Item -LiteralPath $source -Destination $Root
+        return "larp-more-better installé : $Root"
+    } finally { try { Remove-Item -LiteralPath $work -Recurse -Force } catch { } }
+}
+function Install-LarpMoreBetter {
+    if ($null -ne $script:RuntimeJob) { Message 'Un téléchargement est déjà en cours.' 'larp-more-better' 'Information'; return }
+    $free = 0; try { $free = [Math]::Round(([IO.DriveInfo]::new([IO.Path]::GetPathRoot($script:LmbRoot))).AvailableFreeSpace / 1GB,1) } catch { }
+    if ($free -gt 0 -and $free -lt 5) { Message ("Il reste $free Go sur le disque : il en faut au moins 5 pour larp-more-better et ses shaders.") 'larp-more-better' 'Warning'; return }
+    $nl=[Environment]::NewLine
+    $answer = [System.Windows.MessageBox]::Show($script:Window,('Télécharger larp-more-better 0.8.1 (228 Mo) depuis sa page GitHub officielle ?' + $nl + $nl + 'Nebula vérifie son empreinte SHA-256 avant de l''installer dans son propre dossier. Ton moteur Nebula, tes réglages et tes sauvegardes ne changent pas.' + $nl + $nl + 'À savoir : il prépare ses propres shaders au premier lancement (long), et ses sauvegardes sont séparées : dans sa fenêtre, Tools > Import Saves & Settings copie les tiennes.'),'larp-more-better',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
+    if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return }
+    $ps = [PowerShell]::Create()
+    [void]$ps.AddScript($script:LmbInstallWorker.ToString()).AddArgument($script:LmbUrl).AddArgument($script:LmbSha).AddArgument($script:LmbRoot).AddArgument([string]$script:Config.paths.gameDir)
+    Start-NebulaJob $ps 'larp-more-better 0.8.1' 'home' 'Clique OUVRIR, choisis le profil de ta carte, puis JOUER AVEC.'
+}
+function Start-LarpMoreBetter([switch]$Play) {
+    $exe = Get-LmbLauncher; if ($null -eq $exe) { return }
+    if (@(Get-GameProcess).Count -gt 0 -or @(Get-Process -Name 'larp','larp-znver5' -ErrorAction SilentlyContinue).Count -gt 0) { Message 'Le jeu tourne déjà. Ferme-le avant de changer de moteur.' 'larp-more-better' 'Warning'; return }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $exe; $psi.WorkingDirectory = $script:LmbRoot; $psi.UseShellExecute = $true
+    if ($Play) { $psi.Arguments = '--play' }
+    [void][System.Diagnostics.Process]::Start($psi)
+    Write-NebulaLog ('larp-more-better 0.8.1 : ' + $(if ($Play) { 'jeu lancé avec ses réglages' } else { 'fenêtre ouverte' }))
+}
+function New-EnginesPanel {
+    $panel=Panel 18; $panel.Margin=[System.Windows.Thickness]::new(0,0,14,14); $s=New-Object System.Windows.Controls.StackPanel
+    [void]$s.Children.Add((Txt 'TES MOTEURS' 15 '#F3F6FA' 'Bold'))
+    $g=New-Object System.Windows.Controls.Primitives.UniformGrid; $g.Columns=2; $g.Margin=[System.Windows.Thickness]::new(0,12,0,0)
+    $lmb = Get-LmbLauncher
+    $make={ param($title,$tone,$state,$text,$buttons)
+        $b=New-Object System.Windows.Controls.Border; $b.Margin=[System.Windows.Thickness]::new(0,0,10,0); $b.Padding=[System.Windows.Thickness]::new(16,13,16,10); $b.CornerRadius=[System.Windows.CornerRadius]::new(14)
+        $b.Background=New-CardFill $tone 48 12; $b.BorderBrush=New-CardEdge $tone 200; $b.BorderThickness=[System.Windows.Thickness]::new(1,1,1,4)
+        $v=New-Object System.Windows.Controls.StackPanel; $chip=New-Chip $state $tone 9; $chip.Margin=[System.Windows.Thickness]::new(0,0,0,7); [void]$v.Children.Add($chip)
+        [void]$v.Children.Add((Txt $title 15 '#FFFFFF' 'Bold')); $d=Txt $text 11 '#D3CCE4'; $d.Margin=[System.Windows.Thickness]::new(0,5,0,10); [void]$v.Children.Add($d)
+        $w=New-Object System.Windows.Controls.WrapPanel; foreach($x in $buttons){ [void]$w.Children.Add($x) }; [void]$v.Children.Add($w); $b.Child=$v; return $b }
+    [void]$g.Children.Add((& $make ('Nebula Engine ' + $script:VodkaVersion) '#A879FF' 'MOTEUR PRINCIPAL' 'Notre moteur : base Tequila 0.5.1 et VODKA 0.8.1, avec 26 corrections de VODKA 0.9, les ombres et la météo de larp-more-better et les cheveux de VODKA RDNA. Il utilise tes réglages Nebula, Zenix et tes mods.' @((Button 'JOUER' { Start-GameDirect } $true),(Button 'RÉGLAGES' { Set-Page 'graphics' }))))
+    $lmbButtons = if ($lmb) { @((Button 'JOUER AVEC' { Start-LarpMoreBetter -Play } $true),(Button 'OUVRIR SES RÉGLAGES' { Start-LarpMoreBetter })) } else { @((Button 'INSTALLER (228 Mo)' { Install-LarpMoreBetter } $true)) }
+    [void]$g.Children.Add((& $make 'larp-more-better 0.8.1' '#38BDF8' $(if ($lmb) { 'INSTALLÉ' } else { 'À ESSAYER' }) 'Le moteur officiel complet, à côté de Nebula, avec un profil « Low-Spec 8GB ». Ses réglages, shaders et sauvegardes sont séparés : les réglages Nebula et Zenix ne s''y appliquent pas.' $lmbButtons))
+    [void]$s.Children.Add($g); $panel.Child=$s; return $panel
+}
+
 function Page-Home {
     [void]$script:Stack.Children.Add((Header ('NEBULA ENGINE ' + $script:VodkaVersion) 'Vice City, à ton rythme.' 'Launcher Nebula et moteur de jeu intégrés.'))
     $hero=Panel 0; $hero.Margin=[System.Windows.Thickness]::new(0,0,14,14); $hero.Padding=[System.Windows.Thickness]::new(0); $hero.Height=330; $hero.ClipToBounds=$true; $hero.CornerRadius=[System.Windows.CornerRadius]::new(18)
@@ -2803,25 +2866,29 @@ function Page-Home {
     [void]$script:Stack.Children.Add($hero)
     # Simple mode: three plain choices; each opens GRAPHIQUES with the values selected, nothing is written before « Appliquer ».
     $simple=Panel 18; $simple.Margin=[System.Windows.Thickness]::new(0,0,14,14); $sv=New-Object System.Windows.Controls.StackPanel
-    [void]$sv.Children.Add((Txt 'QUE VEUX-TU ?' 15 '#FDBA74' 'Bold'))
+    [void]$sv.Children.Add((Txt 'QUE VEUX-TU ?' 15 '#F3F6FA' 'Bold'))
     [void]$sv.Children.Add((Txt 'Choisis un style : Nebula prépare les réglages adaptés à ta carte. Tu vérifies, puis tu cliques APPLIQUER (tes réglages actuels sont sauvegardés avant).' 11 '#D6C8BE'))
     $hwS=$script:HardwareProfile; $vramS=[int]$hwS.VramGb; $smallS=($vramS -gt 0 -and $vramS -le 8)
     $choices=New-Object System.Windows.Controls.Primitives.UniformGrid; $choices.Columns=3; $choices.Margin=[System.Windows.Thickness]::new(0,12,0,0)
     $fluidText=$(if ($smallS) { 'Pour les petites configs : le moins de VRAM, RAM et GPU possible, sans freeze en ville.' } else { 'Le plus d''images par seconde, image correcte.' })
     $beauText=$(if ($hwS.IsNvidiaRtx) { 'DLSS 5 visible (modèle 50 %), textures 16×. Demande une RTX; coûte des FPS.' } else { 'Qualité haute, textures filtrées en 16×.' })
     foreach ($c in @(
-        @('FLUIDE', $fluidText, { Set-Page 'graphics'; if ($script:HardwareProfile.VramGb -gt 0 -and $script:HardwareProfile.VramGb -le 8) { Apply-SmallVramGuard } else { Apply-GraphicsPreset 'Performances' } }),
-        @('ÉQUILIBRÉ', 'Bon compromis entre beauté et fluidité pour ta carte.', { Set-Page 'graphics'; Apply-GraphicsPreset 'Équilibré' }),
-        @('LE PLUS BEAU', $beauText, { Set-Page 'graphics'; if ($script:HardwareProfile.IsNvidiaRtx) { Apply-Dlss5VisibleProfile } else { Apply-GraphicsPreset 'Qualité' } })
+        @('FLUIDE','E945','#38BDF8', $fluidText, { Set-Page 'graphics'; if ($script:HardwareProfile.VramGb -gt 0 -and $script:HardwareProfile.VramGb -le 8) { Apply-SmallVramGuard } else { Apply-GraphicsPreset 'Performances' } }),
+        @('ÉQUILIBRÉ','E9E9','#A879FF', 'Bon compromis entre beauté et fluidité pour ta carte.', { Set-Page 'graphics'; Apply-GraphicsPreset 'Équilibré' }),
+        @('LE PLUS BEAU','E790','#F472B6', $beauText, { Set-Page 'graphics'; if ($script:HardwareProfile.IsNvidiaRtx) { Apply-Dlss5VisibleProfile } else { Apply-GraphicsPreset 'Qualité' } })
     )) {
         $cb=New-Object System.Windows.Controls.Border; $cb.Cursor='Hand'; $cb.Margin=[System.Windows.Thickness]::new(0,0,10,0); $cb.Padding=[System.Windows.Thickness]::new(14,12,14,12)
-        $cb.Background=Brush '#26170F'; $cb.BorderBrush=Brush '#F97316'; $cb.BorderThickness=[System.Windows.Thickness]::new(1); $cb.CornerRadius=[System.Windows.CornerRadius]::new(12)
-        $cb.Add_MouseEnter({ param($s,$e) $s.Background=Brush '#3A2010'; $s.BorderBrush=Brush '#FDBA74' })
-        $cb.Add_MouseLeave({ param($s,$e) $s.Background=Brush '#26170F'; $s.BorderBrush=Brush '#F97316' })
+        $tone=$(if ($script:UiTheme -eq 'ember') { '#F97316' } else { $c[2] })
+        $rest=New-CardFill $tone 62 14; $lit=New-CardFill $tone 120 34
+        $cb.Background=$rest; $cb.BorderBrush=New-CardEdge $tone 230; $cb.BorderThickness=[System.Windows.Thickness]::new(1,1,1,4); $cb.CornerRadius=[System.Windows.CornerRadius]::new(14)
+        $cb.Add_MouseEnter({ param($s,$e) $s.Background=$lit }.GetNewClosure())
+        $cb.Add_MouseLeave({ param($s,$e) $s.Background=$rest }.GetNewClosure())
         $cs=New-Object System.Windows.Controls.StackPanel
-        [void]$cs.Children.Add((Txt $c[0] 15 '#FFEDD5' 'Bold'))
-        $d=Txt $c[1] 11 '#D6C8BE'; $d.TextWrapping='Wrap'; $d.Margin=[System.Windows.Thickness]::new(0,4,0,0); [void]$cs.Children.Add($d)
-        $cb.Child=$cs; $action=$c[2]; $cb.Add_MouseLeftButtonUp({ try { & $action } catch { Write-NebulaLog ('Choix simple : ' + $_.Exception.Message) } }.GetNewClosure())
+        $row=New-Object System.Windows.Controls.StackPanel; $row.Orientation='Horizontal'
+        $tile=New-IconTile $c[1] $tone 36; $tile.Margin=[System.Windows.Thickness]::new(0,0,11,0); [void]$row.Children.Add($tile)
+        $ct=Txt $c[0] 16 '#FFFFFF' 'Bold'; $ct.VerticalAlignment='Center'; [void]$row.Children.Add($ct); [void]$cs.Children.Add($row)
+        $d=Txt $c[3] 11 '#D3CCE4'; $d.TextWrapping='Wrap'; $d.Margin=[System.Windows.Thickness]::new(0,9,0,0); [void]$cs.Children.Add($d)
+        $cb.Child=$cs; $action=$c[4]; $cb.Add_MouseLeftButtonUp({ try { & $action } catch { Write-NebulaLog ('Choix simple : ' + $_.Exception.Message) } }.GetNewClosure())
         Add-Tilt3D $cb 3
         [void]$choices.Children.Add($cb)
     }
@@ -2835,6 +2902,7 @@ function Page-Home {
     $data=@(@('IMAGE',($upscaler.ToUpperInvariant() + ' • ' + $mode),'Réglage actuellement sélectionné'),@('MOUVEMENT',($generator.ToUpperInvariant() + ' Frame Gen • ' + $frames),('Cap de base : ' + $($cap=Get-ComboValue $script:Controls['frame_rate']; if([string]::IsNullOrWhiteSpace($cap) -or $cap -eq 'default'){'défaut du jeu'}else{$cap + ' FPS'}))),@('PIPELINES',$script:PipelinePrepStatus,'Cache dédié au GPU et au pilote'))
     for($i=0;$i -lt 3;$i++) { $card=Panel 16; $inner=New-Object System.Windows.Controls.StackPanel; [void]$inner.Children.Add((Txt $data[$i][0] 9 '#58DCC8' 'Bold')); [void]$inner.Children.Add((Txt $data[$i][1] 14 '#EDF4FA' 'SemiBold')); [void]$inner.Children.Add((Txt $data[$i][2] 10 '#899BAD')); $card.Child=$inner; [System.Windows.Controls.Grid]::SetColumn($card,$i); [void]$grid.Children.Add($card) }
     [void]$script:Stack.Children.Add($grid)
+    [void]$script:Stack.Children.Add((New-EnginesPanel))
     $dispHome = Get-DisplayCheck
     if ($dispHome.Wrong) {
         $dp=Panel 18; $dp.BorderBrush=Brush '#EA7694'; $dv=New-Object System.Windows.Controls.StackPanel
@@ -2972,10 +3040,28 @@ function New-Chip([string]$Text,[string]$Color='#FDBA74',[double]$Size=9.5) {
     $b.Child = $t; Set-Chip $b $Text $Color
     return $b
 }
+function Get-UiAccent { if ($script:UiTheme -eq 'ember') { return '#FB923C' } return '#A879FF' }
+# A raised card: lit from above, darker underneath, with a thicker lower edge.
+function New-CardFill([string]$Color,[int]$Top=58,[int]$Bottom=16) {
+    $c = Get-UiColor $Color
+    $mix = { param($k,$base) [byte][Math]::Min(255,$base + $k) }
+    $b = New-Object System.Windows.Media.LinearGradientBrush; $b.StartPoint = [System.Windows.Point]::new(0.3,0); $b.EndPoint = [System.Windows.Point]::new(0.7,1)
+    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(235,(& $mix ($c.R*$Top/255) 16),(& $mix ($c.G*$Top/255) 12),(& $mix ($c.B*$Top/255) 26)),0))
+    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(235,(& $mix ($c.R*$Bottom/255) 10),(& $mix ($c.G*$Bottom/255) 7),(& $mix ($c.B*$Bottom/255) 18)),1))
+    $b.Freeze(); return $b
+}
+function New-CardEdge([string]$Color,[int]$Strength=200) {
+    $c = Get-UiColor $Color
+    $b = New-Object System.Windows.Media.LinearGradientBrush; $b.StartPoint = [System.Windows.Point]::new(0,0); $b.EndPoint = [System.Windows.Point]::new(0,1)
+    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb($Strength,$c.R,$c.G,$c.B),0))
+    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb([int]($Strength/4),$c.R,$c.G,$c.B),0.6))
+    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb($Strength,[byte]($c.R*.55),[byte]($c.G*.55),[byte]($c.B*.55)),1))
+    $b.Freeze(); return $b
+}
 function New-IconTile([string]$Code,[string]$Color='#FB923C',[double]$Box=34) {
     $b = New-Object System.Windows.Controls.Border; $b.Width = $Box; $b.Height = $Box
     $b.CornerRadius = [System.Windows.CornerRadius]::new(10); $b.BorderThickness = [System.Windows.Thickness]::new(1)
-    $fill = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromArgb(70,249,115,22),[System.Windows.Media.Color]::FromArgb(14,249,115,22),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,1))
+    $tc = Get-UiColor $Color; $fill = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromArgb(90,$tc.R,$tc.G,$tc.B),[System.Windows.Media.Color]::FromArgb(18,$tc.R,$tc.G,$tc.B),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,1))
     $fill.Freeze(); $b.Background = $fill; $b.BorderBrush = Get-UiTint $Color 110
     $t = New-Object System.Windows.Controls.TextBlock; $t.Text = [string][char][Convert]::ToInt32($Code,16)
     $t.FontFamily = [System.Windows.Media.FontFamily]::new('Segoe Fluent Icons, Segoe MDL2 Assets'); $t.FontSize = [Math]::Round($Box * 0.46)
@@ -3033,7 +3119,7 @@ function Header-Ember([string]$Tag,[string]$Title,[string]$Description) {
 # A small tile: caption over a chip, used by the MFG, DLSS 5 and compatibility panels.
 function New-StateTile([string]$Caption,[string]$Text,[string]$Color) {
     $b = New-Object System.Windows.Controls.Border; $b.CornerRadius = [System.Windows.CornerRadius]::new(10)
-    $b.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(210,24,18,14)); $b.BorderBrush = Get-UiTint '#FB923C' 40
+    $b.Background = [System.Windows.Media.SolidColorBrush]::new($(if ($script:UiTheme -eq 'ember') { [System.Windows.Media.Color]::FromArgb(210,24,18,14) } else { [System.Windows.Media.Color]::FromArgb(210,20,14,36) })); $b.BorderBrush = Get-UiTint (Get-UiAccent) 60
     $b.BorderThickness = [System.Windows.Thickness]::new(1); $b.Padding = [System.Windows.Thickness]::new(11,9,11,10); $b.Margin = [System.Windows.Thickness]::new(0,0,8,8)
     $s = New-Object System.Windows.Controls.StackPanel
     $cap = Txt $Caption 9 '#A8968A' 'Bold'; $cap.Margin = [System.Windows.Thickness]::new(0,0,0,5); [void]$s.Children.Add($cap)
@@ -3047,12 +3133,12 @@ function New-PresetCard([string]$Title,[string]$Desc,[string]$Meter,[scriptblock
     if ($Badge) { $chip = New-Chip $Badge $BadgeColor 9; $chip.Margin = [System.Windows.Thickness]::new(0,0,0,7); [void]$s.Children.Add($chip) }
     [void]$s.Children.Add((Txt $Title 13.5 '#FFF4E8' 'SemiBold'))
     $d = Txt $Desc 10.5 '#BCA99A'; $d.Margin = [System.Windows.Thickness]::new(0,4,0,0); [void]$s.Children.Add($d)
-    if ($Meter) { $m = Txt $Meter 9.5 '#FB923C' 'Bold'; $m.Margin = [System.Windows.Thickness]::new(0,8,0,0); [void]$s.Children.Add($m) }
+    if ($Meter) { $m = Txt $Meter 9.5 (Get-UiAccent) 'Bold'; $m.Margin = [System.Windows.Thickness]::new(0,8,0,0); [void]$s.Children.Add($m) }
     $b = Button '' $Click
     $b.Content = $s; $b.Width = 236; $b.MinHeight = 118; $b.Padding = [System.Windows.Thickness]::new(14,12,14,12)
     $b.HorizontalContentAlignment = 'Stretch'; $b.VerticalContentAlignment = 'Top'; $b.Margin = [System.Windows.Thickness]::new(0,0,10,10)
-    $b.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(215,26,19,14))
-    $b.BorderBrush = $(if ($Badge) { Get-UiTint $BadgeColor 150 } else { Get-UiTint '#FB923C' 55 })
+    $edgeColor = $(if ($Badge) { $BadgeColor } else { Get-UiAccent })
+    $b.Background = New-CardFill $edgeColor 44 10; $b.BorderBrush = New-CardEdge $edgeColor $(if ($Badge) { 220 } else { 150 }); $b.BorderThickness = [System.Windows.Thickness]::new(1,1,1,3)
     Add-Tilt3D $b 2.5
     return $b
 }
@@ -3648,7 +3734,7 @@ function Page-Graphics {
     [void]$a.Children.Add((ComboRow 'subrenderWorkers' 'Workers de rendu' ('Profil auto : ' + [string]$script:HardwareProfile.Workers + ' workers pour ' + [string]$script:HardwareProfile.CpuName + '.') @(@('Auto (Nebula Engine selon le processeur)','0'),@('5','5'),@('6','6'),@('7','7'),@('8','8'))))
     [void]$a.Children.Add((ComboRow 'shaderPrepMode' 'Préparation shaders / pipelines' 'Équilibré prépare les pipelines déjà utilisés; Complet en prépare davantage avant de jouer (moins de saccades de première visite); Rapide compile en jeu. Le cache n''est jamais vidé.' @(@('Équilibré — conseillé','balanced'),@('Complet — plus long','full'),@('Rapide — compilation en jeu','fast'))))
     $mfgHint = if($script:HardwareProfile.IsTarget3070Profile) { 'Activé en MFG 2× pour le profil RTX 3070 si XeMFG est vérifié; les autres RTX 30 le gardent désactivé par défaut.' } else { 'Option tierce (dashdogy/MFG-Unlocker) intégrée par Nebula Engine; nécessaire pour 3×/4× sur RTX 40.' }
-    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Accélère la préparation mais crée des saccades quand un nouveau pipeline arrive; désactivé conseillé.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Décoché : Nebula Engine reçoit LARP_NO_TEARING=1.'),@('fpsCounter','Petit compteur FPS Nebula','Un seul chiffre en haut à droite de l''écran : les images que tu vois, Frame Generation comprise (sans Frame Generation : les vraies). Calculé depuis le journal Nebula Engine (vraies images × images affichées par vraie image), mis à jour toutes les 5 secondes. Les clics passent au travers.'),@('perfOverlay','HUD Nebula Engine au lancement','F9 bascule son affichage en jeu (FPS, temps par image, VRAM).'),@('autoMinimize','Réduire Nebula après lancement','Nebula ne dessine plus rien pendant le jeu.'),@('ultrawide','Ultrawide / taille d''écran','VI-Ultrawide intégré à Nebula Engine : sortie à la taille réelle de l''écran.'),@('weatherFix','Correctif météo','Option de compatibilité Nebula Engine.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('parachuteGuard','Garde-fou mission parachute','LARP_PARACHUTE_GUARD (Nebula Engine 0.7.0) : protection facultative contre un crash connu de la mission en parachute, build Series X 1.0.2.1.'),@('recordPriority','Priorité des threads de rendu (test)','LARP_RECORD_PRIORITY (Nebula Engine 0.7.1, expérimental) : priorité plus haute pendant l''enregistrement du rendu, dans la limite du jeu. À mesurer avec F9.'),@('instanceListGuard','Garde anti-crash : liste d''instances (Nebula Engine 0.7.7)','LARP_INSTANCE_LIST_GUARD=1 (coupé par défaut) : le jeu 1.0.2.1 remplit une liste de taille fixe sans vérifier sa capacité; au-delà de 47 500 entrées il écrase sa propre mémoire et plante (crash reproductible à la fin du chapitre 1, hôpital). Ce garde l''empêche. Rien n''est accroché sans cette case.'),@('reflectionStripeFix','Reflets sans rayures (Nebula Engine 0.7.7)','LARP_P11_SPLIT=0 (coupé par défaut) : la découpe « phase 11 » de Nebula Engine peut laisser des rayures dans les reflets sur certaines cartes NVIDIA; la couper les enlève, pour un léger coût CPU. La découpe de l''éclairage (LARP_LIGHTING_SPLIT) est déjà coupée par défaut depuis 0.7.7.'),@('adaptiveMipLimits','Textures rattrapées plus vite (test)','LARP_ADAPTIVE_MIP_LIMITS (Nebula Engine, expérimental, coupé par défaut) : après deux images lentes, jusqu''à 4× plus de demandes de textures par image pour rattraper le flou; garde le budget de pages du jeu et revient à la normale sous pression RAM ou VRAM.'),@('dstoragePriorityMatch','Priorité du chargement disque (test)','LARP_DSTORAGE_PRIORITY=match (Nebula Engine, coupé par défaut) : les workers de stockage prennent la priorité des traducteurs de commandes, pour que la ville charge plus tôt quand ça saccade en « Chargement du monde ».'),@('textureAtCache','Cache de textures par worker (test)','LARP_TEXTURE_AT_CACHE (Nebula Engine 0.7.1, expérimental) : chaque worker réutilise ses recherches de textures récentes. À mesurer avec F9.'),@('gpuCrashDiagnostics','Diagnostic de crash GPU','LARP_D3D12_DRED : détails supplémentaires dans les journaux si la carte plante. Un peu de coût CPU; à activer pour enquêter sur un crash.'),@('batchDetile','Décompression des textures par vagues (test)','décompression groupée (Nebula Engine 0.7.3, optionnel) : regroupe le détuilage GPU des textures en streaming. À comparer avec F9 en roulant vite.'),@('rainFix','Correctif pluie (Nebula Engine 0.7.4)','LARP_RAIN_FIX : rend la pluie qui manquait en balade libre (préréglages météo humides remplacés par des pluvieux). Missions et cinématiques gardent leur météo. F10 peut le changer en direct.'),@('heapDirect','Envoi GPU direct (test)','LARP_HEAP_DIRECT (Nebula Engine 0.7.4, optionnel) : chemin d''envoi direct vers la carte. À comparer avec F9; à couper en cas de souci.'),@('scopedBarriers','Barrières GPU ciblées (test)','barrières GPU ciblées (Nebula Engine 0.7.3, optionnel) : attentes GPU limitées aux ressources concernées. À comparer avec F9; à couper en cas de souci.'))) {
+    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Accélère la préparation mais crée des saccades quand un nouveau pipeline arrive; désactivé conseillé.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Décoché : Nebula Engine reçoit LARP_NO_TEARING=1.'),@('fpsCounter','Petit compteur FPS Nebula','Un seul chiffre en haut à droite de l''écran : les images que tu vois, Frame Generation comprise (sans Frame Generation : les vraies). Calculé depuis le journal Nebula Engine (vraies images × images affichées par vraie image), mis à jour toutes les 5 secondes. Les clics passent au travers.'),@('perfOverlay','HUD Nebula Engine au lancement','F9 bascule son affichage en jeu (FPS, temps par image, VRAM).'),@('autoMinimize','Réduire Nebula après lancement','Nebula ne dessine plus rien pendant le jeu.'),@('ultrawide','Ultrawide / taille d''écran','VI-Ultrawide intégré à Nebula Engine : sortie à la taille réelle de l''écran.'),@('weatherFix','Correctif météo','Option de compatibilité Nebula Engine.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('parachuteGuard','Garde-fou mission parachute','LARP_PARACHUTE_GUARD (Nebula Engine 0.7.0) : protection facultative contre un crash connu de la mission en parachute, build Series X 1.0.2.1.'),@('recordPriority','Priorité des threads de rendu (test)','LARP_RECORD_PRIORITY (Nebula Engine 0.7.1, expérimental) : priorité plus haute pendant l''enregistrement du rendu, dans la limite du jeu. À mesurer avec F9.'),@('instanceListGuard','Garde anti-crash : liste d''instances (Nebula Engine 0.7.7)','LARP_INSTANCE_LIST_GUARD=1 (coupé par défaut) : le jeu 1.0.2.1 remplit une liste de taille fixe sans vérifier sa capacité; au-delà de 47 500 entrées il écrase sa propre mémoire et plante (crash reproductible à la fin du chapitre 1, hôpital). Ce garde l''empêche. Rien n''est accroché sans cette case.'),@('gpuTimes','Mesurer ce qui coûte des FPS (diagnostic)','LARP_CARD_TIMES=1 (coupé par défaut) : le moteur note dans son journal le temps de carte graphique pris par chaque effet. Active-le pour une partie de 5 minutes, puis coupe-le : la mesure elle-même coûte un peu.'),@('reflectionStripeFix','Reflets sans rayures (Nebula Engine 0.7.7)','LARP_P11_SPLIT=0 (coupé par défaut) : la découpe « phase 11 » de Nebula Engine peut laisser des rayures dans les reflets sur certaines cartes NVIDIA; la couper les enlève, pour un léger coût CPU. La découpe de l''éclairage (LARP_LIGHTING_SPLIT) est déjà coupée par défaut depuis 0.7.7.'),@('adaptiveMipLimits','Textures rattrapées plus vite (test)','LARP_ADAPTIVE_MIP_LIMITS (Nebula Engine, expérimental, coupé par défaut) : après deux images lentes, jusqu''à 4× plus de demandes de textures par image pour rattraper le flou; garde le budget de pages du jeu et revient à la normale sous pression RAM ou VRAM.'),@('dstoragePriorityMatch','Priorité du chargement disque (test)','LARP_DSTORAGE_PRIORITY=match (Nebula Engine, coupé par défaut) : les workers de stockage prennent la priorité des traducteurs de commandes, pour que la ville charge plus tôt quand ça saccade en « Chargement du monde ».'),@('textureAtCache','Cache de textures par worker (test)','LARP_TEXTURE_AT_CACHE (Nebula Engine 0.7.1, expérimental) : chaque worker réutilise ses recherches de textures récentes. À mesurer avec F9.'),@('gpuCrashDiagnostics','Diagnostic de crash GPU','LARP_D3D12_DRED : détails supplémentaires dans les journaux si la carte plante. Un peu de coût CPU; à activer pour enquêter sur un crash.'),@('batchDetile','Décompression des textures par vagues (test)','décompression groupée (Nebula Engine 0.7.3, optionnel) : regroupe le détuilage GPU des textures en streaming. À comparer avec F9 en roulant vite.'),@('rainFix','Correctif pluie (Nebula Engine 0.7.4)','LARP_RAIN_FIX : rend la pluie qui manquait en balade libre (préréglages météo humides remplacés par des pluvieux). Missions et cinématiques gardent leur météo. F10 peut le changer en direct.'),@('heapDirect','Envoi GPU direct (test)','LARP_HEAP_DIRECT (Nebula Engine 0.7.4, optionnel) : chemin d''envoi direct vers la carte. À comparer avec F9; à couper en cas de souci.'),@('scopedBarriers','Barrières GPU ciblées (test)','barrières GPU ciblées (Nebula Engine 0.7.3, optionnel) : attentes GPU limitées aux ressources concernées. À comparer avec F9; à couper en cas de souci.'))) {
         $toggleKey=[string]$entry[0]
         $toggle=ToggleRow $toggleKey $entry[1] $entry[2] ([bool]$script:Config.launch.$toggleKey)
         $toggle.Add_Click({ Update-VramGuard })
@@ -3793,10 +3879,9 @@ function Save-CurrentSettings {
 }
 
 # One line per event in logs\nebula.log. No user name, no personal path: the profile folder is replaced.
-# 1.19.0: what other programs hold in the card's own memory, read from Windows' « GPU Process Memory »
-# counters (the same as Task Manager's « Dedicated GPU memory » column). On this PC (RTX 4060 8 GB), with
-# Discord and the NVIDIA overlay open, Windows gave the game 4.9 GB of the card instead of about 6.5 GB:
-# it spilled 1.4 GB into the PC's memory and ran at 14 real frames a second.
+# What other programs hold in the card's memory. Windows' « GPU Process Memory » counters can report more than the
+# card has (seen: Discord « 10 GB » on an 8 GB card using 0.9 GB in all), so 1.19.0's list was wrong. Since 1.21.0 the
+# card's real total (nvidia-smi) decides first; a program's figure over that total is thrown away.
 $script:VramClosable = @('Discord','DiscordPTB','DiscordCanary','NVIDIA Overlay','NVIDIA Share')
 $script:VramBrowsers = @('chrome','msedge','firefox','opera','opera_gx','brave','vivaldi')
 function Get-GpuMemoryUsers([int]$MinMb = 300) {
@@ -3824,21 +3909,35 @@ function Get-GpuMemoryUsers([int]$MinMb = 300) {
 # Before Play on a card of 8 GB or less: says which programs hold the card's memory and, only on « Oui »,
 # closes Discord and the NVIDIA overlay (both start again on their own; browsers are only named, so no tab is lost).
 # Returns $false when the player cancels the launch.
+function Get-CardMemoryMb {
+    $smi = Join-Path $env:WINDIR 'System32\nvidia-smi.exe'
+    if (-not (Test-Path -LiteralPath $smi)) { return -1 }
+    try {
+        $line = [string](@(& $smi '--query-gpu=memory.used' '--format=csv,noheader,nounits')[0])
+        $mb = 0; if ([int]::TryParse($line.Trim(),[ref]$mb)) { return $mb }
+    } catch { Write-NebulaLog ('Mémoire de la carte illisible : ' + $_.Exception.Message) }
+    return -1
+}
+
 function Invoke-VramPreflight {
     $hw = $script:HardwareProfile
     if ($null -eq $hw -or -not $hw.IsNvidiaRtx -or [int]$hw.VramGb -le 0 -or [int]$hw.VramGb -gt 8) { return $true }
-    $users = @(Get-GpuMemoryUsers 300)
+    if ($env:NEBULA_VRAM_CHECK -eq '0') { return $true }
+    # Windows and a normal desktop use about 1 GB: under 1.5 GB there is nothing worth closing.
+    $cardMb = Get-CardMemoryMb
+    if ($cardMb -lt 1536) { return $true }
+    $users = @(Get-GpuMemoryUsers 300 | Where-Object { $_.Mb -le $cardMb })
     if ($users.Count -eq 0) { return $true }
     $closable = @($users | Where-Object { $_.Name -in $script:VramClosable })
     $browsers = @($users | Where-Object { $_.Name -in $script:VramBrowsers })
     $nl = [Environment]::NewLine
     $lines = ($users | Select-Object -First 6 | ForEach-Object { '  • ' + $_.Name }) -join $nl
-    Write-NebulaLog ('Vérification VRAM avant lancement : ' + (($users | ForEach-Object { $_.Name + ' ' + $_.Mb + ' Mo' }) -join ', '))
+    Write-NebulaLog ('Vérification VRAM avant lancement : ' + $cardMb + ' Mo utilisés en tout; ' + (($users | ForEach-Object { $_.Name + ' ' + $_.Mb + ' Mo' }) -join ', '))
     if ($closable.Count -eq 0) {
         if ($browsers.Count -gt 0) { Message ('Ces programmes gardent de la mémoire de ta carte graphique (' + [int]$hw.VramGb + ' Go) :' + $nl + $lines + $nl + $nl + 'Ferme ton navigateur avant de jouer : le jeu aura plus de mémoire vidéo, moins de saccades.') 'Mémoire vidéo' 'Information' }
         return $true
     }
-    $text = 'Ces programmes gardent de la mémoire de ta carte graphique (' + [int]$hw.VramGb + ' Go), que Windows ne donne alors pas au jeu :' + $nl + $lines + $nl + $nl + 'Oui : fermer ' + (($closable | ForEach-Object { $_.Name }) -join ' et ') + ' puis lancer (ils se rouvrent quand tu veux).' + $nl + 'Non : lancer sans rien fermer.' + $nl + 'Annuler : ne pas lancer.'
+    $text = 'Ta carte graphique (' + [int]$hw.VramGb + ' Go) a déjà ' + [Math]::Round($cardMb / 1024,1) + ' Go occupés avant le jeu. Programmes ouverts qui en utilisent :' + $nl + $lines + $nl + $nl + 'Oui : fermer ' + (($closable | ForEach-Object { $_.Name }) -join ' et ') + ' puis lancer (ils se rouvrent quand tu veux).' + $nl + 'Non : lancer sans rien fermer.' + $nl + 'Annuler : ne pas lancer.'
     if ($browsers.Count -gt 0) { $text += $nl + $nl + 'Ton navigateur n''est pas fermé (tu perdrais tes onglets) : ferme-le toi-même pour encore plus de mémoire.' }
     $answer = [System.Windows.MessageBox]::Show($script:Window,$text,'Libérer la mémoire vidéo',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Question)
     if ($answer -eq [System.Windows.MessageBoxResult]::Cancel) { return $false }
@@ -4046,10 +4145,10 @@ function Start-GameDirect {
             Write-NebulaLog 'DLSS 5 : Frame Generation et MFG-Unlocker coupés avant le lancement (choix de l''utilisateur).'
         }
     }
-    # Garde-fou DLSS 5: measured on an RTX 4060 8 GB, Neural Rendering leaves 4 to 9 real frames per second.
+    # Garde-fou DLSS 5: measured on an RTX 4060 8 GB with the full-size model, 4 to 9 real frames per second; about 21 with the 50% model.
     $nrSmallModel = $script:Controls.ContainsKey('neural_rendering_scale') -and (Get-ComboValue $script:Controls.neural_rendering_scale) -in @('25%','50%')
     if($script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on' -and -not (Test-Dlss5Viable) -and -not $nrSmallModel) {
-        $nrAnswer=[System.Windows.MessageBox]::Show($script:Window,('DLSS 5 Neural Rendering est activé. Sur ' + [string]$script:HardwareProfile.GpuName + ' (' + [int]$script:HardwareProfile.VramGb + ' Go), il fait tomber le jeu à 4 à 9 vraies images par seconde : ralenti, commandes qui ne répondent plus, textures qui se chargent en retard.' + [Environment]::NewLine + [Environment]::NewLine + 'Oui : couper DLSS 5 puis lancer (le reste de tes réglages ne change pas).' + [Environment]::NewLine + 'Non : lancer quand même avec DLSS 5.' + [Environment]::NewLine + 'Annuler : ne pas lancer.'),'Garde-fou DLSS 5',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Warning)
+        $nrAnswer=[System.Windows.MessageBox]::Show($script:Window,('DLSS 5 Neural Rendering est activé. Sur ' + [string]$script:HardwareProfile.GpuName + ' (' + [int]$script:HardwareProfile.VramGb + ' Go), son grand modèle demande trop de mémoire : mesuré sur une RTX 4060 8 Go, 4 à 9 vraies images par seconde. Le modèle à 50 % (GRAPHIQUES > DLSS 5) passe bien mieux.' + [Environment]::NewLine + [Environment]::NewLine + 'Oui : couper DLSS 5 puis lancer (le reste de tes réglages ne change pas).' + [Environment]::NewLine + 'Non : lancer quand même avec DLSS 5.' + [Environment]::NewLine + 'Annuler : ne pas lancer.'),'Garde-fou DLSS 5',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Warning)
         if($nrAnswer -eq [System.Windows.MessageBoxResult]::Cancel){return}
         if($nrAnswer -eq [System.Windows.MessageBoxResult]::Yes){ Select-Combo $script:Controls.neural_rendering 'off'; Write-NebulaLog 'Garde-fou DLSS 5 : Neural Rendering coupé avant le lancement (choix de l''utilisateur).' }
     }
@@ -4103,6 +4202,7 @@ function Start-GameDirect {
         LARP_TEXTURE_AT_CACHE=$(if($launch.textureAtCache){'1'}else{$null})
         LARP_ADAPTIVE_MIP_LIMITS=$(if($launch.adaptiveMipLimits){'1'}else{$null})
         LARP_INSTANCE_LIST_GUARD=$(if($launch.instanceListGuard){'1'}else{$null})
+        LARP_CARD_TIMES=$(if($launch.gpuTimes){'1'}else{$null})
         LARP_P11_SPLIT=$(if($launch.reflectionStripeFix){'0'}else{$null})
         LARP_DSTORAGE_PRIORITY=$(if($launch.dstoragePriorityMatch){'match'}else{$null})
         # Options of the official VODKA launcher kept in this config (same field names): passed the same way.
@@ -4649,6 +4749,38 @@ try {
         Title="Nebula Launcher" Width="1320" Height="860" MinWidth="1080" MinHeight="700"
         WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResizeWithGrip"
         AllowsTransparency="False" Background="#03050B" FontFamily="Segoe UI">
+  <Window.Resources>
+    <Style TargetType="{x:Type ScrollBar}">
+      <Setter Property="Background" Value="Transparent"/>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Vertical">
+          <Setter Property="Width" Value="12"/><Setter Property="MinWidth" Value="12"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="{x:Type ScrollBar}">
+                <Border Background="#22000000" CornerRadius="6" Margin="2,4,2,4">
+                  <Track x:Name="PART_Track" IsDirectionReversed="True">
+                    <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
+                    <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
+                    <Track.Thumb>
+                      <Thumb MinHeight="36">
+                        <Thumb.Template>
+                          <ControlTemplate TargetType="{x:Type Thumb}">
+                            <Border x:Name="Grip" CornerRadius="4" Background="#8839F0FF"/>
+                            <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="#FF39F0FF"/></Trigger></ControlTemplate.Triggers>
+                          </ControlTemplate>
+                        </Thumb.Template>
+                      </Thumb>
+                    </Track.Thumb>
+                  </Track>
+                </Border>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Resources>
   <Border CornerRadius="6" BorderThickness="1" Background="#03050B" SnapsToDevicePixels="True">
     <Border.BorderBrush>
       <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -4707,34 +4839,23 @@ try {
           <Grid Margin="24,0,18,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Grid Width="42" Height="42">
-                <Ellipse Width="25" Height="25" HorizontalAlignment="Center" VerticalAlignment="Center">
-                  <Ellipse.Fill><RadialGradientBrush Center="0.32,0.28" RadiusX="0.8" RadiusY="0.8"><GradientStop Color="#D9C3FF" Offset="0"/><GradientStop Color="#A879FF" Offset="0.52"/><GradientStop Color="#5526A8" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
-                  <Ellipse.Effect><DropShadowEffect Color="#A879FF" BlurRadius="14" ShadowDepth="0" Opacity="0.75"/></Ellipse.Effect>
-                </Ellipse>
-                <Path Data="M3,22 C10,7 32,7 39,22 C32,36 10,36 3,22 Z" Fill="#16FFFFFF" StrokeThickness="1.5">
-                  <Path.Stroke><LinearGradientBrush StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#F0DFFF" Offset="0"/><GradientStop Color="#A879FF" Offset="1"/></LinearGradientBrush></Path.Stroke>
-                </Path>
-                <Ellipse Width="4" Height="4" Fill="#F7F2FF" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                <TextBlock Text="N" Foreground="#FFFFFF" FontFamily="Bahnschrift" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Grid>
+              <Image x:Name="LogoMark" Width="62" Height="62" Margin="-8,0,-6,0" RenderOptions.BitmapScalingMode="HighQuality">
+                <Image.Effect><DropShadowEffect Color="#A879FF" BlurRadius="18" ShadowDepth="0" Opacity="0.8"/></Image.Effect>
+              </Image>
               <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="N E B U L A" Foreground="#F3FDFF" FontFamily="Bahnschrift" FontSize="17" FontWeight="Bold">
                   <TextBlock.Effect><DropShadowEffect Color="#39F0FF" BlurRadius="12" ShadowDepth="0" Opacity="0.7"/></TextBlock.Effect>
                 </TextBlock>
                 <TextBlock x:Name="HeaderState" Text="GTA VI  //  NEBULA ENGINE" Foreground="#5FD9EA" FontFamily="Consolas" FontSize="9"/>
               </StackPanel>
-              <Border Margin="22,0,0,0" Padding="11,5" CornerRadius="2,8,2,8" Background="#1A39F0FF" BorderBrush="#8839F0FF" BorderThickness="1">
+              <Border Margin="22,0,0,0" Padding="11,5" VerticalAlignment="Center" CornerRadius="2,8,2,8" Background="#1A39F0FF" BorderBrush="#8839F0FF" BorderThickness="1">
                 <TextBlock Text="v__VERSION__" Foreground="#8CF6FF" FontFamily="Consolas" FontSize="10" FontWeight="Bold"/>
               </Border>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-              <Border Width="34" Height="34" CornerRadius="17" Margin="0,0,10,0" BorderBrush="#887A56B5" BorderThickness="1" ToolTip="Profil Nebula local">
-                <Border.Background><RadialGradientBrush Center="0.35,0.28"><GradientStop Color="#CFAFFF" Offset="0"/><GradientStop Color="#7040B9" Offset="0.62"/><GradientStop Color="#25143F" Offset="1"/></RadialGradientBrush></Border.Background>
-                <Grid>
-                  <Ellipse Width="9" Height="9" Fill="#F7F2FF" VerticalAlignment="Top" Margin="0,5,0,0"/>
-                  <Path Data="M7,28 C8,20 12,17 17,17 C22,17 26,20 27,28 Z" Fill="#F7F2FF" Stretch="Fill" Width="22" Height="14" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
-                </Grid>
+              <Border Width="42" Height="42" CornerRadius="21" Margin="0,0,12,0" BorderBrush="#CCA879FF" BorderThickness="1" ToolTip="Profil Nebula local">
+                <Border.Background><RadialGradientBrush Center="0.35,0.28"><GradientStop Color="#3B1E78" Offset="0"/><GradientStop Color="#1A0D3A" Offset="0.62"/><GradientStop Color="#0A0618" Offset="1"/></RadialGradientBrush></Border.Background>
+                <Image x:Name="AvatarMark" Margin="2" RenderOptions.BitmapScalingMode="HighQuality"/>
               </Border>
               <Button x:Name="MinBtn" Content="—" Width="36" Height="32" Margin="0,0,8,0" Background="#1B2230" Foreground="#D4DBE6" BorderBrush="#344158" BorderThickness="1" FontSize="14"/>
               <Button x:Name="CloseBtn" Content="×" Width="36" Height="32" Background="#382735" Foreground="#F0A5B8" BorderBrush="#604456" BorderThickness="1" FontSize="18"/>
@@ -4754,7 +4875,7 @@ try {
                     <TextBlock Text="F9  HUD FPS / VRAM" Foreground="#D0D9E5" FontSize="11" Margin="0,9,0,0"/>
                     <TextBlock Text="F10  RÉGLAGES EN JEU" Foreground="#D0D9E5" FontSize="11" Margin="0,5,0,0"/>
                     <TextBlock Text="F4  ZENIX • MODE HISTOIRE" Foreground="#D0D9E5" FontSize="11" Margin="0,5,0,0"/>
-                    <TextBlock Text="INSERT  PANNEAU PERF ZENIX" Foreground="#D0D9E5" FontSize="11" Margin="0,5,0,0"/>
+                    <TextBlock Text="INSERT  PERFS ZENIX" Foreground="#D0D9E5" FontSize="11" Margin="0,5,0,0"/>
                   </StackPanel>
                 </Border>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -4816,6 +4937,15 @@ try {
                 $rg.Freeze(); $ellipse.Fill = $rg; $ellipse.Width = $ellipse.Width * 1.3; $ellipse.Height = $ellipse.Height * 1.4; $k++
             }
         }
+    }
+    $script:Emblem=$null; $emblemPath=Join-Path $script:AppDataPath 'assets\nebula-emblem.png'
+    if(Test-Path -LiteralPath $emblemPath -PathType Leaf) {
+        try {
+            $em=New-Object System.Windows.Media.Imaging.BitmapImage
+            $em.BeginInit(); $em.CacheOption=[System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad; $em.UriSource=[Uri]::new($emblemPath,[UriKind]::Absolute); $em.EndInit(); $em.Freeze()
+            $script:Emblem=$em; $script:Window.Icon=$em
+            foreach($n in @('LogoMark','AvatarMark')) { $script:Window.FindName($n).Source=$em }
+        } catch { Write-NebulaLog ('Logo illisible : ' + $_.Exception.Message) }
     }
     $heroImage=$script:Window.FindName('HeroArt')
     $heroArtPath=Join-Path $script:AppDataPath 'assets\jason-lucia-robbery.jpg'

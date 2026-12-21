@@ -33,7 +33,8 @@ internal static class NebulaLauncherHost
                 return 0;
             }
 
-            ExtractEmbeddedArt(appRoot);
+            ExtractEmbeddedArt(appRoot, "NebulaHeroArt", "jason-lucia-robbery.jpg");
+            ExtractEmbeddedArt(appRoot, "NebulaEmblem", "nebula-emblem.png");
             ExtractEmbeddedZenixPackage(appRoot);
 
             byte[] scriptBytes;
@@ -106,9 +107,9 @@ internal static class NebulaLauncherHost
         catch { }
     }
 
-    private static void ExtractEmbeddedArt(string appRoot)
+    private static void ExtractEmbeddedArt(string appRoot, string resourceName, string fileName)
     {
-        using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("NebulaHeroArt"))
+        using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName))
         {
             if (resource == null) return;
             using (MemoryStream buffer = new MemoryStream())
@@ -116,7 +117,7 @@ internal static class NebulaLauncherHost
                 resource.CopyTo(buffer);
                 byte[] art = buffer.ToArray();
                 string assetDir = Path.Combine(appRoot, "assets");
-                string assetPath = Path.Combine(assetDir, "jason-lucia-robbery.jpg");
+                string assetPath = Path.Combine(assetDir, fileName);
                 bool write = !File.Exists(assetPath);
                 if (!write)
                 {

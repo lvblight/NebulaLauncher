@@ -1,5 +1,15 @@
 # Notes de version
 
+## 1.21.0 — nouveau look 3D et larp-more-better
+
+- **Nouveau logo** : une planète 3D à anneaux remplace le « N » (icône du programme, en-tête, photo de profil et accueil).
+- **Accueil refait** : gros bouton JOUER dans la bannière, planète qui bouge à part de l'illustration quand tu bouges la souris, cartes en relief bleu / violet / rose, barres de défilement fines à la couleur du thème.
+- **Tes moteurs** : larp-more-better 0.8.1 peut s'installer à côté de Nebula Engine en un clic. Nebula télécharge la version officielle de GitHub (228 Mo) et vérifie son empreinte SHA-256. Elle a son propre dossier : réglages, shaders et sauvegardes séparés. Les réglages Nebula et Zenix ne s'y appliquent pas.
+- **Correction de la 1.19.0** : la vérification de mémoire vidéo accusait Discord et l'overlay NVIDIA à tort. Elle se fiait à un compteur Windows faux (« 10 Go » pour Discord sur une carte de 8 Go qui n'en utilisait que 0,9 au total). Nebula lit maintenant l'occupation réelle de la carte et ne dit rien sous 1,5 Go.
+- Le garde-fou DLSS 5 précise que les 4 à 9 images par seconde viennent du grand modèle, et propose le modèle à 50 %.
+- Nouvelle option de diagnostic, coupée par défaut : mesurer ce qui coûte des FPS (`LARP_CARD_TIMES`).
+- Pour Nebula Engine 0.16.0 : la protection des textures pour cartes de 8 Go ne s'appliquait jamais avec le profil Series S; elle s'applique maintenant. Pas encore mesuré en jeu.
+
 ## 1.20.0 — météo variée de larp-more-better
 
 - Nouveau choix **Météo** dans Avancé : « Corrigée » (comme avant, par défaut) ou « Variée ». La météo variée vient de larp-more-better 0.8.1, qui l'a reprise de Beer 0.13.0. Elle ajoute plus de pluie, de brouillard, de nuages et d'orages en balade, par épisodes de 4 à 48 heures de jeu; 40 % du temps, le jeu garde sa propre météo, et les missions gardent la leur. Elle ne coûte pas de FPS. Elle demande Nebula Engine 0.15.0.
@@ -8,7 +18,7 @@
 ## 1.19.0 — libérer la mémoire vidéo
 
 - **Avant de jouer, sur une carte de 8 Go ou moins**, Nebula regarde quels programmes gardent de la mémoire de la carte graphique (les mêmes chiffres que la colonne « Mémoire GPU dédiée » du Gestionnaire des tâches). Si Discord ou l'overlay NVIDIA en gardent, il propose de les fermer avant le lancement : Oui (fermer puis lancer), Non (lancer sans rien fermer) ou Annuler. Rien n'est fermé sans ton Oui. Le navigateur est seulement nommé, jamais fermé, pour ne pas perdre tes onglets. `NEBULA_VRAM_CHECK=0` coupe cette vérification.
-- Pourquoi : sur une RTX 4060 8 Go avec Discord et l'overlay NVIDIA ouverts, Windows ne laissait que 4,9 Go de la carte au jeu au lieu d'environ 6,5. Le jeu débordait de 1,4 Go dans la mémoire du PC et tombait à 14 vraies images par seconde.
+- (Explication fausse, corrigée en 1.21.0 : Discord et l'overlay n'étaient pas la cause.) Sur une RTX 4060 8 Go avec Discord et l'overlay NVIDIA ouverts, Windows ne laissait que 4,9 Go de la carte au jeu au lieu d'environ 6,5. Le jeu débordait de 1,4 Go dans la mémoire du PC et tombait à 14 vraies images par seconde.
 - **Résolution « Auto / Comme l'écran »** : Nebula envoie maintenant la taille de ton écran (par exemple 2560×1440). Avant, il n'envoyait rien et le jeu reprenait sa propre résolution enregistrée, souvent 1920×1080, donc une image plus floue.
 - Pour Nebula Engine 0.14.0, qui libère les pipelines inutilisés sur les cartes de moins de 10 Go (environ 1,3 Go de mémoire vidéo en jeu).
 
