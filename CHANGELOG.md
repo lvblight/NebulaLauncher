@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.22.1 — un seul moteur
+
+- Retrait des boutons de la 1.22.0 qui installaient larp-more-better, VODKA et Tequila à côté, et de la carte Victory Bogdy. Nebula n'utilise qu'un moteur, Nebula Engine, qui reprend du code des autres.
+- La page s'appelle maintenant **Moteur** et montre ce que Nebula Engine reprend de chacun.
+- Si tu avais installé un de ces moteurs avec la 1.22.0, son dossier n'est pas supprimé.
+
 ## 1.22.0 — nouvelle interface et page Moteurs
 
 - **Interface refaite** : plus de contours violets partout. Cartes unies aux coins arrondis, textes blancs et gris lisibles, titres en écriture normale, menu à gauche avec un bouton Jouer toujours visible, grande illustration à l'accueil.

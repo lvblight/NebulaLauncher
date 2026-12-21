@@ -1,5 +1,9 @@
 # Kerosene changelog
 
+## 1.22.1 (2026-12-21)
+
+- No Zenix code change: version aligned with Nebula Launcher 1.22.1.
+
 ## 1.22.0 (2026-12-21)
 
 - No Zenix code change: version aligned with Nebula Launcher 1.22.0.

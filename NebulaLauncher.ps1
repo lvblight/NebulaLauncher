@@ -2763,7 +2763,7 @@ function New-CinematicBackdrop {
     $facts=Txt (([string]$script:HardwareProfile.GpuName).Replace('NVIDIA ','') + '  ·  ' + [string]$script:HardwareProfile.VramGb + ' Go de VRAM  ·  ' + $profileLabel) 14 '#D8E0E9'; $facts.Margin=[System.Windows.Thickness]::new(0,10,0,0); [void]$copy.Children.Add($facts)
     $row=New-Object System.Windows.Controls.StackPanel; $row.Orientation='Horizontal'; $row.Margin=[System.Windows.Thickness]::new(0,22,0,0)
     $play=Button 'Jouer' { Start-GameDirect } $true; $play.FontSize=18; $play.Padding=[System.Windows.Thickness]::new(46,14,46,14); $play.Margin=[System.Windows.Thickness]::new(0,0,10,0); [void]$row.Children.Add($play)
-    $other=Button 'Choisir un moteur' { Set-Page 'engines' }; $other.FontSize=14; $other.Padding=[System.Windows.Thickness]::new(22,14,22,14); $other.Margin=[System.Windows.Thickness]::new(0); [void]$row.Children.Add($other)
+    $other=Button 'Voir le moteur' { Set-Page 'engines' }; $other.FontSize=14; $other.Padding=[System.Windows.Thickness]::new(22,14,22,14); $other.Margin=[System.Windows.Thickness]::new(0); [void]$row.Children.Add($other)
     [void]$copy.Children.Add($row)
     [void]$layout.Children.Add($copy)
     return $layout
@@ -2814,76 +2814,6 @@ function Add-Tilt3D([System.Windows.FrameworkElement]$Element, [double]$Degrees 
     }.GetNewClosure())
 }
 
-# The other engines, each the official release of its own project (GPL), pinned by SHA-256 and installed in its own
-# folder with its own settings, shader cache and saves. Nothing of Nebula Engine's or of the player's is changed.
-# Config: the file that tells the engine's launcher where the game is and keeps everything inside its folder.
-$script:EngineCatalog = [ordered]@{
-    lmb = [pscustomobject]@{ Name='larp-more-better'; Version='0.8.1'; SizeMb=228; Tone='#38BDF8'; Folder='larp-more-better-0.8.1'; Launcher='larp-launcher.exe'; Core='bin\larp.exe'; Config='lmb.toml'; CanPlay=$true
-        Url='https://github.com/larp-more-better/larp-more-better/releases/download/v0.8.1/LarpMoreBetter-0.8.1.zip'; Sha='4366518eda1362ad040477a591da75699098dbb70355e000490974cc29d7c724'; Site='https://github.com/larp-more-better/larp-more-better'
-        Text='Ciel et météo variés, ombres soignées et un profil « Low-Spec 8GB » pensé pour les cartes de 8 Go.'; Saves='Tools > Import Saves & Settings' }
-    vodka = [pscustomobject]@{ Name='VODKA'; Version='0.8.1'; SizeMb=24; Tone='#F59E0B'; Folder='vodka-0.8.1'; Launcher='vodka-launcher.exe'; Core='vodka.exe'; Config='launcher-config.json'; CanPlay=$false
-        Url='https://github.com/skuza-oss/vodka/releases/download/v0.8.1/vodka-win64.zip'; Sha='e12bd35aa927ef22825e6ae130b85f83de66baf06bf6e869c755f0d3662de040'; Site='https://github.com/skuza-oss/vodka'
-        Text='Le moteur d''origine, dans sa dernière version stable. Utile pour comparer quand un bug apparaît dans Nebula.'; Saves='l''import de sauvegardes de son launcher' }
-    tequila = [pscustomobject]@{ Name='Tequila'; Version='0.5.2'; SizeMb=24; Tone='#34D399'; Folder='tequila-0.5.2'; Launcher='tequila-launcher.exe'; Core='tequila.exe'; Config='launcher-config.json'; CanPlay=$false
-        Url='https://github.com/recompdev/tequila/releases/download/v0.5.2/tequila-win64.zip'; Sha='6cca29f2337cfa8cf69cb1a0aa920eaf9bab134de718cc78cd383c5c1b7a302b'; Site='https://github.com/recompdev/tequila'
-        Text='Nebula Engine part de sa version 0.5.1. Ici, sa version 0.5.2 officielle, sans nos ajouts.'; Saves='l''import de sauvegardes de son launcher' }
-}
-function Get-EngineRoot($Engine) { return (Join-Path $script:AppDataPath ('engine\' + $Engine.Folder)) }
-function Get-EngineLauncher($Engine) {
-    $root = Get-EngineRoot $Engine; $exe = Join-Path $root $Engine.Launcher
-    if ((Test-Path -LiteralPath $exe -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $root $Engine.Core) -PathType Leaf)) { return $exe }
-    return $null
-}
-function Get-EngineConfigText($Engine) {
-    $root = Get-EngineRoot $Engine; $game = [string]$script:Config.paths.gameDir
-    if ($Engine.Config -eq 'lmb.toml') { if ($game -and $game.IndexOf([char]39) -lt 0) { return "[meta]`nschema_version = 1`ngame_dir = '$game'`n" } return '' }
-    return ([ordered]@{ paths = [ordered]@{ gameDir=$game; larpExe=(Join-Path $root $Engine.Core); dataDir=(Join-Path $root 'data'); cacheDir=(Join-Path $root 'cache') } } | ConvertTo-Json -Depth 4)
-}
-$script:EngineInstallWorker = {
-    param($Url,$Sha,$Root,$Launcher,$Core,$ConfigName,$ConfigText,$Name)
-    $ErrorActionPreference = 'Stop'
-    if (Test-Path -LiteralPath $Root) { throw "le dossier existe déjà : $Root" }
-    $parent = Split-Path -Parent $Root; New-Item -ItemType Directory -Path $parent -Force | Out-Null
-    $work = Join-Path $parent ('engine-install-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $work | Out-Null
-    try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        $zip = Join-Path $work 'download.zip'
-        $web = New-Object System.Net.WebClient; $web.Headers['User-Agent'] = 'NebulaLauncher'; $web.DownloadFile($Url,$zip); $web.Dispose()
-        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Sha) { throw "empreinte du fichier différente de celle publiée par $Name : rien n'a été installé" }
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $files = Join-Path $work 'files'; [System.IO.Compression.ZipFile]::ExtractToDirectory($zip,$files)
-        $exe = @(Get-ChildItem -LiteralPath $files -Recurse -Filter $Launcher -File | Where-Object { Test-Path -LiteralPath (Join-Path $_.DirectoryName $Core) })
-        if ($exe.Count -ne 1) { throw 'contenu inattendu de l''archive' }
-        $source = $exe[0].DirectoryName; $config = Join-Path $source $ConfigName
-        if ($ConfigText -and -not (Test-Path -LiteralPath $config)) { [IO.File]::WriteAllText($config,$ConfigText,[Text.UTF8Encoding]::new($false)) }
-        if ($ConfigName -eq 'launcher-config.json') { foreach ($d in 'data','cache') { New-Item -ItemType Directory -Path (Join-Path $source $d) -Force | Out-Null } }
-        Move-Item -LiteralPath $source -Destination $Root
-        return "$Name installé : $Root"
-    } finally { try { Remove-Item -LiteralPath $work -Recurse -Force } catch { } }
-}
-function Install-Engine([string]$Id) {
-    $e = $script:EngineCatalog[$Id]; $root = Get-EngineRoot $e; $label = $e.Name + ' ' + $e.Version
-    if ($null -ne $script:RuntimeJob) { Message 'Un téléchargement est déjà en cours.' $label 'Information'; return }
-    $free = 0; try { $free = [Math]::Round(([IO.DriveInfo]::new([IO.Path]::GetPathRoot($root))).AvailableFreeSpace / 1GB,1) } catch { }
-    if ($free -gt 0 -and $free -lt 5) { Message ("Il reste $free Go sur le disque : il en faut au moins 5 pour $label et ses shaders.") $label 'Warning'; return }
-    $nl=[Environment]::NewLine
-    $answer = [System.Windows.MessageBox]::Show($script:Window,("Télécharger $label ($($e.SizeMb) Mo) depuis sa page GitHub officielle ?" + $nl + $nl + 'Nebula vérifie son empreinte SHA-256 avant de l''installer dans son propre dossier. Ton moteur Nebula, tes réglages et tes sauvegardes ne changent pas.' + $nl + $nl + 'À savoir : il prépare ses propres shaders au premier lancement (long), et ses sauvegardes sont séparées. Pour copier les tiennes : ' + $e.Saves + '.'),$label,[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
-    if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return }
-    $ps = [PowerShell]::Create()
-    [void]$ps.AddScript($script:EngineInstallWorker.ToString()).AddArgument($e.Url).AddArgument($e.Sha).AddArgument($root).AddArgument($e.Launcher).AddArgument($e.Core).AddArgument($e.Config).AddArgument((Get-EngineConfigText $e)).AddArgument($label)
-    Start-NebulaJob $ps $label 'engines' 'Clique OUVRIR pour choisir ses réglages, puis joue depuis sa fenêtre.'
-    Set-Page 'engines'
-}
-function Start-Engine([string]$Id,[switch]$Play) {
-    $e = $script:EngineCatalog[$Id]; $exe = Get-EngineLauncher $e; if ($null -eq $exe) { return }
-    if (@(Get-GameProcess).Count -gt 0) { Message 'Le jeu tourne déjà. Ferme-le avant de changer de moteur.' $e.Name 'Warning'; return }
-    $psi = New-Object System.Diagnostics.ProcessStartInfo $exe; $psi.WorkingDirectory = (Get-EngineRoot $e); $psi.UseShellExecute = $true
-    if ($Play -and $e.CanPlay) { $psi.Arguments = '--play' }
-    [void][System.Diagnostics.Process]::Start($psi)
-    Write-NebulaLog ($e.Name + ' ' + $e.Version + ' : ' + $(if ($Play) { 'jeu lancé avec ses réglages' } else { 'fenêtre ouverte' }))
-}
-function Open-EngineFolder([string]$Id) { Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + (Get-EngineRoot $script:EngineCatalog[$Id]) + '"') }
-function Open-EngineSite([string]$Id) { Start-Process $script:EngineCatalog[$Id].Site }
 function New-EngineCard([string]$Title,[string]$Version,[string]$Tone,[string]$State,[string]$StateTone,[string]$Text,[array]$Buttons) {
     $b=New-Object System.Windows.Controls.Border; $b.Margin=[System.Windows.Thickness]::new(0,0,14,14); $b.Padding=[System.Windows.Thickness]::new(22,20,22,14); $b.CornerRadius=[System.Windows.CornerRadius]::new(16)
     $b.Background=New-CardFill $Tone 46 10
@@ -2919,29 +2849,9 @@ function New-EnginesPanel {
     [void]$s.Children.Add($g); return $s
 }
 function Page-Engines {
-    [void]$script:Stack.Children.Add((Header 'MOTEURS' 'Moteurs' 'Nebula Engine reste ton moteur principal. Les autres s''installent à côté, chacun dans son dossier, avec ses réglages, ses shaders et ses sauvegardes.'))
-    [void]$script:Stack.Children.Add((New-EngineCard 'Nebula Engine' ([string]$script:VodkaVersion) '#A879FF' 'Moteur principal' '#C4B0FF' 'Notre moteur. C''est le seul qui utilise tes réglages Nebula, Zenix et tes mods.' @((Button 'Jouer' { Start-GameDirect } $true),(Button 'Réglages' { Set-Page 'graphics' }))))
+    [void]$script:Stack.Children.Add((Header 'MOTEUR' 'Ton moteur' 'Un seul moteur : Nebula Engine. Le meilleur des autres est dedans et travaille ensemble.'))
+    [void]$script:Stack.Children.Add((New-EngineCard 'Nebula Engine' ([string]$script:VodkaVersion) '#A879FF' 'Actif' '#C4B0FF' 'Il utilise tes réglages Nebula, Zenix et tes mods.' @((Button 'Jouer' { Start-GameDirect } $true),(Button 'Réglages' { Set-Page 'graphics' }))))
     [void]$script:Stack.Children.Add((New-EnginesPanel))
-    $try=New-Object System.Windows.Controls.StackPanel; $try.Margin=[System.Windows.Thickness]::new(0,0,0,14); [void]$try.Children.Add((Txt 'Essayer un autre moteur' 18 '#F3F6FA' 'Bold')); [void]$try.Children.Add((Txt 'Les versions officielles, pour comparer. Facultatif : Nebula Engine n''en a pas besoin.' 12 '#A0ADBF')); [void]$script:Stack.Children.Add($try)
-    $g=New-Object System.Windows.Controls.Primitives.UniformGrid; $g.Columns=2
-    foreach ($id in @($script:EngineCatalog.Keys)) {
-        $e=$script:EngineCatalog[$id]; $installed=($null -ne (Get-EngineLauncher $e)); $buttons=New-Object System.Collections.ArrayList
-        $busy=($null -ne $script:RuntimeJob -and $script:RuntimeJob.Title -eq ($e.Name + ' ' + $e.Version))
-        if ($installed) {
-            if ($e.CanPlay) { [void]$buttons.Add((Button 'Jouer avec' ({ Start-Engine $id -Play }.GetNewClosure()) $true)) }
-            [void]$buttons.Add((Button 'Ouvrir' ({ Start-Engine $id }.GetNewClosure()) (-not $e.CanPlay)))
-            [void]$buttons.Add((Button 'Dossier' ({ Open-EngineFolder $id }.GetNewClosure())))
-        } else {
-            $ib=Button ('Installer (' + $e.SizeMb + ' Mo)') ({ Install-Engine $id }.GetNewClosure()) $true; if ($busy) { $ib.Content='Téléchargement…'; $ib.IsEnabled=$false }; [void]$buttons.Add($ib)
-            [void]$buttons.Add((Button 'Page officielle' ({ Open-EngineSite $id }.GetNewClosure())))
-        }
-        [void]$g.Children.Add((New-EngineCard $e.Name $e.Version $e.Tone $(if ($installed) { 'Installé' } elseif ($busy) { 'En cours' } else { 'Disponible' }) $(if ($installed) { '#4ADE80' } else { '#CBC9D6' }) $e.Text @($buttons)))
-    }
-    $radeon=[bool]$script:HardwareProfile.IsRadeon
-    $bogdy=New-EngineCard 'Victory Bogdy' '3.1.0' '#F43F5E' $(if ($radeon) { 'Pour ta Radeon' } else { 'Radeon seulement' }) $(if ($radeon) { '#4ADE80' } else { '#FF9D8F' }) $(if ($radeon) { 'Moteur réservé aux cartes AMD Radeon. Nebula ne l''installe pas : il se télécharge sur sa page officielle.' } else { 'Moteur réservé aux cartes AMD Radeon : il ne tourne pas sur ta ' + ([string]$script:HardwareProfile.GpuName).Replace('NVIDIA ','') + '.' }) @((Button 'Page officielle' { Start-Process 'https://git.victorybogdy.com/victory-bogdy/victory-bogdy' }))
-    if (-not $radeon) { $bogdy.Opacity=0.7 }
-    [void]$g.Children.Add($bogdy); [void]$script:Stack.Children.Add($g)
-    $note=Panel 16; $note.Child=(Txt 'Un seul moteur tourne à la fois. Au premier lancement, chaque moteur prépare ses propres shaders : c''est long et cela prend plusieurs Go sur le disque.' 12 '#B2BECE'); [void]$script:Stack.Children.Add($note)
 }
 
 function Page-Home {
@@ -4993,7 +4903,7 @@ try {
     $script:Window.FindName('MinBtn').Add_Click({$script:Window.WindowState='Minimized'})
     $script:Window.FindName('CloseBtn').Add_Click({$script:Window.Close()})
     $script:Window.FindName('HeaderDrag').Add_MouseLeftButtonDown({param($sender,$eventArgs) if($eventArgs.LeftButton -eq [System.Windows.Input.MouseButtonState]::Pressed){$script:Window.DragMove()}})
-    foreach($entry in @(@('home','ACCUEIL',[char]0xE80F),@('engines','MOTEURS',[char]0xEC4A),@('graphics','GRAPHIQUES',[char]0xE7F8),@('saves','SAUVEGARDES',[char]0xE74E),@('mods','MODS',[char]0xE943),@('tools','OUTILS',[char]0xE90F))) {
+    foreach($entry in @(@('home','ACCUEIL',[char]0xE80F),@('engines','MOTEUR',[char]0xEC4A),@('graphics','GRAPHIQUES',[char]0xE7F8),@('saves','SAUVEGARDES',[char]0xE74E),@('mods','MODS',[char]0xE943),@('tools','OUTILS',[char]0xE90F))) {
         $name=$entry[0]; $button=Button $entry[1] {}
         $navContent=New-Object System.Windows.Controls.StackPanel; $navContent.Orientation='Horizontal'
         $navIcon=New-Object System.Windows.Controls.TextBlock; $navIcon.Text=[string]$entry[2]; $navIcon.FontFamily=[System.Windows.Media.FontFamily]::new('Segoe MDL2 Assets'); $navIcon.FontSize=15; $navIcon.Margin=[System.Windows.Thickness]::new(0,0,12,0); $navIcon.VerticalAlignment='Center'
