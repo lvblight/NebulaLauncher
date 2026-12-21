@@ -123,6 +123,26 @@ extern const char* const kWeaponSetNames[];
 extern const int kWeaponSetCount;
 }  // namespace game
 
+// The Modern style's pictures, painted by Zenix itself (skin.cpp). get(): a texture id, or -1 until it's ready.
+namespace skin {
+enum Kind : int { Corner0, Corner1, Corner2, Corner3, Header, Selection, Emblem, Icon };
+enum IconId : int { NoIcon, Player, Weapons, Vehicle, Teleport, Spawner, World, Npc, Visuals, Camera, Mission, Police, Lab, Addons,
+                    Settings, Star, Clock, Search, Profile, Plus };
+int get(Kind kind, int w, int h, int r, uint32_t c1, uint32_t c2 = 0);  // Icon: r is the IconId
+void tick();
+}  // namespace skin
+
+// Quick Access: favorites, search, recently used, option profiles (quick.cpp).
+namespace quick {
+void load();
+int buildMenu();
+void used(int menu, const ui::Item& it);
+bool isFavorite(int menu, const ui::Item& it);
+void toggleFavorite(int menu, int index);
+void askSearch();
+void saveProfile(int n);
+}  // namespace quick
+
 // ============================================================================================
 //  feature modules: each builds its menu and runs per-frame work
 // ============================================================================================
@@ -571,6 +591,12 @@ void eachKey(const std::function<void(const std::string&)>& fn);  // every savea
 void pageBuilt(int id);   // a dynamic page built its rows (ui.cpp): the first build gives their defaults
 void forget();            // Settings > Forget Remembered Options
 int count();              // remembered options in settings.ini
+// Option Profiles (quick.cpp): every option's value under a name, in Zenix\\profiles.ini.
+constexpr int kProfiles = 5;
+int saveProfile(int n, const std::string& name);  // how many options it holds: those not at their default
+void applyProfile(int n);
+int profileSize(int n);                           // -1: empty
+std::string profileName(int n);
 void tick(double now);
 }  // namespace remember
 namespace selftest  { void tick(double now); }

@@ -45,6 +45,11 @@ const Accent kAccents[] = {
     {"Miami Mint", 0x3CF5BEFF, 0x2EE6FFFF},
     {"Christmas (Limited)", 0xFF3B4EFF, 0x34D67AFF},  // holiday edition: red-green banner, snow, candy-cane title bar
     {"Zenix Pulse", 0x59D8C8FF, 0x8B83FFFF},
+    {"Midnight Blue", 0x5B9DFFFF, 0x8F6BFFFF},
+    {"Emerald", 0x34D399FF, 0xA3E635FF},
+    {"Ruby", 0xFF4D6DFF, 0xFF9A5AFF},
+    {"Royal Gold", 0xF5C451FF, 0xFF8A5BFF},
+    {"Graphite", 0xC9D1E0FF, 0x7F8BA3FF},
 };
 
 // Everything a theme file (Kerosene\themes\*.ini) can set. X(variable, default, key in the theme file).
@@ -80,8 +85,9 @@ constexpr float CapCentre = 0.74f;
 }  // namespace th
 }  // namespace
 
-const char* const kAccentNames[] = {"Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)", "Zenix Pulse"};
-const int kAccentCount = 7;
+const char* const kAccentNames[] = {"Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)", "Zenix Pulse",
+                                    "Midnight Blue", "Emerald", "Ruby", "Royal Gold", "Graphite"};
+const int kAccentCount = 12;
 const int kChristmasAccent = 5;
 
 // ---- custom themes: Kerosene\themes\*.ini (see themes\README.txt) ----
@@ -160,7 +166,7 @@ bool fileTime(const std::wstring& p, FILETIME* t) {
 }
 
 // Build th:: and the accents for settings.accent: a built-in theme, or a file in themes\.
-void applyTheme() {
+void applyThemeBase() {
     const int idx = settings.accent;
 #define X(v, d, k) th::v = d;
     KEROSENE_THEME_COLORS(X)
@@ -242,6 +248,16 @@ void applyTheme() {
         util::log("theme: %s (%s) applied", ct.name.c_str(), ct.file.c_str());
     }
 }
+// The theme, then the player's own Menu Size and Rows Shown, as many rows as the screen has room for.
+void applyTheme() {
+    applyThemeBase();
+    const float k = settings.scale;
+    for (float* t : {&th::BannerH, &th::TitleH, &th::CrumbH, &th::RowH, &th::FooterRowH, &th::TextTitle, &th::TextRow, &th::TextDesc,
+                     &th::TextSmall, &th::TextFooter}) *t *= k;
+    if (settings.rows != 11) th::MaxVisible = settings.rows;
+    const float room = 1.f - settings.y - th::BannerH - th::TitleH - th::CrumbH - 0.17f * k;
+    th::MaxVisible = std::max(4, std::min(th::MaxVisible, int(room / std::max(0.01f, th::RowH))));
+}
 void ensureTheme() {
     if (g_applied != settings.accent) applyTheme();
 }
@@ -322,6 +338,7 @@ int reloadThemes() {
     refreshThemeLists(themeNames());
     return int(g_custom.size());
 }
+void restyle() { g_applied = -1; }
 uint32_t accent() { ensureTheme(); return g_acc; }
 uint32_t accent2() { ensureTheme(); return g_acc2; }
 
@@ -640,6 +657,7 @@ void open() {
     g_snap = true;
 }
 namespace {
+bool g_pickFavorite = false;           // the pick is Quick Access's (Add a Favorite), not Key Bindings'
 std::function<void(int, int)> g_pick;  // pickRow (Key Bindings): the next Enter / A on a row picks it instead of running it
 }  // namespace
 void close() {
@@ -647,7 +665,7 @@ void close() {
     g_blockLinger = true;
     if (g_pick) {
         g_pick = nullptr;
-        util::notify("Key binding cancelled");
+        util::notify(g_pickFavorite ? "No favorite added" : "Key binding cancelled");
     }
 }
 bool isOpen() { return g_open; }
@@ -1038,7 +1056,15 @@ int bindKeyFromName(const std::string& name) {
     return 0;
 }
 
-void pickRow(std::function<void(int, int)> done) { g_pick = std::move(done); }
+void pickRow(std::function<void(int, int)> done, bool favorite) { g_pick = std::move(done); g_pickFavorite = favorite; }
+void goTo(int menu, int index) {
+    if (menu < 0 || menu >= menuCount()) return;
+    if (!g_open) open();
+    if (currentMenu() != menu) push(menu);
+    g_nav.back().sel = index;
+    clampScroll(g_nav.back(), int(get(menu).items.size()));
+    g_snap = true;
+}
 bool pickingRow() { return bool(g_pick); }
 void cancelPick() { g_pick = nullptr; }
 
@@ -1579,6 +1605,7 @@ float advanceEm(uint32_t cp) {
     if (cp >= 32 && cp <= 126) return kAdvance[cp - 32];
     if (wideCp(cp)) return 1.0f;
     switch (cp) {
+        case 0x2190: case 0x2192: return 1.0f;  // arrows
         case 0x2026: return 0.852f;  // ...
         case 0x2014: return 1.0f;
         case 0x2013: return 0.5f;
@@ -1887,6 +1914,7 @@ void navigate() {
             return;
         }
         if (it.adjustable()) {
+            if (g_btn[B_LEFT].pressed || g_btn[B_RIGHT].pressed) quick::used(f.menu, it);
             // One of the two: an adjustment may refresh the page, and `it` is gone after that.
             if (g_btn[B_LEFT].fired) adjust(it, -1);
             else if (g_btn[B_RIGHT].fired) adjust(it, +1);
@@ -1903,7 +1931,12 @@ void navigate() {
             done(f.menu, f.sel);
             return;
         }
-        if (g_btn[B_SELECT].pressed) { activate(items[size_t(f.sel)]); return; }  // may push / pop
+        if (g_btn[B_SELECT].pressed) {  // may push / pop
+            quick::used(f.menu, it);
+            activate(items[size_t(f.sel)]);
+            return;
+        }
+        if (g_pressedNow['F'] && !g_pick) { quick::toggleFavorite(f.menu, f.sel); return; }
     }
     if (g_btn[B_BACK].pressed) pop();
 }
@@ -2304,15 +2337,393 @@ void edges(float x, float y, float w, float bh) {
 }
 }  // namespace xmas
 
+// The selected row's description in lines `descW` wide, and their size.
+const std::vector<std::string>& descLines(const Item* cur, float descW, float room, float* size) {
+    std::string desc = cur ? cur->desc : i18n::tr("Nothing here yet.");
+    if (cur && tagsOn() && thisVersion(cur->newIn)) desc = util::fmt(i18n::tr("New in %s.").c_str(), cur->newIn) + " " + desc;
+    if (cur && cur->badge == Badge::Exp)
+        desc += settings.experimental ? "  [" + i18n::tr("EXP: built on natives not yet checked in game") + "]"
+                                       : "  [" + i18n::tr("EXP: locked, see Settings") + "]";
+    if (jobs::busy()) desc = i18n::tr("Working: ") + i18n::tr(jobs::current()) + "...   " + desc;
+    // Every line of it, never cut with "..." (0.11.0): the box grows to the text. If it would run past the bottom of the
+    // screen (under the footer), the text gets a little smaller, down to 80%, and if even that is too tall it's all shown
+    // anyway. Wrapped once per text, width and room, not every frame.
+    static std::string s_descKey;
+    static float s_descW = -1.f, s_descRoom = -1.f, s_descSize = 0.f;
+    static std::vector<std::string> s_lines;
+    if (desc != s_descKey || descW != s_descW || std::fabs(room - s_descRoom) > 0.002f) {
+        for (const float k : {1.f, 0.93f, 0.87f, 0.8f}) {
+            s_descSize = th::TextDesc * k;
+            s_lines = wrap(desc, descW, s_descSize, size_t(-1));
+            if (PY(12) + s_descSize * 1.38f * float(std::max<size_t>(s_lines.size(), 1)) <= room) break;
+        }
+        s_descKey = desc;
+        s_descW = descW;
+        s_descRoom = room;
+    }
+    *size = s_descSize;
+    return s_lines;
+}
+
+// ---- The Modern style ------------------------------------------------------------------------------------------------
+// Rounded panels, page icons, pill switches, sliders with a knob, key caps in the footer. Its pictures come from skin.cpp,
+// painted at the size and colour in use; until one is ready (a frame or two) a plain rectangle stands in. Sizes are in
+// pixels of a 1080-line screen (U), so it looks the same at every resolution. The theme's colours apply. The Christmas
+// theme, and theme files with pictures of their own, keep the Classic drawing they were made for.
+bool modernLook() {
+    return settings.style == 0 && settings.accent != kChristmasAccent && g_look.logo < 0 && g_look.banner < 0 && g_look.background < 0 &&
+           g_look.selection < 0 && g_look.description < 0 && g_look.footer < 0;
+}
+float UY(float v) { return std::max(1.f, std::round(v * settings.scale * g_winH / 1080.f)) / g_winH; }
+float UX(float v) { return std::max(1.f, std::round(v * settings.scale * g_winH / 1080.f)) / g_winW; }
+
+// A picture of the skin, by the role it plays: while a new size or colour is painted, the last one of that role shows.
+int skinTex(int role, skin::Kind k, int w, int h, int r, uint32_t c1, uint32_t c2 = 0) {
+    static std::map<int, int> last;
+    const int t = skin::get(k, w, h, r, c1, c2);
+    if (t >= 0) return last[role] = t;
+    const auto it = last.find(role);
+    return it == last.end() ? -1 : it->second;
+}
+// A rounded rectangle of one colour. corners: 1 top left, 2 top right, 4 bottom right, 8 bottom left.
+void card(float x, float y, float w, float h, float r, uint32_t c, int corners = 15) {
+    const float x0 = SnapX(x), y0 = SnapY(y), x1 = std::max(SnapX(x + w), x0 + PX(1)), y1 = std::max(SnapY(y + h), y0 + PY(1));
+    const int px = std::max(1, int(std::min({r * settings.scale * g_winH / 1080.f, (x1 - x0) * g_winW * 0.5f, (y1 - y0) * g_winH * 0.5f})));
+    const float rx = PX(float(px)), ry = PY(float(px));
+    int t[4];
+    bool ok = (c & 0xFF) != 0;
+    for (int i = 0; i < 4 && ok; ++i) {
+        t[i] = corners & (1 << i) ? skin::get(skin::Kind(skin::Corner0 + i), px, px, 0, c) : -1;
+        if ((corners & (1 << i)) && t[i] < 0) ok = false;
+    }
+    if (!ok) return rect(x0, y0, x1 - x0, y1 - y0, c);
+    if (y1 - y0 > ry * 2.f + PY(0.5f)) rect(x0, y0 + ry, x1 - x0, y1 - y0 - ry * 2.f, c);
+    auto band = [&](float by, int left, int right) {
+        const float l = (corners & left) ? x0 + rx : x0, e = (corners & right) ? x1 - rx : x1;
+        if (e - l > PX(0.5f)) rect(l, by, e - l, ry, c);
+    };
+    band(y0, 1, 2);
+    band(y1 - ry, 8, 4);
+    const float cx[4] = {x0, x1 - rx, x1 - rx, x0}, cy[4] = {y0, y0, y1 - ry, y1 - ry};
+    for (int i = 0; i < 4; ++i)
+        if (t[i] >= 0) drawImage(t[i], cx[i], cy[i], rx, ry, g_alpha);
+}
+void icon(int id, float cx, float cy, float size, uint32_t c, float opacity = 1.f) {
+    const int px = std::max(8, int(std::round(size * settings.scale * g_winH / 1080.f)));
+    const int t = skin::get(skin::Icon, px, px, id, c | 0xFF);
+    if (t >= 0) drawImage(t, SnapX(cx - PX(px * 0.5f)), SnapY(cy - PY(px * 0.5f)), PX(float(px)), PY(float(px)), g_alpha * opacity);
+}
+int iconOf(const Item& it) {
+    if (it.type != Type::Link || it.target < 0 || it.target >= int(g_menus.size())) return skin::NoIcon;
+    static const std::map<std::string, int> kIcons = {
+        {"player", skin::Player}, {"weapons", skin::Weapons}, {"vehicle_options", skin::Vehicle}, {"teleport", skin::Teleport},
+        {"spawner", skin::Spawner}, {"world", skin::World}, {"npc_inspector", skin::Npc}, {"Visuals", skin::Visuals},
+        {"creator_freecam", skin::Camera}, {"mission", skin::Mission}, {"police", skin::Police}, {"mobile_lab", skin::Lab},
+        {"addons", skin::Addons}, {"menu_settings", skin::Settings}, {"quick_access", skin::Star}, {"quick_recent", skin::Clock},
+        {"quick_search", skin::Search}, {"quick_profiles", skin::Profile}};
+    const auto at = kIcons.find(pageName(it.target));
+    return at == kIcons.end() ? int(skin::NoIcon) : at->second;
+}
+
+// The right side of a row; returns where the label must end.
+float drawValueModern(const Item& it, float right, float cy, bool sel) {
+    const uint32_t acc = accent(), dim = sel ? th::Text : th::TextDim;
+    float end = right;
+    auto tag = [&](const std::string& s, uint32_t c) {
+        const float tw = estW(s, th::TextFooter) + UX(12), h = UY(17);
+        card(end - tw, cy - h * 0.5f, tw, h, 5, WithA(c, 0x30));
+        text(s, end - tw * 0.5f, cy, th::TextFooter, c, 1);
+        end -= tw + UX(8);
+    };
+    if (it.badge == Badge::NA) {
+        tag(i18n::tr("N/A"), th::NA);
+        return end;
+    }
+    switch (it.type) {
+    case Type::Toggle: {
+        const bool on = *it.b;
+        const float tw = UX(36), h = UY(20), k = UY(14), kw = UX(14);
+        card(right - tw, cy - h * 0.5f, tw, h, 10, on ? WithA(th::On, 0xD8) : 0xFFFFFF24);
+        card(on ? right - kw - UX(3) : right - tw + UX(3), cy - k * 0.5f, kw, k, 7, on ? 0xFFFFFFFF : 0xC9C3D6FF);
+        end = right - tw - UX(10);
+        break;
+    }
+    case Type::Int:
+    case Type::Float: {
+        const std::string v = valueText(it);
+        const float vw = std::max(UX(58), estW(v, th::TextSmall)), bw = UX(92), bx = right - vw - UX(10) - bw, t = std::max(0.f, std::min(1.f, fraction(it)));
+        text(v, right, cy, th::TextSmall, sel ? th::TextSel : th::Text, 2);
+        card(bx, cy - UY(4) * 0.5f, bw, UY(4), 2, 0xFFFFFF26);
+        if (t > 0.01f) card(bx, cy - UY(4) * 0.5f, bw * t, UY(4), 2, acc);
+        const float k = UY(12), kw = UX(12);
+        card(bx + (bw - kw) * t, cy - k * 0.5f, kw, k, 6, sel ? 0xFFFFFFFF : acc);
+        end = bx - UX(12);
+        break;
+    }
+    case Type::List: {
+        const float bw = std::min(UX(196), settings.width * settings.scale * 0.46f), h = UY(25), bx = right - bw;
+        card(bx, cy - h * 0.5f, bw, h, 8, sel ? 0x00000055 : 0xFFFFFF12);
+        text("\xE2\x80\xB9", bx + UX(9), cy, th::TextRow, sel ? acc : th::TextMuted, 0);
+        text("\xE2\x80\xBA", right - UX(9), cy, th::TextRow, sel ? acc : th::TextMuted, 2);
+        text(fit(valueText(it), bw - UX(44), th::TextSmall), bx + bw * 0.5f, cy, th::TextSmall, sel ? th::TextSel : th::Text, 1);
+        end = bx - UX(10);
+        break;
+    }
+    case Type::Link: {
+        text("\xE2\x80\xBA", right - UX(3), cy, th::TextRow * 1.15f, sel ? acc : th::TextMuted, 2);
+        end = right - UX(18);
+        const std::string v = it.value ? it.value() : std::string();
+        if (!v.empty()) {
+            text(v, end, cy, th::TextSmall, dim, 2);
+            end -= estW(v, th::TextSmall) + UX(8);
+        }
+        break;
+    }
+    case Type::Action:
+    case Type::Info: {
+        std::string v = it.value ? it.value() : std::string();
+        if (!v.empty()) {
+            v = fit(v, th::ListBoxW * settings.scale + UX(20), th::TextSmall);
+            text(v, right, cy, th::TextSmall, dim, 2);
+            end = right - estW(v, th::TextSmall) - UX(8);
+        }
+        break;
+    }
+    }
+    if (it.badge == Badge::Exp) tag(i18n::tr("EXP"), th::Exp);
+    return end;
+}
+
+// The footer's keys: "Enter: Select" is a key cap and a word.
+struct Hint { std::string cap, label; bool on; };
+Hint hintOf(const std::string& s, bool on, const char* cap = nullptr) {
+    size_t at = s.find(':'), n = 1;
+    const size_t wide = s.find("\xEF\xBC\x9A");  // a full-width colon (Chinese)
+    if (wide != std::string::npos && (at == std::string::npos || wide < at)) at = wide, n = 3;
+    if (at == std::string::npos) return {cap ? cap : "", s, on};
+    std::string c = util::trim(s.substr(0, at));
+    while (c.size() > 2 && c.compare(c.size() - 2, 2, "\xC2\xA0") == 0) c.resize(c.size() - 2);  // French puts a no-break space there
+    return {cap ? cap : c, util::trim(s.substr(at + n)), on};
+}
+
+void drawModern(float x, float w) {
+    const uint32_t acc = accent(), acc2 = accent2();
+    const uint32_t panel = WithA(th::Panel, uint32_t(255.f * settings.opacity)), selc = th::Sel ? th::Sel : acc;
+    Frame& f = g_nav.back();
+    Menu& m = get(f.menu);
+    const int n = int(m.items.size());
+    const float top = SnapY(settings.y), pad = UX(10);
+    float y = top;
+
+    // 1. Header: painted in one picture; the mark, the name, the version.
+    const float headH = SnapY(y + th::BannerH) - y;
+    const int hw = int(std::round(w * g_winW)), hh = int(std::round(headH * g_winH));
+    const int head = skinTex(0, skin::Header, hw, hh, int(16.f * settings.scale * g_winH / 1080.f), acc | 0xFF, acc2 | 0xFF);
+    if (head >= 0) drawImage(head, x, y, w, headH, g_alpha);
+    else rect(x, y, w, headH, th::BannerBottom);
+    const float hcy = y + headH * 0.5f;
+    float hx = x + UX(20);
+    if (settings.showLogo) {
+        const float e = std::min(UY(46), headH * 0.62f);
+        const int epx = std::max(8, int(std::round(e * g_winH)));
+        const int em = skinTex(1, skin::Emblem, epx, epx, 0, acc | 0xFF, acc2 | 0xFF);
+        if (em >= 0) drawImage(em, SnapX(hx), SnapY(hcy - e * 0.5f), PX(float(epx)), PY(float(epx)), g_alpha);
+        hx += PX(float(epx)) + UX(14);
+    }
+    text("ZENIX", hx, hcy - (g_look.site ? UY(8) : 0.f), 0.0300f * settings.scale, 0xFFFFFFFF, 0);
+    if (g_look.site) text("STORY MODE", hx + UX(1), hcy + UY(16), th::TextFooter, WithA(LerpColor(acc, 0xFFFFFFFF, 0.45f), 0xE0), 0);
+    if (g_look.version) {
+        const uint32_t vc = settings.versionState == 1 ? 0x5BE38AFF : settings.versionState == 2 ? 0xFF5468FF : 0xFFFFFFD0;
+        const std::string v = "v" KEROSENE_VERSION_STRING;
+        const float vw = estW(v, th::TextFooter) + UX(16), vh = UY(21);
+        card(x + w - UX(16) - vw, hcy - vh * 0.5f, vw, vh, 7, 0x00000060);
+        text(v, x + w - UX(16) - vw * 0.5f, hcy, th::TextFooter, vc, 1);
+    }
+    y += headH;
+
+    // 2. Title: the page, where it is, and how far down the list you are.
+    const float titleH = th::TitleH + th::CrumbH;
+    rect(x, y, w, titleH, panel);
+    const std::string count = util::fmt("%d / %d", n > 0 ? f.sel + 1 : 0, n);
+    const float cw = estW(count, th::TextFooter) + UX(16), ch = UY(21), tcy = y + titleH * 0.5f;
+    card(x + w - UX(16) - cw, tcy - ch * 0.5f, cw, ch, 7, 0xFFFFFF12);
+    text(count, x + w - UX(16) - cw * 0.5f, tcy, th::TextFooter, th::TextDim, 1);
+    const bool nested = g_nav.size() > 1;
+    const float titleW = w - UX(20) - UX(26) - cw;
+    const std::string title = nested ? i18n::tr(m.title) : i18n::tr("Main Menu");
+    const bool crumb = nested || !m.filter.empty();
+    text(fit(title, titleW, th::TextTitle), x + UX(20), crumb ? tcy + UY(9) : tcy, th::TextTitle, th::TextSel, 0);
+    if (crumb) {
+        std::string path;  // the pages above this one
+        for (size_t i = 0; i + 1 < g_nav.size(); ++i)
+            path += (i ? "  \xE2\x80\xBA  " : "") + (i == 0 ? std::string("Zenix") : i18n::tr(get(g_nav[i].menu).title));
+        if (!m.filter.empty()) path += (path.empty() ? "\"" : "  \xE2\x80\xBA  \"") + m.filter + "\"";
+        text(fit(path, titleW, th::TextFooter), x + UX(20), tcy - UY(14), th::TextFooter, m.filter.empty() ? th::TextDim : acc2, 0);
+    }
+    y += titleH;
+
+    // 3. Rows
+    const int vis = std::min(n, th::MaxVisible);
+    const float listH = float(std::max(vis, 1)) * th::RowH + UY(6);
+    const bool scroll = n > th::MaxVisible;
+    rect(x, y, w, listH, panel);
+    // A page slides in a little from the side it lies on.
+    static int s_menu = -1;
+    static size_t s_depth = 0;
+    static double s_at = -1.0;
+    static float s_from = 0.f;
+    if (f.menu != s_menu || g_nav.size() != s_depth) {
+        s_from = g_nav.size() < s_depth ? -1.f : 1.f;
+        s_at = s_menu < 0 ? -1.0 : util::now();
+        s_menu = f.menu;
+        s_depth = g_nav.size();
+    }
+    const float pt = settings.anim ? std::max(0.f, std::min(1.f, float((util::now() - s_at) / 0.13))) : 1.f, pe = 1.f - (1.f - pt) * (1.f - pt);
+    const float slide = s_from * UX(18) * (1.f - pe), whole = g_alpha;
+    if (n == 0) {
+        text(i18n::tr(m.filter.empty() ? "(empty)" : "(no matches)"), x + w * 0.5f, y + th::RowH * 0.5f, th::TextRow, th::TextDim, 1);
+    } else {
+        const float inW = w - pad * 2.f - (scroll ? UX(8) : 0.f), rowH = th::RowH - UY(2);
+        const float hy = SnapY(y + g_hl * th::RowH + UY(1));
+        const int sw = int(std::round(inW * g_winW)), sh = int(std::round(rowH * g_winH));
+        const int st = skinTex(2, skin::Selection, sw, sh, int(9.f * settings.scale * g_winH / 1080.f), selc | 0xFF, acc2 | 0xFF);
+        if (st >= 0) drawImage(st, SnapX(x + pad), hy, PX(float(sw)), PY(float(sh)), g_alpha);
+        else rect(x + pad, hy, inW, rowH, WithA(selc, 0x40));
+        g_alpha = whole * (0.25f + 0.75f * pe);
+        bool icons = false;
+        if (settings.icons)
+            for (const Item& it : m.items)
+                if (iconOf(it) != skin::NoIcon) { icons = true; break; }
+        const float right = x + pad + inW - UX(12) + slide;
+        for (int i = 0; i < vis; ++i) {
+            const int idx = f.top + i;
+            const Item& it = m.items[size_t(idx)];
+            const bool sel = idx == f.sel;
+            const float cy = y + (float(i) + 0.5f) * th::RowH;
+            float lx = x + pad + UX(16) + slide;
+            if (icons) {
+                const int ic = iconOf(it);
+                if (ic != skin::NoIcon) icon(ic, lx + UX(9), cy, 19, sel ? 0xFFFFFFFF : LerpColor(acc, 0xFFFFFFFF, 0.25f), sel ? 1.f : 0.85f);
+                else if (it.type == Type::Action) icon(skin::Plus, lx + UX(9), cy, 15, th::TextDim);
+                lx += UX(30);
+            }
+            const float end = drawValueModern(it, right, cy, sel);
+            uint32_t c = it.badge == Badge::NA ? th::TextMuted : sel ? th::TextSel : th::Text;
+            if (it.type == Type::Info && !sel) c = th::TextDim;
+            const bool linkTarget = it.type == Type::Link && it.target >= 0 && it.target < int(g_menus.size());
+            const bool pill = rowIsNew(f.menu, it) || (linkTarget && pageIsNew(it.target));
+            const bool dot = !pill && linkTarget && tagsOn() && pageHasNewInside(it.target);
+            const bool star = quick::isFavorite(f.menu, it);
+            const uint32_t newCol = th::New ? th::New : acc;
+            const std::string newTxt = pill ? i18n::tr("NEW") : std::string();
+            const float tagW = (pill ? estW(newTxt, th::TextFooter) + UX(18) : dot ? UX(14) : 0.f) + (star ? UX(20) : 0.f);
+            const std::string shown = fit(it.label, end - lx - tagW, th::TextRow);
+            text(shown, lx, cy, th::TextRow, c, 0);
+            float after = lx + estW(shown, th::TextRow) + UX(7);
+            if (star) { icon(skin::Star, after + UX(6), cy, 12, 0xFFC94DFF); after += UX(20); }
+            if (pill) {
+                const float tw = estW(newTxt, th::TextFooter) + UX(11), h = UY(17);
+                card(after, cy - h * 0.5f, tw, h, 5, WithA(newCol, 0x3C));
+                text(newTxt, after + tw * 0.5f, cy, th::TextFooter, sel ? th::TextSel : newCol, 1);
+            } else if (dot) card(after, cy - UY(6) * 0.5f, UX(6), UY(6), 3, newCol);
+        }
+        g_alpha = whole;
+        if (scroll) {
+            const float tx = x + w - UX(10), ty = y + UY(4), tH = listH - UY(10), sbw = UX(4);
+            const float thumbH = std::max(UY(24), tH * float(vis) / float(n));
+            card(tx, ty, sbw, tH, 2, 0xFFFFFF14);
+            card(tx, ty + (tH - thumbH) * float(f.top) / float(n - vis), sbw, thumbH, 2, acc);
+        }
+    }
+    y += listH;
+
+    // 4. What the row does
+    const Item* cur = n > 0 ? &m.items[size_t(f.sel)] : nullptr;
+    const float footH = settings.showHints ? UY(62) : UY(12);
+    const float room = 1.f - PY(6) - footH - y - UY(12);
+    float size = 0.f;
+    const std::vector<std::string>& lines = descLines(cur, w - pad * 2.f - UX(30), room, &size);
+    const float lineH = size * 1.38f, boxH = UY(16) + lineH * float(std::max<size_t>(lines.size(), 1)), descH = boxH + UY(8);
+    rect(x, y, w, descH, panel);
+    card(x + pad, y + UY(4), w - pad * 2.f, boxH, 10, 0xFFFFFF0E);
+    card(x + pad + UX(8), y + UY(12), UX(3), boxH - UY(16), 1, acc2);
+    for (size_t i = 0; i < lines.size(); ++i)
+        text(lines[i], x + pad + UX(20), y + UY(12) + lineH * (float(i) + 0.5f), size, LerpColor(th::TextDim, th::Text, 0.45f), 0);
+    y += descH;
+
+    // 5. Keys
+    card(x, y, w, footH, 16, panel, 12);
+    if (settings.showHints) {
+        const bool adj = cur && cur->adjustable(), pickLink = g_pick && cur && cur->type == Type::Link;
+        const bool alternate = cur && (bool(cur->onRight) || pickLink), page = !adj && !alternate && n > th::MaxVisible;
+        const std::string pickRowText = g_pickFavorite ? "Enter: Add This Row" : "Enter: Bind This Row";
+        const std::string rightHint = pickLink ? std::string(g_pickFavorite ? "Add This Page" : "Bind This Page") : cur ? cur->rightHint : std::string();
+        std::vector<Hint> hints;
+        const bool side = adj || page || alternate;
+        if (!g_usingPad) {
+            hints.push_back(hintOf(i18n::tr("Up/Down: Navigate"), true, "\xE2\x86\x91\xE2\x86\x93"));
+            if (alternate) hints.push_back({"\xE2\x86\x92", i18n::tr(rightHint), true});
+            else hints.push_back(hintOf(i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust"), side, "\xE2\x86\x90\xE2\x86\x92"));
+            hints.push_back({"F", i18n::tr(cur && quick::isFavorite(f.menu, *cur) ? "Remove favorite" : "Favorite"), cur && runnable(*cur)});
+            hints.push_back(hintOf(i18n::tr(g_pick ? pickRowText : "Enter: Select"), true));
+            Hint back = hintOf(i18n::tr("Backspace / -: Back"), true);
+            back.cap = back.cap.substr(0, back.cap.find(" /"));  // the key itself; - and Num 0 work too
+            hints.push_back(back);
+            hints.push_back({keyName(hotkey(Hotkey::Menu)), i18n::tr("Close"), true});
+        } else {
+            const int fam = util::padFamily();
+            hints.push_back(hintOf(i18n::tr("D-Pad: Navigate"), true, "\xE2\x86\x91\xE2\x86\x93"));
+            if (alternate) hints.push_back({"\xE2\x86\x92", i18n::tr(rightHint), true});
+            else hints.push_back(hintOf(i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust"), side, "\xE2\x86\x90\xE2\x86\x92"));
+            hints.push_back(hintOf(i18n::tr(g_pick ? (g_pickFavorite ? "A: Add This Row" : "A: Bind This Row") : "A: Select"), true, fam == 1 ? "\xE2\x9C\x95" : fam == 2 ? "B" : "A"));
+            hints.push_back(hintOf(i18n::tr("B: Back"), true, fam == 1 ? "\xE2\x97\x8B" : fam == 2 ? "A" : "B"));
+            hints.push_back({padComboName(padCombo(Hotkey::Menu)), i18n::tr("Close"), true});
+        }
+        // Three a line, each in its own column, so nothing jumps as the rows change.
+        const float colW = (w - pad * 2.f - UX(8)) / 3.f, capH = UY(20);
+        for (size_t i = 0; i < hints.size(); ++i) {
+            const Hint& t = hints[i];
+            const float cx = x + pad + UX(6) + colW * float(i % 3), cy = y + UY(17) + UY(26) * float(i / 3), a = g_alpha;
+            if (!t.on) g_alpha *= 0.4f;
+            const float capW = std::max(UX(22), estW(t.cap, th::TextFooter * 0.94f) + UX(11));
+            card(cx, cy - capH * 0.5f, capW, capH, 5, 0xFFFFFF1C);
+            text(t.cap, cx + capW * 0.5f, cy, th::TextFooter * 0.94f, th::Text, 1);
+            text(fit(t.label, colW - capW - UX(9), th::TextFooter), cx + capW + UX(6), cy, th::TextFooter, th::TextDim, 0);
+            g_alpha = a;
+        }
+    }
+    y += footH;
+
+    // 6. Text entry over the list
+    if (g_text.active) {
+        const float bx = x + UX(16), bw = w - UX(32), bh = UY(118), by = top + th::BannerH + UY(30);
+        card(x, top + th::BannerH, w, y - top - th::BannerH, 16, 0x06040CB4, 12);
+        card(bx - PX(1), by - PY(1), bw + PX(2), bh + PY(2), 13, acc);
+        card(bx, by, bw, bh, 12, 0x15111FFF);
+        text(fit(g_text.prompt, bw - UX(32), th::TextSmall), bx + UX(16), by + UY(20), th::TextSmall, th::TextDim, 0);
+        card(bx + UX(14), by + UY(38), bw - UX(28), UY(38), 9, 0xFFFFFF12);
+        const bool caret = std::fmod(util::now(), 1.0) < 0.55;
+        text(fit(g_text.value, bw - UX(56), th::TextRow) + (caret ? "|" : " "), bx + UX(26), by + UY(57), th::TextRow, th::TextSel, 0);
+        text(i18n::tr("Type, Enter to save, Esc to cancel"), bx + UX(16), by + UY(96), th::TextFooter, th::TextDim, 0);
+    }
+}
+
 void drawMenu() {
     if (g_nav.empty()) return;
     ensureTheme();
     watchTheme();
+    skin::tick();
     const uint32_t acc = accent(), acc2 = accent2();
     const uint32_t selc = th::Sel ? th::Sel : acc;
     const float ease = 1.f - (1.f - g_fade) * (1.f - g_fade);
     g_alpha = ease;
-    const float x = settings.x - (1.f - ease) * 0.015f, w = settings.width;
+    const float w = SnapX(std::min(0.50f, settings.width * settings.scale));  // kept on the screen
+    const float x = SnapX(std::max(0.f, std::min(settings.x, 0.995f - w)) - (1.f - ease) * 0.015f);
+    if (modernLook()) {
+        drawModern(x, w);
+        g_alpha = 1.f;
+        return;
+    }
     float y = settings.y;
     Frame& f = g_nav.back();
     Menu& m = get(f.menu);
@@ -2472,33 +2883,10 @@ void drawMenu() {
 
     // 5. Description
     const Item* cur = n > 0 ? &m.items[size_t(f.sel)] : nullptr;
-    std::string desc = cur ? cur->desc : i18n::tr("Nothing here yet.");
-    if (cur && tagsOn() && thisVersion(cur->newIn)) desc = util::fmt(i18n::tr("New in %s.").c_str(), cur->newIn) + " " + desc;
-    if (cur && cur->badge == Badge::Exp)
-        desc += settings.experimental ? "  [" + i18n::tr("EXP: built on natives not yet checked in game") + "]"
-                                       : "  [" + i18n::tr("EXP: locked, see Settings") + "]";
-    if (jobs::busy()) desc = i18n::tr("Working: ") + i18n::tr(jobs::current()) + "...   " + desc;
-    // Every line of it, never cut with "..." (0.11.0): the box grows to the text. If it would run past the bottom of the
-    // screen (under the footer), the text gets a little smaller, down to 80%, and if even that is too tall it's all shown
-    // anyway. Wrapped once per text, width and room, not every frame.
-    static std::string s_descKey;
-    static float s_descW = -1.f, s_descRoom = -1.f, s_descSize = 0.f;
-    static std::vector<std::string> s_lines;
     const float descW = w - th::PadX * 2.f - PX(6);
     const float footerH = settings.showHints ? th::FooterRowH * 2.f + PY(4) : 0.f;
-    const float room = 1.f - PY(6) - footerH - y;
-    if (desc != s_descKey || descW != s_descW || std::fabs(room - s_descRoom) > 0.002f) {
-        for (const float k : {1.f, 0.93f, 0.87f, 0.8f}) {
-            s_descSize = th::TextDesc * k;
-            s_lines = wrap(desc, descW, s_descSize, size_t(-1));
-            if (PY(12) + s_descSize * 1.38f * float(std::max<size_t>(s_lines.size(), 1)) <= room) break;
-        }
-        s_descKey = desc;
-        s_descW = descW;
-        s_descRoom = room;
-    }
-    const std::vector<std::string>& lines = s_lines;
-    const float descSize = s_descSize;
+    float descSize = 0.f;
+    const std::vector<std::string>& lines = descLines(cur, descW, 1.f - PY(6) - footerH - y, &descSize);
     float lineH = descSize * 1.38f;
     float descH = PY(12) + lineH * float(std::max<size_t>(lines.size(), 1));
     rect(x, y, w, descH, th::DescBg);
@@ -2644,6 +3032,7 @@ void tick(double now, float dt) {
             // Only the menu's own keys (WASD still walks and drives), every key while a hotkey is being set; the pad's
             // d-pad, A and B whichever way the layer reads the pad (pads.cpp).
             pads::block((keepAll ? VH_BLOCK_KEYBOARD : pads::kBlockMenuKeys) | VH_BLOCK_PAD_NAV);
+            if (g_open) pads::blockKey('F');  // Favorite: the game would get in the nearest vehicle
         } else {
             g_blockLinger = false;
         }
@@ -2656,7 +3045,7 @@ void tick(double now, float dt) {
         Frame& f = g_nav.back();
         clampScroll(f, int(get(f.menu).items.size()));
         float hlT = float(f.sel - f.top);
-        if (g_snap) { g_hl = hlT; g_snap = false; }
+        if (g_snap || !settings.anim) { g_hl = hlT; g_snap = false; }
         else g_hl += (hlT - g_hl) * (1.f - std::exp(-dt * 24.f));
         if (std::fabs(hlT - g_hl) < 0.002f) g_hl = hlT;
     }

@@ -3,8 +3,8 @@
 
 #define KEROSENE_NAME           "Zenix"
 #define KEROSENE_VERSION_MAJOR  1
-#define KEROSENE_VERSION_MINOR  18
-#define KEROSENE_VERSION_PATCH  3
+#define KEROSENE_VERSION_MINOR  21
+#define KEROSENE_VERSION_PATCH  0
 #define KEROSENE_VERSION_TAG    ""               // "alpha", "beta", "rc1", "" for a release
 #define KEROSENE_VERSION_STRING "1.21.0"
 

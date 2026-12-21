@@ -301,6 +301,91 @@ void forget() {
     util::log("remember: everything forgotten");
 }
 
+// ---- Option Profiles --------------------------------------------------------------------------------------------------
+// Zenix\profiles.ini: name.N=<name>, and N.<key>=<value> for each option that isn't at its default, the keys and values of
+// Remember Options. Using one sets those, and puts every other option back to its default, running each row's own
+// change code as the menu would. The same rows are left out as from Remember Options (noSave: Noclip, the freecam...).
+namespace {
+struct Profile { std::string name; std::map<std::string, std::string> values; };
+std::map<int, Profile> g_profiles;
+bool g_profilesRead = false;
+std::wstring profilesPath() { return util::dataDir() + L"profiles.ini"; }
+void readProfiles() {
+    if (g_profilesRead) return;
+    g_profilesRead = true;
+    util::Ini ini;
+    ini.load(profilesPath());
+    for (int n = 1; n <= kProfiles; ++n) {
+        const std::string name = ini.get("name." + std::to_string(n)), pre = std::to_string(n) + ".";
+        if (name.empty()) continue;
+        Profile& p = g_profiles[n];
+        p.name = name;
+        for (const auto& kv : ini.kv)
+            if (kv.first.rfind(pre, 0) == 0) p.values[kv.first.substr(pre.size())] = kv.second;
+    }
+}
+}  // namespace
+int profileSize(int n) { readProfiles(); const auto it = g_profiles.find(n); return it == g_profiles.end() ? -1 : int(it->second.values.size()); }
+std::string profileName(int n) { readProfiles(); const auto it = g_profiles.find(n); return it == g_profiles.end() ? std::string() : it->second.name; }
+int saveProfile(int n, const std::string& name) {
+    readProfiles();
+    noteNewPages();
+    Profile p;
+    p.name = name;
+    for (int id = 0; id < ui::menuCount(); ++id)
+        forRows(id, [&](ui::Item& it, const std::string& k) {
+            const std::string v = valueOf(it);
+            const auto d = g_defaults.find(k);
+            if (d == g_defaults.end() || d->second != v) p.values[k] = v;
+        });
+    g_profiles[n] = p;
+    util::Ini ini;
+    for (const auto& e : g_profiles) {
+        ini.set("name." + std::to_string(e.first), e.second.name);
+        for (const auto& kv : e.second.values) ini.set(std::to_string(e.first) + "." + kv.first, kv.second);
+    }
+    ini.saveSoon(profilesPath(), "# Zenix option profiles (Quick Access > Option Profiles)\n");
+    return int(p.values.size());
+}
+void applyProfile(int n) {
+    readProfiles();
+    const auto at = g_profiles.find(n);
+    if (at == g_profiles.end()) return;
+    const Profile p = at->second;
+    noteNewPages();
+    int set = 0;
+    for (int id = 0; id < ui::menuCount(); ++id) {
+        if (!ui::get(id).remember) continue;
+        if (ui::get(id).rebuild && ui::get(id).items.empty()) {  // not opened yet: only if the profile has something of it
+            const std::string page = pageName(id) + ".";
+            const auto first = p.values.lower_bound(page);
+            if (first == p.values.end() || first->first.rfind(page, 0) != 0) continue;
+            ui::rebuildMenu(id);
+        }
+        std::vector<std::string> keys;
+        forRows(id, [&](ui::Item&, const std::string& k) { keys.push_back(k); });
+        for (const std::string& k : keys) {
+            ui::Item* it = findRow(id, k);  // again for each: a row's change code may rebuild its page
+            if (!it || expHidden(*it)) continue;
+            const auto want = p.values.find(k);
+            const auto def = g_defaults.find(k);
+            if (want == p.values.end() && def == g_defaults.end()) continue;
+            int vi = 0; float vf = 0; bool vb = false;
+            if (!parse(*it, want != p.values.end() ? want->second : def->second, &vi, &vf, &vb)) continue;
+            if (it->type == ui::Type::Toggle) *it->b = vb;
+            else if (it->type == ui::Type::Float) *it->f = vf;
+            else *it->i = vi;
+            ++set;
+            if (it->quiet || !it->fn) continue;
+            auto action = it->fn;
+            action();
+        }
+    }
+    changed();
+    util::log("profile %d (%s): %d option(s) changed", n, p.name.c_str(), set);
+    util::notify("Profile %s: %d option(s) changed", p.name.c_str(), set);
+}
+
 void tick(double now) {
     if (!g_loaded || !g_snapped || !g_enabled) return;
     if (!g_restored) {

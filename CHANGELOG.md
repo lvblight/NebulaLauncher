@@ -1,10 +1,14 @@
 # Notes de version
 
-## 1.21.0 — nouveau look 3D et larp-more-better
+## 1.21.0 — nouveau look 3D et menu Zenix refait
 
 - **Nouveau logo** : une planète 3D à anneaux remplace le « N » (icône du programme, en-tête, photo de profil et accueil).
 - **Accueil refait** : gros bouton JOUER dans la bannière, planète qui bouge à part de l'illustration quand tu bouges la souris, cartes en relief bleu / violet / rose, barres de défilement fines à la couleur du thème.
-- **Tes moteurs** : larp-more-better 0.8.1 peut s'installer à côté de Nebula Engine en un clic. Nebula télécharge la version officielle de GitHub (228 Mo) et vérifie son empreinte SHA-256. Elle a son propre dossier : réglages, shaders et sauvegardes séparés. Les réglages Nebula et Zenix ne s'y appliquent pas.
+- **Menu Zenix refait** : panneaux arrondis, icônes, interrupteurs, curseurs et touches dessinées, avec des animations douces. L'ancien look reste disponible (Paramètres > Apparence > Style du menu > Classique).
+- **Accès rapide** (nouvelle page Zenix) : tes favoris (touche F sur n'importe quelle ligne), une recherche dans toutes les options, les dernières utilisées, et cinq profils qui remettent toutes tes options d'un coup.
+- **Apparence Zenix** : taille du menu, nombre de lignes, opacité du fond, côté de l'écran, icônes, animations et cinq nouvelles couleurs.
+- **Un seul moteur, le meilleur de chacun** : l'accueil montre ce que Nebula Engine reprend de Tequila, larp-more-better, VODKA, VODKA RDNA et Clancy.
+- **Pour Nebula Engine 0.17.0** : l'eau et la mousse ne scintillent plus et cinq accélérations du processeur (larp-more-better 0.8.1); deux protections contre des fermetures brutales du jeu (Clancy 1.11.0). Vérifié contre le fichier du jeu 1.0.2.1, pas encore mesuré en jeu.
 - **Correction de la 1.19.0** : la vérification de mémoire vidéo accusait Discord et l'overlay NVIDIA à tort. Elle se fiait à un compteur Windows faux (« 10 Go » pour Discord sur une carte de 8 Go qui n'en utilisait que 0,9 au total). Nebula lit maintenant l'occupation réelle de la carte et ne dit rien sous 1,5 Go.
 - Le garde-fou DLSS 5 précise que les 4 à 9 images par seconde viennent du grand modèle, et propose le modèle à 50 %.
 - Nouvelle option de diagnostic, coupée par défaut : mesurer ce qui coûte des FPS (`LARP_CARD_TIMES`).

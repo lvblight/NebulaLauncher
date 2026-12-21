@@ -2,7 +2,12 @@
 
 ## 1.21.0 (2026-12-21)
 
-- No Zenix code change: version aligned with Nebula Launcher 1.21.0.
+- New **Modern** menu style, on by default: rounded panels, page icons, pill switches, sliders with a knob, key caps in the footer. The shapes are painted by Zenix on a background thread at the exact size in use and kept in `Zenix\ui_cache`. The previous look is Settings > Appearance > Menu Style > Classic; the Christmas theme and theme files with pictures of their own keep using it.
+- New **Quick Access** page: favorites (F on any row, or Add a Favorite), a search over every option, the options used last, and five option profiles (`Zenix\profiles.ini`).
+- Appearance: Menu Size, Rows Shown, Background Opacity, Page Icons, Menu Animations, Menu Side, and five accent colours (Midnight Blue, Emerald, Ruby, Royal Gold, Graphite).
+- Reset UI keeps the menu's language.
+- French names for the rows that were still in English. The new texts are in English and French; other languages show them in English.
+- `tests/preview` runs the real Zenix.asi without the game, plays keys and renders its pages to PNG.
 
 ## 1.20.0 (2026-12-21)
 

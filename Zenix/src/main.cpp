@@ -129,6 +129,8 @@ void buildMenus() {
     const int cartelM = cartel::buildMenu();
     const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
+    const int quickM = quick::buildMenu();
+    ui::get(quickM).newIn = "1.21.0";
     (void)locs;
 
     ui::get(spawnerM)
@@ -143,6 +145,8 @@ void buildMenus() {
                 "Settings > Hotkeys.")
         .noSave();  // always starts off, so a fresh game never hides the menu's notifications
     ui::get(home).rebuild = [=](ui::Menu& m) {
+        m.link("Quick Access", quickM, "Your favorites, a search over every option, what you used last, and profiles that bring "
+               "all your options back at once.");
         m.link("Player", playerM, "God mode, health and abilities, the wanted level and heat, movement (noclip, run speed, super "
                "jump), your clothes, becoming anyone, animations, first person, cash, Jason and Lucia.")
             .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
@@ -192,6 +196,7 @@ void uiMain() {
         }
     }
     keybinds::load();
+    quick::load();
     remember::load();
     speedometer::load();
     visuals::load();

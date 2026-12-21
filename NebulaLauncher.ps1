@@ -2792,69 +2792,27 @@ function Add-Tilt3D([System.Windows.FrameworkElement]$Element, [double]$Degrees 
     }.GetNewClosure())
 }
 
-# larp-more-better 0.8.1 (GPL-3.0), the official release, as a second engine beside Nebula Engine: its own folder,
-# settings (lmb.toml), shader cache and saves. Nothing of Nebula's or of the player's is changed by it.
-$script:LmbVersion = '0.8.1'
-$script:LmbUrl = 'https://github.com/larp-more-better/larp-more-better/releases/download/v0.8.1/LarpMoreBetter-0.8.1.zip'
-$script:LmbSha = '4366518eda1362ad040477a591da75699098dbb70355e000490974cc29d7c724'
-$script:LmbRoot = Join-Path $script:AppDataPath 'engine\larp-more-better-0.8.1'
-function Get-LmbLauncher { $exe = Join-Path $script:LmbRoot 'larp-launcher.exe'; if ((Test-Path -LiteralPath $exe -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $script:LmbRoot 'bin\larp.exe') -PathType Leaf)) { return $exe } return $null }
-$script:LmbInstallWorker = {
-    param($Url,$Sha,$Root,$GameDir)
-    $ErrorActionPreference = 'Stop'
-    if (Test-Path -LiteralPath $Root) { throw "le dossier existe déjà : $Root" }
-    $parent = Split-Path -Parent $Root; New-Item -ItemType Directory -Path $parent -Force | Out-Null
-    $work = Join-Path $parent ('lmb-install-' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $work | Out-Null
-    try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-        $zip = Join-Path $work 'download.zip'
-        $web = New-Object System.Net.WebClient; $web.Headers['User-Agent'] = 'NebulaLauncher'; $web.DownloadFile($Url,$zip); $web.Dispose()
-        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Sha) { throw 'empreinte du fichier différente de celle publiée par larp-more-better : rien n''a été installé' }
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $files = Join-Path $work 'files'; [System.IO.Compression.ZipFile]::ExtractToDirectory($zip,$files)
-        $exe = @(Get-ChildItem -LiteralPath $files -Recurse -Filter 'larp-launcher.exe' -File | Where-Object { Test-Path -LiteralPath (Join-Path $_.DirectoryName 'bin\larp.exe') })
-        if ($exe.Count -ne 1) { throw 'contenu inattendu de l''archive' }
-        $source = $exe[0].DirectoryName; $toml = Join-Path $source 'lmb.toml'
-        if ($GameDir -and $GameDir.IndexOf([char]39) -lt 0 -and -not (Test-Path -LiteralPath $toml)) {
-            [IO.File]::WriteAllText($toml,"[meta]`nschema_version = 1`ngame_dir = '$GameDir'`n",[Text.UTF8Encoding]::new($false))
-        }
-        Move-Item -LiteralPath $source -Destination $Root
-        return "larp-more-better installé : $Root"
-    } finally { try { Remove-Item -LiteralPath $work -Recurse -Force } catch { } }
-}
-function Install-LarpMoreBetter {
-    if ($null -ne $script:RuntimeJob) { Message 'Un téléchargement est déjà en cours.' 'larp-more-better' 'Information'; return }
-    $free = 0; try { $free = [Math]::Round(([IO.DriveInfo]::new([IO.Path]::GetPathRoot($script:LmbRoot))).AvailableFreeSpace / 1GB,1) } catch { }
-    if ($free -gt 0 -and $free -lt 5) { Message ("Il reste $free Go sur le disque : il en faut au moins 5 pour larp-more-better et ses shaders.") 'larp-more-better' 'Warning'; return }
-    $nl=[Environment]::NewLine
-    $answer = [System.Windows.MessageBox]::Show($script:Window,('Télécharger larp-more-better 0.8.1 (228 Mo) depuis sa page GitHub officielle ?' + $nl + $nl + 'Nebula vérifie son empreinte SHA-256 avant de l''installer dans son propre dossier. Ton moteur Nebula, tes réglages et tes sauvegardes ne changent pas.' + $nl + $nl + 'À savoir : il prépare ses propres shaders au premier lancement (long), et ses sauvegardes sont séparées : dans sa fenêtre, Tools > Import Saves & Settings copie les tiennes.'),'larp-more-better',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
-    if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return }
-    $ps = [PowerShell]::Create()
-    [void]$ps.AddScript($script:LmbInstallWorker.ToString()).AddArgument($script:LmbUrl).AddArgument($script:LmbSha).AddArgument($script:LmbRoot).AddArgument([string]$script:Config.paths.gameDir)
-    Start-NebulaJob $ps 'larp-more-better 0.8.1' 'home' 'Clique OUVRIR, choisis le profil de ta carte, puis JOUER AVEC.'
-}
-function Start-LarpMoreBetter([switch]$Play) {
-    $exe = Get-LmbLauncher; if ($null -eq $exe) { return }
-    if (@(Get-GameProcess).Count -gt 0 -or @(Get-Process -Name 'larp','larp-znver5' -ErrorAction SilentlyContinue).Count -gt 0) { Message 'Le jeu tourne déjà. Ferme-le avant de changer de moteur.' 'larp-more-better' 'Warning'; return }
-    $psi = New-Object System.Diagnostics.ProcessStartInfo $exe; $psi.WorkingDirectory = $script:LmbRoot; $psi.UseShellExecute = $true
-    if ($Play) { $psi.Arguments = '--play' }
-    [void][System.Diagnostics.Process]::Start($psi)
-    Write-NebulaLog ('larp-more-better 0.8.1 : ' + $(if ($Play) { 'jeu lancé avec ses réglages' } else { 'fenêtre ouverte' }))
-}
+# What Nebula Engine is made of: one engine, with what was judged better in each public build.
 function New-EnginesPanel {
     $panel=Panel 18; $panel.Margin=[System.Windows.Thickness]::new(0,0,14,14); $s=New-Object System.Windows.Controls.StackPanel
-    [void]$s.Children.Add((Txt 'TES MOTEURS' 15 '#F3F6FA' 'Bold'))
-    $g=New-Object System.Windows.Controls.Primitives.UniformGrid; $g.Columns=2; $g.Margin=[System.Windows.Thickness]::new(0,12,0,0)
-    $lmb = Get-LmbLauncher
-    $make={ param($title,$tone,$state,$text,$buttons)
-        $b=New-Object System.Windows.Controls.Border; $b.Margin=[System.Windows.Thickness]::new(0,0,10,0); $b.Padding=[System.Windows.Thickness]::new(16,13,16,10); $b.CornerRadius=[System.Windows.CornerRadius]::new(14)
-        $b.Background=New-CardFill $tone 48 12; $b.BorderBrush=New-CardEdge $tone 200; $b.BorderThickness=[System.Windows.Thickness]::new(1,1,1,4)
-        $v=New-Object System.Windows.Controls.StackPanel; $chip=New-Chip $state $tone 9; $chip.Margin=[System.Windows.Thickness]::new(0,0,0,7); [void]$v.Children.Add($chip)
-        [void]$v.Children.Add((Txt $title 15 '#FFFFFF' 'Bold')); $d=Txt $text 11 '#D3CCE4'; $d.Margin=[System.Windows.Thickness]::new(0,5,0,10); [void]$v.Children.Add($d)
-        $w=New-Object System.Windows.Controls.WrapPanel; foreach($x in $buttons){ [void]$w.Children.Add($x) }; [void]$v.Children.Add($w); $b.Child=$v; return $b }
-    [void]$g.Children.Add((& $make ('Nebula Engine ' + $script:VodkaVersion) '#A879FF' 'MOTEUR PRINCIPAL' 'Notre moteur : base Tequila 0.5.1 et VODKA 0.8.1, avec 26 corrections de VODKA 0.9, les ombres et la météo de larp-more-better et les cheveux de VODKA RDNA. Il utilise tes réglages Nebula, Zenix et tes mods.' @((Button 'JOUER' { Start-GameDirect } $true),(Button 'RÉGLAGES' { Set-Page 'graphics' }))))
-    $lmbButtons = if ($lmb) { @((Button 'JOUER AVEC' { Start-LarpMoreBetter -Play } $true),(Button 'OUVRIR SES RÉGLAGES' { Start-LarpMoreBetter })) } else { @((Button 'INSTALLER (228 Mo)' { Install-LarpMoreBetter } $true)) }
-    [void]$g.Children.Add((& $make 'larp-more-better 0.8.1' '#38BDF8' $(if ($lmb) { 'INSTALLÉ' } else { 'À ESSAYER' }) 'Le moteur officiel complet, à côté de Nebula, avec un profil « Low-Spec 8GB ». Ses réglages, shaders et sauvegardes sont séparés : les réglages Nebula et Zenix ne s''y appliquent pas.' $lmbButtons))
+    [void]$s.Children.Add((Txt ('NEBULA ENGINE ' + $script:VodkaVersion + ' : LE MEILLEUR DE CHACUN') 15 '#F3F6FA' 'Bold'))
+    [void]$s.Children.Add((Txt 'Un seul moteur, avec du code repris de cinq autres et adapté pour travailler ensemble. Tes réglages Nebula, Zenix et tes mods s''y appliquent.' 11 '#D3CCE4'))
+    $v0=[version]'0.0.0'; if ([version]::TryParse([string]$script:VodkaVersion,[ref]$v0) -and $v0 -lt [version]'0.17.0') { [void]$s.Children.Add((Txt ('Cette liste est celle de Nebula Engine 0.17.0. Tu as la ' + $script:VodkaVersion + ' : l''eau, les accélérations du processeur et l''anti-crash arrivent avec la 0.17.0.') 11 '#FBBF24')) }
+    $g=New-Object System.Windows.Controls.Primitives.UniformGrid; $g.Columns=3; $g.Margin=[System.Windows.Thickness]::new(0,12,0,0)
+    foreach ($c in @(
+        @('TEQUILA','#A879FF','La base','Version 0.5.1 : le socle du moteur et du rendu.'),
+        @('LARP-MORE-BETTER','#38BDF8','Ombres, eau, météo','Correction de l''eau qui scintille, météo variée et cinq accélérations du processeur.'),
+        @('VODKA','#F472B6','Corrections','26 corrections de la version 0.9 et les réglages DLSS.'),
+        @('VODKA RDNA','#FBBF24','Cheveux','Le rendu des cheveux.'),
+        @('CLANCY','#34D399','Anti-crash','Deux protections : une erreur de script ou un modèle inconnu est ignoré au lieu de fermer le jeu.'),
+        @('NEBULA','#818CF8','Garde-fous','Mémoire vidéo sur les cartes de 8 Go et protection DLSS 5.')
+    )) {
+        $b=New-Object System.Windows.Controls.Border; $b.Margin=[System.Windows.Thickness]::new(0,0,10,10); $b.Padding=[System.Windows.Thickness]::new(14,11,14,11); $b.CornerRadius=[System.Windows.CornerRadius]::new(14)
+        $b.Background=New-CardFill $c[1] 48 12; $b.BorderBrush=New-CardEdge $c[1] 200; $b.BorderThickness=[System.Windows.Thickness]::new(1,1,1,4)
+        $v=New-Object System.Windows.Controls.StackPanel; $chip=New-Chip $c[0] $c[1] 9; $chip.Margin=[System.Windows.Thickness]::new(0,0,0,7); [void]$v.Children.Add($chip)
+        [void]$v.Children.Add((Txt $c[2] 14 '#FFFFFF' 'Bold')); $d=Txt $c[3] 11 '#D3CCE4'; $d.TextWrapping='Wrap'; $d.Margin=[System.Windows.Thickness]::new(0,4,0,0); [void]$v.Children.Add($d)
+        $b.Child=$v; [void]$g.Children.Add($b)
+    }
     [void]$s.Children.Add($g); $panel.Child=$s; return $panel
 }
 

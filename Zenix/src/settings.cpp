@@ -10,6 +10,7 @@ namespace {
 std::wstring path() { return util::dataDir() + L"settings.ini"; }
 int g_waiting = -1;  // the hotkey waiting for a key press (Settings > Hotkeys), or -1
 int g_languageChoice = 0;
+int g_side = 0;  // Appearance > Menu Side: what was picked last
 
 struct NativeCheck { const char* feature; const char* name; uint64_t id; };
 // The natives each feature group stands on, checked with nativeExists in the running game.
@@ -259,7 +260,13 @@ void load() {
     i18n::setLanguage(ini.get("language", "fr-FR"));
     ui::Settings& s = ui::settings;
     s.language = i18n::language();
-    s.x = std::max(0.f, std::min(0.75f, ini.getf("menu_x", s.x)));
+    s.style = ini.geti("menu_style", s.style) == 1 ? 1 : 0;
+    s.scale = std::max(0.80f, std::min(1.40f, ini.getf("menu_size", s.scale)));
+    s.rows = std::max(5, std::min(18, ini.geti("menu_rows", s.rows)));
+    s.opacity = std::max(0.40f, std::min(1.00f, ini.getf("menu_opacity", s.opacity)));
+    s.icons = ini.geti("menu_icons", s.icons) != 0;
+    s.anim = ini.geti("menu_animations", s.anim) != 0;
+    s.x = std::max(0.f, std::min(0.80f, ini.getf("menu_x", s.x)));
     s.y = std::max(0.f, std::min(0.40f, ini.getf("menu_y", s.y)));
     s.width = std::max(0.20f, std::min(0.34f, ini.getf("menu_width", s.width)));
     ui::reloadThemes();
@@ -326,6 +333,12 @@ void save() {
     util::Ini ini;
     ini.load(path());  // keep keys other modules store here (freecam_cam_hash)
     const ui::Settings& s = ui::settings;
+    ini.seti("menu_style", s.style);
+    ini.setf("menu_size", s.scale);
+    ini.seti("menu_rows", s.rows);
+    ini.setf("menu_opacity", s.opacity);
+    ini.seti("menu_icons", s.icons);
+    ini.seti("menu_animations", s.anim);
     ini.setf("menu_x", s.x);
     ini.setf("menu_y", s.y);
     ini.setf("menu_width", s.width);
@@ -383,18 +396,41 @@ int buildMenu() {
     ui::Settings& s = ui::settings;
     g_languageChoice = i18n::languageIndex(s.language);
     auto persist = [] { save(); };
+    auto restyle = [] { ui::restyle(); save(); };
 
     ui::get(appearanceM)
-        .real("Position X", &s.x, 0.0f, 0.75f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
-        .real("Position Y", &s.y, 0.0f, 0.40f, 0.005f, "%.3f", "Vertical position (0 = top edge).", persist)
+        .list("Menu Style", &s.style, {"Modern", "Classic"}, "Modern: rounded panels, page icons, switches and sliders, key caps. Classic: "
+              "the look Zenix had before. The Christmas theme and theme files with pictures of their own always use Classic.", restyle)
+        .markNew("1.21.0")
+        .real("Menu Size", &s.scale, 0.80f, 1.40f, 0.05f, "%.2fx", "The whole menu smaller or larger: text, rows and width together.", restyle)
+        .markNew("1.21.0")
+        .integer("Rows Shown", &s.rows, 5, 18, 1, "%d", "How many rows a page shows before it scrolls. Never more than your screen has room for.", restyle)
+        .markNew("1.21.0")
+        .real("Background Opacity", &s.opacity, 0.40f, 1.00f, 0.02f, "%.2f", "Modern style: how much of the game shows through the menu. 1.00 is solid.", persist)
+        .markNew("1.21.0")
+        .toggle("Page Icons", &s.icons, "Modern style: an icon before each main page.", persist)
+        .markNew("1.21.0")
+        .toggle("Menu Animations", &s.anim, "The selection glides and pages slide in. Off: everything moves at once.", persist)
+        .markNew("1.21.0")
+        .list("Menu Side", &g_side, {"Left", "Centre", "Right"}, "Moves the menu to that side of the screen. Position X fine-tunes it.", [] {
+            const float w = std::min(0.50f, ui::settings.width * ui::settings.scale);
+            ui::settings.x = g_side == 0 ? 0.03f : g_side == 1 ? (1.f - w) * 0.5f : 0.97f - w;
+            ui::settings.x = std::round(ui::settings.x / 0.005f) * 0.005f;
+            save();
+        })
+        .markNew("1.21.0")
+        .real("Position X", &s.x, 0.0f, 0.80f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
+        .real("Position Y", &s.y, 0.0f, 0.40f, 0.005f, "%.3f", "Vertical position (0 = top edge).", restyle)
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
         .list("Accent Color", &s.accent, accents, "Accent for the selection bar, sliders and gradients. "
               "Zenix Pulse is the clean cyan and violet theme. Christmas (Limited) adds a holiday banner "
               "(falling snow, string lights, holly and icicles) and a "
               "candy-cane title bar. Custom themes: drop a .ini file in Zenix\\themes and it's "
               "listed here (see themes\\README.txt). A theme file you're editing is re-read as soon as you save it.", persist)
-        .action("Apply Modern Look", "Use Zenix Pulse, the standard readable font and no seasonal snow. Changes menu appearance only.", [] {
+        .action("Apply Modern Look", "Use the Modern style with Zenix Pulse, the standard readable font and no seasonal snow. Changes menu appearance only.", [] {
+            ui::settings.style = 0;
             ui::settings.accent = 6;
+            ui::restyle();
             ui::settings.pricedown = false;
             ui::settings.snow = false;
             save();
@@ -410,7 +446,7 @@ int buildMenu() {
                                  "(falling snow on custom themes with snow=1). Off: the holiday particles and lights "
                                  "are skipped, keeping the overlay still and lighter to draw.", persist)
         .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
-        .toggle("Pricedown Headings", &s.pricedown, "Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
+        .toggle("Pricedown Headings", &s.pricedown, "Classic style: page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
         .real("Text Vertical Nudge", &s.textNudge, -0.30f, 0.30f, 0.02f, "%+.2f", "Raise or lower text inside its rows if it sits off-centre on your setup.", persist)
         .action("Reset UI", "Default position, size and colours.", [] {
             ui::Settings keep = ui::settings;
@@ -421,6 +457,9 @@ int buildMenu() {
                 ui::settings.pads[i] = keep.pads[i];
             }
             ui::settings.newTags = keep.newTags;
+            ui::settings.language = keep.language;
+            ui::settings.versionState = keep.versionState;
+            ui::restyle();
             save();
             util::notify("Menu UI reset");
         });

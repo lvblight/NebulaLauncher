@@ -310,6 +310,12 @@ uint32_t accent2();
 
 struct Settings {
     float x = 0.030f, y = 0.070f, width = 0.250f;
+    int style = 0;              // 0 Modern (rounded, icons), 1 Classic (Appearance > Menu Style)
+    float scale = 1.0f;         // Menu Size: text and heights, and the width with them
+    int rows = 11;              // Rows Shown; 11: what the theme says
+    float opacity = 0.94f;      // Modern: the background's
+    bool icons = true;          // Modern: icons on the main pages
+    bool anim = true;           // the selection and the pages slide
     int accent = 6;             // Zenix Pulse; an existing saved accent always takes precedence
     bool showLogo = true;
     bool snow = false;          // Christmas (and themes with snow=1): falling snow in the banner (0.11.1: off by default)
@@ -376,7 +382,9 @@ constexpr int kCaptureClear = 0x20000;
 void captureAnyKey(std::function<void(int)> done);
 std::string bindKeyName(int vk);              // "E", "Space", "F6"; "" for a key a binding can't use
 int bindKeyFromName(const std::string& name); // bindKeyName's inverse (also 0x45); 0 if unknown
-void pickRow(std::function<void(int, int)> done);
+void pickRow(std::function<void(int, int)> done, bool favorite = false);  // favorite: Quick Access asks, not Key Bindings
+void goTo(int menu, int index);               // opens a page on that row
+void restyle();                               // the theme's sizes are worked out again (Menu Size, Rows Shown, Position)
 bool pickingRow();
 void cancelPick();
 bool runnable(const Item& it);
