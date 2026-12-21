@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.18.1 — correctif de démarrage et choix simples
+
+- Corrige la 1.18.0 qui ne démarrait pas (apostrophe non échappée dans un texte).
+- Accueil : bloc **QUE VEUX-TU ?** avec trois choix (Fluide, Équilibré, Le plus beau). Chacun ouvre GRAPHIQUES avec les réglages adaptés à ta carte; rien n'est écrit avant **Appliquer**.
+
 ## 1.18.0 — DLSS 5 plus visible et textures nettes au loin
 
 - Nouveau réglage **Rendu DLSS 5** (Discret / Équilibré / Visible) dans le panneau DLSS 5. Il règle le « ton local » du modèle (`LARP_NR_LOCAL_TONE`) : 0 dans le moteur d'origine, 1 dans le kit NVIDIA Streamline. Le profil **DLSS 5 visible** le met sur Visible.

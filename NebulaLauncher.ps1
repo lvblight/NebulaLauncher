@@ -2718,6 +2718,28 @@ function Page-Home {
     $hero=Panel 0; $hero.Margin=[System.Windows.Thickness]::new(0,0,14,14); $hero.Padding=[System.Windows.Thickness]::new(0); $hero.Height=330; $hero.ClipToBounds=$true; $hero.CornerRadius=[System.Windows.CornerRadius]::new(18)
     $hero.Child=New-CinematicBackdrop
     [void]$script:Stack.Children.Add($hero)
+    # Simple mode: three plain choices; each opens GRAPHIQUES with the values selected, nothing is written before « Appliquer ».
+    $simple=Panel 18; $simple.Margin=[System.Windows.Thickness]::new(0,0,14,14); $sv=New-Object System.Windows.Controls.StackPanel
+    [void]$sv.Children.Add((Txt 'QUE VEUX-TU ?' 15 '#FDBA74' 'Bold'))
+    [void]$sv.Children.Add((Txt 'Choisis un style : Nebula prépare les réglages adaptés à ta carte. Tu vérifies, puis tu cliques APPLIQUER (tes réglages actuels sont sauvegardés avant).' 11 '#D6C8BE'))
+    $hwS=$script:HardwareProfile; $vramS=[int]$hwS.VramGb; $smallS=($vramS -gt 0 -and $vramS -le 8)
+    $choices=New-Object System.Windows.Controls.Primitives.UniformGrid; $choices.Columns=3; $choices.Margin=[System.Windows.Thickness]::new(0,12,0,0)
+    $fluidText=$(if ($smallS) { 'Pour les petites configs : le moins de VRAM, RAM et GPU possible, sans freeze en ville.' } else { 'Le plus d''images par seconde, image correcte.' })
+    $beauText=$(if ($hwS.IsNvidiaRtx) { 'DLSS 5 visible (modèle 50 %), textures 16×. Demande une RTX; coûte des FPS.' } else { 'Qualité haute, textures filtrées en 16×.' })
+    foreach ($c in @(
+        @('FLUIDE', $fluidText, { Set-Page 'graphics'; if ($script:HardwareProfile.VramGb -gt 0 -and $script:HardwareProfile.VramGb -le 8) { Apply-SmallVramGuard } else { Apply-GraphicsPreset 'Performances' } }),
+        @('ÉQUILIBRÉ', 'Bon compromis entre beauté et fluidité pour ta carte.', { Set-Page 'graphics'; Apply-GraphicsPreset 'Équilibré' }),
+        @('LE PLUS BEAU', $beauText, { Set-Page 'graphics'; if ($script:HardwareProfile.IsNvidiaRtx) { Apply-Dlss5VisibleProfile } else { Apply-GraphicsPreset 'Qualité' } })
+    )) {
+        $cb=New-Object System.Windows.Controls.Button; $cb.Cursor='Hand'; $cb.Margin=[System.Windows.Thickness]::new(0,0,10,0); $cb.Padding=[System.Windows.Thickness]::new(14,12,14,12)
+        $cb.Background=Brush '#26170F'; $cb.BorderBrush=Brush '#F97316'; $cb.BorderThickness=[System.Windows.Thickness]::new(1); $cb.HorizontalContentAlignment='Left'
+        $cs=New-Object System.Windows.Controls.StackPanel
+        [void]$cs.Children.Add((Txt $c[0] 15 '#FFEDD5' 'Bold'))
+        $d=Txt $c[1] 11 '#D6C8BE'; $d.TextWrapping='Wrap'; $d.Margin=[System.Windows.Thickness]::new(0,4,0,0); [void]$cs.Children.Add($d)
+        $cb.Content=$cs; $action=$c[2]; $cb.Add_Click({ try { & $action } catch { Write-NebulaLog ('Choix simple : ' + $_.Exception.Message) } }.GetNewClosure())
+        [void]$choices.Children.Add($cb)
+    }
+    [void]$sv.Children.Add($choices); $simple.Child=$sv; [void]$script:Stack.Children.Add($simple)
     $grid=New-Object System.Windows.Controls.Grid
     1..3 | ForEach-Object { $col=New-Object System.Windows.Controls.ColumnDefinition; $col.Width=[System.Windows.GridLength]::new(1,[System.Windows.GridUnitType]::Star); [void]$grid.ColumnDefinitions.Add($col) }
     $upscaler=Get-ComboValue $script:Controls['upscaler']; if([string]::IsNullOrWhiteSpace($upscaler)){$upscaler='Default'}
@@ -3421,7 +3443,7 @@ function Page-Graphics {
     [void]$l.Children.Add((ComboRow 'upscaler_sharpening' 'Netteté après upscaling' 'AMD RCAS/CAS sous DLSS, RCAS sous FSR. 0.3 retire le léger voile du DLSS sans halos.' @(@('Défaut','default'),@('Off','off'),@('0.1','0.1'),@('0.2','0.2'),@('0.3','0.3'),@('0.4','0.4'),@('0.5','0.5'),@('0.6','0.6'),@('0.8','0.8'),@('1.0','1'))))
     [void]$l.Children.Add((ComboRow 'upscaler_sharpener' 'Filtre de netteté DLSS' 'RCAS : anti-halo et débruitage (conseillé). CAS : micro-contraste plus marqué.' @(@('Défaut (RCAS)','default'),@('RCAS','rcas'),@('CAS','cas'))))
     [void]$l.Children.Add((ComboRow 'mipBias' 'Netteté des textures sous DLSS / FSR' 'LARP_MIP_BIAS de Nebula Engine. Auto applique la formule NVIDIA log2(rendu/sortie) − 1 : les textures restent aussi fines qu''en natif malgré le rendu interne réduit. Auto doux : log2(rendu/sortie). Sans upscaler, aucun effet. Peut ajouter un léger scintillement sur les grilles fines.' @(@('Défaut Nebula Engine','default'),@('Auto — formule NVIDIA (plus net)','auto'),@('Auto doux','auto-soft'),@('Désactivé (0)','0'))))
-    $afHint = 'Rend nets les sols, routes et murs vus de biais (au loin) : le moteur passe à 16× les filtres de textures répétées du jeu. Les ombres, filtres « pixel » et shaders de remplacement gardent les leurs. Coût en FPS très faible sur les cartes récentes. À la première partie en 16×, les pipelines concernés sont recompilés une fois (quelques saccades), puis gardés en cache. Repris d'une proposition open source (#4136) non encore intégrée au moteur d'origine.'
+    $afHint = 'Rend nets les sols, routes et murs vus de biais (au loin) : le moteur passe à 16× les filtres de textures répétées du jeu. Les ombres, filtres « pixel » et shaders de remplacement gardent les leurs. Coût en FPS très faible sur les cartes récentes. À la première partie en 16×, les pipelines concernés sont recompilés une fois (quelques saccades), puis gardés en cache. Repris d''une proposition open source (#4136) non encore intégrée au moteur d''origine.'
     if (-not (Test-EngineFeature 'LARP_ANISOTROPY')) { $afHint = 'Le moteur utilisé ne lit pas encore ce réglage (il faut le moteur Nebula avec filtrage 16×) : enregistré mais sans effet pour l''instant. ' + $afHint }
     [void]$l.Children.Add((ComboRow 'anisotropy' 'Filtrage des textures' $afHint @(@('Auto (filtres du jeu)','auto'),@('16× anisotrope','16'))))
     $rrHint = if (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlssd.dll')) { 'DLSS Ray Reconstruction remplace les débruiteurs du jeu pour les reflets et ombres RT : plus de détails, coût GPU en plus. Utile seulement avec le ray tracing matériel.' } else { 'nvngx_dlssd.dll absent du dossier dlss : Ray Reconstruction indisponible.' }
