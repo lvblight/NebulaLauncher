@@ -1,5 +1,12 @@
 # Notes de version
 
+## 1.23.0 — plus chic, et une alerte quand un programme ralentit le PC
+
+- Nouveau style : fond presque noir, grands titres fins, boutons ivoire, cartes sobres. Le violet ne sert plus que de touche.
+- L'accueil montre les chiffres de ta dernière partie : FPS moyens et au plus bas, saccades, mémoire vidéo. Les menus et chargements ne gonflent plus la moyenne.
+- Nouvelle alerte sur l'accueil et avant le lancement : si un autre programme prend au moins 15 % du processeur, Nebula donne son nom et son pourcentage. Nebula ne ferme jamais rien lui-même.
+- Le profil matériel est maintenant dans Outils.
+
 ## 1.22.1 — un seul moteur
 
 - Retrait des boutons de la 1.22.0 qui installaient larp-more-better, VODKA et Tequila à côté, et de la carte Victory Bogdy. Nebula n'utilise qu'un moteur, Nebula Engine, qui reprend du code des autres.

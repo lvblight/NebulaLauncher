@@ -1365,7 +1365,7 @@ function Read-LastSessionReport($log) {
     foreach ($raw in $logLines) {
         if ($raw.IndexOf('larp_gpu::',[StringComparison]::Ordinal) -lt 0) { continue }
         $line = $raw -replace "`e\[[0-9;]*m",''
-        if ($line -match 'larp_gpu::host: ([0-9.]+) fps, [0-9.]+ ms/frame \(([0-9.]+) ms preparing') { [void]$fps.Add([double]::Parse($Matches[1],$inv)); [void]$prep.Add([double]::Parse($Matches[2],$inv)) }
+        if ($line -match 'larp_gpu::host: ([0-9.]+) fps, [0-9.]+ ms/frame \(([0-9.]+) ms preparing' -and $line -notmatch ', \d{1,3} draws/frame') { [void]($line -match 'larp_gpu::host: ([0-9.]+) fps, [0-9.]+ ms/frame \(([0-9.]+) ms preparing'); [void]$fps.Add([double]::Parse($Matches[1],$inv)); [void]$prep.Add([double]::Parse($Matches[2],$inv)) }
         elseif ($line -match 'hitch: .*gpu_wait_ms=([0-9.]+)') {
             $hitches++; [void]$gpuWait.Add([double]::Parse($Matches[1],$inv))
             # The part of the late frame that took longest is its cause (VODKA logs each part in ms).
@@ -1460,6 +1460,7 @@ function Get-LaunchPreflight([hashtable]$Ini) {
     if ($fg -in @('4x','5x','6x') -and -not $script:HardwareProfile.NativeMfg) { [void]$issues.Add("Frame Generation $fg sur une carte sans génération multiple native : chaque fausse image coûte du temps à la carte, donc moins de vraies images et plus de latence. 2× ou 3× est plus fluide en vrai.") }
     $disp = Get-DisplayCheck
     if ($disp.Wrong) { [void]$issues.Add(('Windows affiche ton écran en {0}×{1} alors qu''il est fait pour {2}×{3} : le jeu sera étiré et flou. Paramètres Windows > Affichage > Résolution de l''écran.' -f $disp.CurrentW,$disp.CurrentH,$disp.NativeW,$disp.NativeH)) }
+    foreach ($hog in @($script:CpuHogs)) { if ($hog) { [void]$issues.Add((Get-CpuHogText $hog) + '. Ferme-le avant de jouer.') } }
     $free = Get-FreeMemoryMb
     if ($free -ge 0 -and $free -lt 3072) { [void]$issues.Add("Il ne reste que $free Mo de mémoire libre sur le PC : ferme le navigateur, Discord et les programmes lourds, sinon Nebula Engine ralentit et le jeu saccade.") }
     foreach ($bad in @(Get-InvalidVodkaSettings | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })) { [void]$issues.Add('Valeur que Nebula Engine ignorerait (Nebula la convertit au lancement) : ' + $bad) }
@@ -1930,7 +1931,7 @@ function Panel([double]$Padding=20,[string]$Accent='') {
     $b.Padding = [System.Windows.Thickness]::new($(if ($Padding -gt 0) { $Padding + 2 } else { 0 }))
     $b.Margin = [System.Windows.Thickness]::new(0,0,14,14)
     if ($null -eq $script:PanelFill) {
-        $script:PanelFill = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(23,22,32)); $script:PanelFill.Freeze()
+        $script:PanelFill = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(18,18,22)); $script:PanelFill.Freeze()
         $script:PanelEdge = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(16,255,255,255)); $script:PanelEdge.Freeze()
     }
     $b.Background = $script:PanelFill; $b.BorderBrush = $script:PanelEdge; $b.BorderThickness = [System.Windows.Thickness]::new(1)
@@ -1955,8 +1956,8 @@ function Panel([double]$Padding=20,[string]$Accent='') {
     if ($Accent) {
         # A notice: a soft wash of its colour from the left instead of a coloured outline.
         $ac = (Brush $Accent).Color; $wash = New-Object System.Windows.Media.LinearGradientBrush; $wash.StartPoint = [System.Windows.Point]::new(0,0.5); $wash.EndPoint = [System.Windows.Point]::new(1,0.5)
-        $mix = { param($k) [System.Windows.Media.Color]::FromRgb([byte](23 + ($ac.R - 23) * $k),[byte](22 + ($ac.G - 22) * $k),[byte](32 + ($ac.B - 32) * $k)) }
-        [void]$wash.GradientStops.Add([System.Windows.Media.GradientStop]::new((& $mix 0.20),0)); [void]$wash.GradientStops.Add([System.Windows.Media.GradientStop]::new((& $mix 0.04),0.7)); $wash.Freeze()
+        $mix = { param($k) [System.Windows.Media.Color]::FromRgb([byte](18 + ($ac.R - 18) * $k),[byte](18 + ($ac.G - 18) * $k),[byte](22 + ($ac.B - 22) * $k)) }
+        [void]$wash.GradientStops.Add([System.Windows.Media.GradientStop]::new((& $mix 0.11),0)); [void]$wash.GradientStops.Add([System.Windows.Media.GradientStop]::new((& $mix 0.0),0.7)); $wash.Freeze()
         $b.Background = $wash
     }
     $b.Add_MouseEnter({
@@ -1980,11 +1981,11 @@ function Button([string]$Label,[scriptblock]$Click,[bool]$Primary=$false) {
     $b.Content = (ConvertTo-UiCase $Label); $b.Padding = [System.Windows.Thickness]::new(18,10,18,10)
     $b.Margin = [System.Windows.Thickness]::new(0,8,9,4); $b.HorizontalAlignment = 'Left'; $b.BorderThickness = [System.Windows.Thickness]::new(1)
     if ($Primary) {
-        $accentFill = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromRgb(0x95,0x6B,0xFF),[System.Windows.Media.Color]::FromRgb(0x74,0x46,0xEB),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(0,1))
+        $accentFill = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromRgb(0xFB,0xF9,0xF5),[System.Windows.Media.Color]::FromRgb(0xE6,0xE2,0xDA),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(0,1))
         $accentFill.Freeze(); $b.Background = $accentFill
-    } else { $b.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(38,36,51)) }
+    } else { $b.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(32,32,38)) }
     $b.BorderBrush = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb($(if($Primary){60}else{18}),255,255,255))
-    $b.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if($Primary){[System.Windows.Media.Color]::FromRgb(255,255,255)}else{[System.Windows.Media.Color]::FromRgb(226,224,236)}))
+    $b.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if($Primary){[System.Windows.Media.Color]::FromRgb(18,17,22)}else{[System.Windows.Media.Color]::FromRgb(226,224,236)}))
     $b.FontWeight = [System.Windows.FontWeights]::SemiBold; $b.Cursor = [System.Windows.Input.Cursors]::Hand
     $b.FontFamily = [System.Windows.Media.FontFamily]::new('Segoe UI Variable Text, Segoe UI'); $b.FontSize = 13
     if ($script:UiTheme -eq 'ember') {
@@ -2001,8 +2002,8 @@ function Button([string]$Label,[scriptblock]$Click,[bool]$Primary=$false) {
         $template = @'
 <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="{x:Type Button}">
   <Grid x:Name="Chrome">
-    <Border CornerRadius="10" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True"/>
-    <Border x:Name="Lit" CornerRadius="10" Background="#FFFFFF" Opacity="0"/>
+    <Border CornerRadius="14" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True"/>
+    <Border x:Name="Lit" CornerRadius="14" Background="#FFFFFF" Opacity="0"/>
     <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"/>
   </Grid>
   <ControlTemplate.Triggers>
@@ -2042,7 +2043,7 @@ function Set-DarkCombo($Combo) {
     <ToggleButton x:Name="Toggle" Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
       <ToggleButton.Template>
         <ControlTemplate TargetType="{x:Type ToggleButton}">
-          <Border x:Name="Box" CornerRadius="10" Background="#211F2C" BorderBrush="#2E2C3B" BorderThickness="1">
+          <Border x:Name="Box" CornerRadius="10" Background="#1C1C21" BorderBrush="#2C2C33" BorderThickness="1">
             <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" Data="M 0 0 L 5 5 L 10 0" Stroke="#62D8C8" StrokeThickness="1.8"/>
           </Border>
           <ControlTemplate.Triggers>
@@ -2054,7 +2055,7 @@ function Set-DarkCombo($Combo) {
     </ToggleButton>
     <ContentPresenter IsHitTestVisible="False" Margin="12,0,30,0" VerticalAlignment="Center" HorizontalAlignment="Left" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" TextElement.Foreground="#F0F4F8"/>
     <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade" IsOpen="{TemplateBinding IsDropDownOpen}">
-      <Border Margin="0,4,0,0" CornerRadius="10" Background="#1D1B27" BorderBrush="#353244" BorderThickness="1" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="340">
+      <Border Margin="0,4,0,0" CornerRadius="10" Background="#17171B" BorderBrush="#353244" BorderThickness="1" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="340">
         <ScrollViewer Margin="4" SnapsToDevicePixels="True"><StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
       </Border>
     </Popup>
@@ -2633,7 +2634,7 @@ function ToggleRow([string]$Key,[string]$Title,[string]$Hint,[bool]$Value) {
 function Header([string]$Tag,[string]$Title,[string]$Description) {
     if ($script:UiTheme -eq 'ember') { return (Header-Ember $Tag $Title $Description) }
     $s=New-Object System.Windows.Controls.StackPanel; $s.Margin=[System.Windows.Thickness]::new(0,0,0,20)
-    $titleText = Txt $Title 32 '#F1F6FA' 'SemiBold'; [void]$s.Children.Add($titleText)
+    $titleText = Txt-Display $Title 40; [void]$s.Children.Add($titleText)
     $d = Txt $Description 13.5 '#95A6B8'; $d.MaxWidth = 860; $d.HorizontalAlignment = 'Left'; $d.Margin=[System.Windows.Thickness]::new(0,4,0,0); [void]$s.Children.Add($d)
     return $s
 }
@@ -2669,7 +2670,7 @@ function Set-Page([string]$Name) {
         $active = $key -eq $Name
         $nb = $script:NavButtons[$key]
         $accent = $(if ($script:UiTheme -eq 'ember') { Get-UiColor '#FB923C' } else { Get-UiColor '#A98CFF' })
-        $nb.Background = [System.Windows.Media.SolidColorBrush]::new($(if ($active) { [System.Windows.Media.Color]::FromArgb(38,$accent.R,$accent.G,$accent.B) } else { [System.Windows.Media.Color]::FromArgb(0,0,0,0) }))
+        $nb.Background = [System.Windows.Media.SolidColorBrush]::new($(if ($active) { $(if ($script:UiTheme -eq 'ember') { [System.Windows.Media.Color]::FromArgb(38,$accent.R,$accent.G,$accent.B) } else { [System.Windows.Media.Color]::FromArgb(20,255,255,255) }) } else { [System.Windows.Media.Color]::FromArgb(0,0,0,0) }))
         $nb.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if ($active) { Get-UiColor '#FFFFFF' } else { Get-UiColor '#A19FB0' }))
         $nb.BorderBrush = [System.Windows.Media.Brushes]::Transparent; $nb.Effect = $null
         if ($nb.Content -is [System.Windows.Controls.Panel]) { $nb.Content.Children[0].Foreground = $(if ($active) { [System.Windows.Media.SolidColorBrush]::new($accent) } else { $nb.Foreground }) }
@@ -2731,7 +2732,7 @@ function New-CinematicBackdrop {
         $planet.HorizontalAlignment='Right'; $planet.VerticalAlignment='Top'; $planet.Margin=[System.Windows.Thickness]::new(0,10,14,0)
         [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($planet,[System.Windows.Media.BitmapScalingMode]::HighQuality)
         $script:PlanetShift=New-Object System.Windows.Media.TranslateTransform; $planet.RenderTransform=$script:PlanetShift
-        [void]$layout.Children.Add($planet)
+        $planet.Opacity=0.9; [void]$layout.Children.Add($planet)
     }
 
     $shade=New-Object System.Windows.Controls.Border
@@ -2758,11 +2759,11 @@ function New-CinematicBackdrop {
     $copy=New-Object System.Windows.Controls.StackPanel
     $copy.Margin=[System.Windows.Thickness]::new(38,18,20,30)
     $copy.Width=560; $copy.HorizontalAlignment='Left'; $copy.VerticalAlignment='Bottom'
-    $title=Txt "Vice City`nt'attend." 50 '#F3F6FA' 'Bold'; $title.LineHeight=54; $title.LineStackingStrategy='BlockLineHeight'; [void]$copy.Children.Add($title)
+    $title=Txt-Display "Vice City`nt'attend." 64; $title.LineHeight=66; $title.LineStackingStrategy='BlockLineHeight'; [void]$copy.Children.Add($title)
     $profileLabel = if ($script:HardwareProfile.IsTarget3070Profile) { 'Profil RTX 3070 net et stable disponible' } elseif ($script:HardwareProfile.IsRadeonRdna2Plus -and $script:HardwareProfile.SupportsRadeonCore) { 'Profil FSR expérimental disponible' } elseif ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasDlss) { 'DLSS disponible' } else { 'Profil manuel, ' + [string]$script:HardwareProfile.Resolution }
     $facts=Txt (([string]$script:HardwareProfile.GpuName).Replace('NVIDIA ','') + '  ·  ' + [string]$script:HardwareProfile.VramGb + ' Go de VRAM  ·  ' + $profileLabel) 14 '#D8E0E9'; $facts.Margin=[System.Windows.Thickness]::new(0,10,0,0); [void]$copy.Children.Add($facts)
     $row=New-Object System.Windows.Controls.StackPanel; $row.Orientation='Horizontal'; $row.Margin=[System.Windows.Thickness]::new(0,22,0,0)
-    $play=Button 'Jouer' { Start-GameDirect } $true; $play.FontSize=18; $play.Padding=[System.Windows.Thickness]::new(46,14,46,14); $play.Margin=[System.Windows.Thickness]::new(0,0,10,0); [void]$row.Children.Add($play)
+    $play=Button 'Jouer' { Start-GameDirect } $true; $play.FontSize=17; $play.Padding=[System.Windows.Thickness]::new(52,15,52,15); $play.Margin=[System.Windows.Thickness]::new(0,0,10,0); [void]$row.Children.Add($play)
     $other=Button 'Voir le moteur' { Set-Page 'engines' }; $other.FontSize=14; $other.Padding=[System.Windows.Thickness]::new(22,14,22,14); $other.Margin=[System.Windows.Thickness]::new(0); [void]$row.Children.Add($other)
     [void]$copy.Children.Add($row)
     [void]$layout.Children.Add($copy)
@@ -2822,7 +2823,7 @@ function New-EngineCard([string]$Title,[string]$Version,[string]$Tone,[string]$S
     [System.Windows.Controls.DockPanel]::SetDock($w,'Bottom'); [void]$dock.Children.Add($w)
     $v=New-Object System.Windows.Controls.StackPanel
     $head=New-Object System.Windows.Controls.DockPanel; $chip=New-Chip $State $StateTone; $chip.VerticalAlignment='Top'; $chip.Margin=[System.Windows.Thickness]::new(10,4,0,0); [System.Windows.Controls.DockPanel]::SetDock($chip,'Right'); [void]$head.Children.Add($chip)
-    $names=New-Object System.Windows.Controls.StackPanel; $n=New-Object System.Windows.Controls.TextBlock; $n.Text=$Title; $n.FontSize=20; $n.FontWeight=[System.Windows.FontWeights]::SemiBold; $n.Foreground=[System.Windows.Media.Brushes]::White; $n.FontFamily=[System.Windows.Media.FontFamily]::new('Segoe UI Variable Display, Segoe UI')
+    $names=New-Object System.Windows.Controls.StackPanel; $n=New-Object System.Windows.Controls.TextBlock; $n.Text=$Title; $n.FontSize=30; $n.FontWeight=[System.Windows.FontWeights]::Light; $n.Foreground=[System.Windows.Media.Brushes]::White; $n.FontFamily=[System.Windows.Media.FontFamily]::new('Segoe UI Variable Display, Segoe UI')
     [void]$names.Children.Add($n); [void]$names.Children.Add((Txt ('Version ' + $Version) 12 '#A0ADBF')); [void]$head.Children.Add($names); [void]$v.Children.Add($head)
     $d=Txt $Text 13 '#D8E0E9'; $d.Margin=[System.Windows.Thickness]::new(0,12,0,0); [void]$v.Children.Add($d)
     [void]$dock.Children.Add($v); $b.Child=$dock; return $b
@@ -2830,21 +2831,21 @@ function New-EngineCard([string]$Title,[string]$Version,[string]$Tone,[string]$S
 # What Nebula Engine is made of: one engine, with what was judged better in each public build.
 function New-EnginesPanel {
     $s=New-Object System.Windows.Controls.StackPanel; $s.Margin=[System.Windows.Thickness]::new(0,10,0,18)
-    [void]$s.Children.Add((Txt 'Le meilleur de chacun, dans un seul moteur' 18 '#F3F6FA' 'Bold'))
+    [void]$s.Children.Add((Txt-Display 'Le meilleur de chacun, dans un seul moteur' 26))
     [void]$s.Children.Add((Txt 'Nebula Engine reprend du code de cinq autres moteurs, adapté pour travailler ensemble.' 12 '#A0ADBF'))
-    $v0=[version]'0.0.0'; if ([version]::TryParse([string]$script:VodkaVersion,[ref]$v0) -and $v0 -lt [version]'0.17.0') { [void]$s.Children.Add((Txt ('Cette liste est celle de Nebula Engine 0.17.0. Tu as la ' + $script:VodkaVersion + ' : l''eau, les accélérations du processeur et l''anti-crash arrivent avec la 0.17.0.') 11 '#FBBF24')) }
+    $v0=[version]'0.0.0'; if ([version]::TryParse([string]$script:VodkaVersion,[ref]$v0) -and $v0 -lt [version]'0.18.0') { [void]$s.Children.Add((Txt ('Cette liste est celle de Nebula Engine 0.18.0. Tu as la ' + $script:VodkaVersion + ' : mets le moteur à jour pour tout avoir.') 11 '#FBBF24')) }
     $g=New-Object System.Windows.Controls.Primitives.UniformGrid; $g.Columns=3; $g.Margin=[System.Windows.Thickness]::new(0,14,0,0)
     foreach ($c in @(
-        @('Tequila','#A879FF','La base','Version 0.5.1 : le socle du moteur et du rendu.'),
+        @('Tequila','#A879FF','La base','Le socle du moteur et du rendu, avec les corrections de mémoire vidéo de la 0.5.2.'),
         @('larp-more-better','#38BDF8','Ombres, eau, météo','Correction de l''eau qui scintille, météo variée et cinq accélérations du processeur.'),
         @('VODKA','#F472B6','Corrections','26 corrections de la version 0.9 et les réglages DLSS.'),
         @('VODKA RDNA','#FBBF24','Cheveux','Le rendu des cheveux.'),
         @('Clancy','#34D399','Anti-crash','Deux protections : une erreur de script ou un modèle inconnu est ignoré au lieu de fermer le jeu.'),
-        @('Nebula','#818CF8','Garde-fous','Mémoire vidéo sur les cartes de 8 Go et protection DLSS 5.')
+        @('Nebula','#818CF8','Garde-fous','Mémoire vidéo des cartes de 8 Go, protection DLSS 5, et shaders gardés prêts pendant la pause.')
     )) {
-        $row=New-Object System.Windows.Controls.StackPanel; $row.Margin=[System.Windows.Thickness]::new(0,0,24,16)
-        $name=Txt $c[0] 12 '#A0ADBF'; $name.Foreground=[System.Windows.Media.SolidColorBrush]::new((Get-UiColor $c[1])); [void]$row.Children.Add($name)
-        [void]$row.Children.Add((Txt $c[2] 14 '#FFFFFF' 'Bold')); [void]$row.Children.Add((Txt $c[3] 12 '#A0ADBF')); [void]$g.Children.Add($row)
+        $cell=Panel 18; $row=New-Object System.Windows.Controls.StackPanel; $cell.Child=$row
+        $name=Txt $c[0] 12 '#A0ADBF'; $name.Foreground=[System.Windows.Media.SolidColorBrush]::new((Get-UiColor '#B8A2FF')); [void]$row.Children.Add($name)
+        [void]$row.Children.Add((Txt $c[2] 14 '#FFFFFF' 'Bold')); [void]$row.Children.Add((Txt $c[3] 12 '#A0ADBF')); [void]$g.Children.Add($cell)
     }
     [void]$s.Children.Add($g); return $s
 }
@@ -2854,24 +2855,105 @@ function Page-Engines {
     [void]$script:Stack.Children.Add((New-EnginesPanel))
 }
 
+# A thin headline (hero, page titles, large figures).
+function Txt-Display([string]$Text,[double]$Size,[string]$Color='#F5F4FA') {
+    $t=Txt $Text $Size $Color; $t.FontSize=$Size; $t.FontFamily=[System.Windows.Media.FontFamily]::new('Segoe UI Variable Display, Segoe UI'); $t.FontWeight=[System.Windows.FontWeights]::Light
+    return $t
+}
+# One figure of the last session: a large thin number over its caption.
+function New-Figure([string]$Value,[string]$Unit,[string]$Caption,[string]$Tone='#F5F4FA') {
+    $s=New-Object System.Windows.Controls.StackPanel; $s.Margin=[System.Windows.Thickness]::new(0,0,18,0)
+    $row=New-Object System.Windows.Controls.StackPanel; $row.Orientation='Horizontal'
+    $n=Txt-Display $Value 40; $n.Foreground=[System.Windows.Media.SolidColorBrush]::new((Get-UiColor $Tone)); [void]$row.Children.Add($n)
+    if ($Unit) { $u=Txt $Unit 13 '#A0ADBF'; $u.VerticalAlignment='Bottom'; $u.Margin=[System.Windows.Thickness]::new(6,0,0,8); [void]$row.Children.Add($u) }
+    [void]$s.Children.Add($row); [void]$s.Children.Add((Txt $Caption 12 '#A0ADBF')); return $s
+}
+# WPF draws its list and text boxes with square corners: round the outer border once it exists.
+function Set-RoundBox($Control,[double]$Radius=12) {
+    $st=New-Object System.Windows.Style ([System.Windows.Controls.Border]); [void]$st.Setters.Add((New-Object System.Windows.Setter ([System.Windows.Controls.Border]::CornerRadiusProperty),([System.Windows.CornerRadius]::new($Radius))))
+    $Control.Resources.Add([System.Windows.Controls.Border],$st)
+}
+function New-Hairline([double]$Top=26,[double]$Bottom=22) {
+    $l=New-Object System.Windows.Controls.Border; $l.Height=1; $l.Margin=[System.Windows.Thickness]::new(0,$Top,14,$Bottom); $l.Background=[System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(22,255,255,255)); return $l
+}
+
+# Programs that keep the processor busy beside the game. Read only, in the background: Nebula never closes one.
+function Get-CpuHogText($Hog) {
+    $what=$(if ($Hog.Name -match '(?i)xmrig|nbminer|t-rex|phoenixminer|lolminer|cpuminer|ethminer') { ' (un mineur de cryptomonnaie : si ce n''est pas toi qui l''as installé, fais une analyse avec Sécurité Windows)' } else { '' })
+    return ($Hog.Name + ' utilise ' + $Hog.Percent + ' % du processeur' + $what)
+}
+function Show-CpuHogs {
+    if ($null -eq $script:HogHost) { return }
+    $script:HogHost.Children.Clear()
+    if (@($script:CpuHogs).Count -eq 0) { return }
+    $p=Panel 18 '#FBBF24'; $s=New-Object System.Windows.Controls.StackPanel
+    [void]$s.Children.Add((Txt 'Un autre programme ralentit ton PC' 15 '#FBBF24' 'Bold'))
+    [void]$s.Children.Add((Txt ((@($script:CpuHogs | ForEach-Object { Get-CpuHogText $_ }) -join [Environment]::NewLine)) 13 '#F3F6FA'))
+    $d=Txt 'Le jeu a besoin de ton processeur : ça donne des freezes et moins d''images par seconde. Ferme ce programme avant de jouer.' 12 '#A0ADBF'; $d.Margin=[System.Windows.Thickness]::new(0,4,0,0); [void]$s.Children.Add($d)
+    $b=Button 'Ouvrir le Gestionnaire des tâches' { Start-Process 'taskmgr.exe' }; $b.Margin=[System.Windows.Thickness]::new(0,12,0,0); [void]$s.Children.Add($b)
+    $p.Child=$s; [void]$script:HogHost.Children.Add($p)
+}
+function Start-CpuHogCheck {
+    if ($null -ne $script:HogJob -or ((Get-Date) - $script:HogAt).TotalSeconds -lt 60) { return }
+    $script:HogAt=Get-Date
+    $ps=[PowerShell]::Create()
+    [void]$ps.AddScript({
+        $cores=[Environment]::ProcessorCount; $seen=@{}
+        # Two looks: a short burst (a page opening) is not a program that stays busy.
+        foreach ($i in 1..2) {
+            $now=@{}
+            Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -ErrorAction Stop | Where-Object { $_.IDProcess -gt 4 -and $_.Name -notmatch '^(_Total|Idle|vodka|gta|game_scarlett|NebulaLauncher|powershell|WmiPrvSE|System|Registry|dwm|MsMpEng)' } | ForEach-Object { $n=$_.Name -replace '#\d+$',''; $now[$n]=[double]$now[$n] + [double]$_.PercentProcessorTime / $cores }
+            foreach ($n in $now.Keys) { if ($i -eq 1) { $seen[$n]=$now[$n] } elseif ($seen.ContainsKey($n)) { $seen[$n]=[Math]::Min($seen[$n],$now[$n]) } }
+            if ($i -eq 1) { Start-Sleep -Seconds 3 }
+        }
+        foreach ($n in $seen.Keys) { if ($now.ContainsKey($n) -and $seen[$n] -ge 15) { [pscustomobject]@{ Name=$n; Percent=[int]$seen[$n] } } }
+    })
+    $script:HogJob=[pscustomobject]@{ Shell=$ps; Handle=$ps.BeginInvoke() }
+    $script:HogTimer=New-Object System.Windows.Threading.DispatcherTimer; $script:HogTimer.Interval=[TimeSpan]::FromSeconds(1)
+    $script:HogTimer.Add_Tick({
+        $job=$script:HogJob
+        if ($null -eq $job -or -not $job.Handle.IsCompleted) { return }
+        $script:HogTimer.Stop(); $script:HogJob=$null
+        try { $script:CpuHogs=@($job.Shell.EndInvoke($job.Handle) | Where-Object { $_ } | Sort-Object Percent -Descending | Select-Object -First 3); if ($script:CurrentPage -eq 'home') { Show-CpuHogs } }
+        catch { Write-NebulaLog ('Lecture du processeur impossible : ' + $_.Exception.Message) }
+        finally { $job.Shell.Dispose() }
+    })
+    $script:HogTimer.Start()
+}
+$script:CpuHogs=@(); $script:HogJob=$null; $script:HogAt=[DateTime]::MinValue; $script:HogHost=$null
+
 function Page-Home {
-    $hero=Panel 0; $hero.BorderThickness=[System.Windows.Thickness]::new(0); $hero.Height=400; $hero.ClipToBounds=$true; $hero.CornerRadius=[System.Windows.CornerRadius]::new(18)
+    $hero=Panel 0; $hero.BorderThickness=[System.Windows.Thickness]::new(0); $hero.Height=452; $hero.ClipToBounds=$true; $hero.CornerRadius=[System.Windows.CornerRadius]::new(18)
     $hero.Child=New-CinematicBackdrop
     # Rounded corners for the picture itself (a border does not clip its child).
     $hero.Child.Add_SizeChanged({ param($s,$e) $s.Clip = [System.Windows.Media.RectangleGeometry]::new([System.Windows.Rect]::new(0,0,$s.ActualWidth,$s.ActualHeight),18,18) })
     [void]$script:Stack.Children.Add($hero)
+    $script:HogHost=New-Object System.Windows.Controls.StackPanel; [void]$script:Stack.Children.Add($script:HogHost); Show-CpuHogs; Start-CpuHogCheck
+    $session = $null; try { $session = Get-LastSessionReport } catch { Write-NebulaLog ('Analyse de session impossible : ' + $_.Exception.Message) }
+    if ($null -ne $session) {
+        $fig=New-Object System.Windows.Controls.StackPanel; $fig.Margin=[System.Windows.Thickness]::new(4,14,14,0)
+        [void]$fig.Children.Add((Txt ('Ta dernière partie, ' + $session.When.ToString('dd/MM à HH:mm')) 13 '#A0ADBF'))
+        $fg4=New-Object System.Windows.Controls.Primitives.UniformGrid; $fg4.Columns=4; $fg4.Margin=[System.Windows.Thickness]::new(0,8,0,0)
+        [void]$fg4.Children.Add((New-Figure ([string][int]$session.AvgFps) 'FPS' 'en moyenne, avant Frame Generation'))
+        [void]$fg4.Children.Add((New-Figure ([string][int]$session.LowFps) 'FPS' 'au plus bas' $(if ($session.LowFps -lt 15) { '#FBBF24' } else { '#F5F4FA' })))
+        [void]$fg4.Children.Add((New-Figure ([string]$session.Hitches) '' 'saccades notées' $(if ($session.Hitches -ge 50) { '#FBBF24' } else { '#F5F4FA' })))
+        $vr=$(if ($session.BudgetMb -gt 0) { ('{0:0.0}' -f ($session.CardMb/1024)) } else { '–' }); $vb=$(if ($session.BudgetMb -gt 0) { ('/ {0:0.0} Go' -f ($session.BudgetMb/1024)) } else { '' })
+        [void]$fg4.Children.Add((New-Figure $vr $vb 'mémoire vidéo au maximum'))
+        [void]$fig.Children.Add($fg4); [void]$script:Stack.Children.Add($fig)
+        [void]$script:Stack.Children.Add((New-Hairline 24 12))
+    }
     # Simple mode: three plain choices; each opens GRAPHIQUES with the values selected, nothing is written before « Appliquer ».
     $simple=Panel 18; $simple.Background=[System.Windows.Media.Brushes]::Transparent; $simple.BorderThickness=[System.Windows.Thickness]::new(0); $simple.Padding=[System.Windows.Thickness]::new(0,8,0,8); $sv=New-Object System.Windows.Controls.StackPanel
-    [void]$sv.Children.Add((Txt 'Comment veux-tu jouer ?' 18 '#F3F6FA' 'Bold'))
+    [void]$sv.Children.Add((Txt-Display 'Comment veux-tu jouer ?' 28))
     [void]$sv.Children.Add((Txt 'Choisis un style : Nebula prépare les réglages adaptés à ta carte. Tu vérifies, puis tu cliques APPLIQUER (tes réglages actuels sont sauvegardés avant).' 11 '#D6C8BE'))
     $hwS=$script:HardwareProfile; $vramS=[int]$hwS.VramGb; $smallS=($vramS -gt 0 -and $vramS -le 8)
     $choices=New-Object System.Windows.Controls.Primitives.UniformGrid; $choices.Columns=3; $choices.Margin=[System.Windows.Thickness]::new(0,14,-14,0)
     $fluidText=$(if ($smallS) { 'Pour les petites configs : le moins de VRAM, RAM et GPU possible, sans freeze en ville.' } else { 'Le plus d''images par seconde, image correcte.' })
     $beauText=$(if ($hwS.IsNvidiaRtx) { 'DLSS 5 visible (modèle 50 %), textures 16×. Demande une RTX; coûte des FPS.' } else { 'Qualité haute, textures filtrées en 16×.' })
     foreach ($c in @(
-        @('FLUIDE','E945','#38BDF8', $fluidText, { Set-Page 'graphics'; if ($script:HardwareProfile.VramGb -gt 0 -and $script:HardwareProfile.VramGb -le 8) { Apply-SmallVramGuard } else { Apply-GraphicsPreset 'Performances' } }),
-        @('ÉQUILIBRÉ','E9E9','#A879FF', 'Bon compromis entre beauté et fluidité pour ta carte.', { Set-Page 'graphics'; Apply-GraphicsPreset 'Équilibré' }),
-        @('LE PLUS BEAU','E790','#F472B6', $beauText, { Set-Page 'graphics'; if ($script:HardwareProfile.IsNvidiaRtx) { Apply-Dlss5VisibleProfile } else { Apply-GraphicsPreset 'Qualité' } })
+        @('FLUIDE','E945','#D9D6CF', $fluidText, { Set-Page 'graphics'; if ($script:HardwareProfile.VramGb -gt 0 -and $script:HardwareProfile.VramGb -le 8) { Apply-SmallVramGuard } else { Apply-GraphicsPreset 'Performances' } }),
+        @('ÉQUILIBRÉ','E9E9','#A98CFF', 'Bon compromis entre beauté et fluidité pour ta carte.', { Set-Page 'graphics'; Apply-GraphicsPreset 'Équilibré' }),
+        @('LE PLUS BEAU','E790','#D9D6CF', $beauText, { Set-Page 'graphics'; if ($script:HardwareProfile.IsNvidiaRtx) { Apply-Dlss5VisibleProfile } else { Apply-GraphicsPreset 'Qualité' } })
     )) {
         $cb=New-Object System.Windows.Controls.Border; $cb.Cursor='Hand'; $cb.Margin=[System.Windows.Thickness]::new(0,0,14,0); $cb.Padding=[System.Windows.Thickness]::new(18,18,18,18)
         $tone=$(if ($script:UiTheme -eq 'ember') { '#F97316' } else { $c[2] })
@@ -2889,15 +2971,14 @@ function Page-Home {
         [void]$choices.Children.Add($cb)
     }
     [void]$sv.Children.Add($choices); $simple.Child=$sv; [void]$script:Stack.Children.Add($simple)
-    $grid=New-Object System.Windows.Controls.Grid
-    1..3 | ForEach-Object { $col=New-Object System.Windows.Controls.ColumnDefinition; $col.Width=[System.Windows.GridLength]::new(1,[System.Windows.GridUnitType]::Star); [void]$grid.ColumnDefinitions.Add($col) }
     $upscaler=Get-ComboValue $script:Controls['upscaler']; if([string]::IsNullOrWhiteSpace($upscaler)){$upscaler='Default'}
     $mode=Get-ComboValue $script:Controls['upscaler_mode']; if([string]::IsNullOrWhiteSpace($mode)){$mode='Default'}
     $generator=Get-ComboValue $script:Controls['frame_generator']; if([string]::IsNullOrWhiteSpace($generator)){$generator='Default'}
     $frames=Get-ComboValue $script:Controls['frame_generation']; if([string]::IsNullOrWhiteSpace($frames)){$frames='Off'}
     $data=@(@('IMAGE',($upscaler.ToUpperInvariant() + ' • ' + $mode),'Réglage actuellement sélectionné'),@('MOUVEMENT',($generator.ToUpperInvariant() + ' Frame Gen • ' + $frames),('Cap de base : ' + $($cap=Get-ComboValue $script:Controls['frame_rate']; if([string]::IsNullOrWhiteSpace($cap) -or $cap -eq 'default'){'défaut du jeu'}else{$cap + ' FPS'}))),@('PIPELINES',$script:PipelinePrepStatus,'Cache dédié au GPU et au pilote'))
-    for($i=0;$i -lt 3;$i++) { $card=Panel 16; $inner=New-Object System.Windows.Controls.StackPanel; [void]$inner.Children.Add((Txt $data[$i][0] 9 '#58DCC8' 'Bold')); [void]$inner.Children.Add((Txt $data[$i][1] 14 '#EDF4FA' 'SemiBold')); [void]$inner.Children.Add((Txt $data[$i][2] 10 '#899BAD')); $card.Child=$inner; [System.Windows.Controls.Grid]::SetColumn($card,$i); [void]$grid.Children.Add($card) }
-    [void]$script:Stack.Children.Add($grid)
+    $now=New-Object System.Windows.Controls.Primitives.UniformGrid; $now.Columns=3; $now.Margin=[System.Windows.Thickness]::new(4,6,0,24)
+    foreach ($x in $data) { $inner=New-Object System.Windows.Controls.StackPanel; $inner.Margin=[System.Windows.Thickness]::new(0,0,24,0); [void]$inner.Children.Add((Txt $x[0] 12 '#A0ADBF')); [void]$inner.Children.Add((Txt $x[1] 15 '#EDF4FA' 'SemiBold')); [void]$inner.Children.Add((Txt $x[2] 12 '#A0ADBF')); [void]$now.Children.Add($inner) }
+    [void]$script:Stack.Children.Add($now)
     $dispHome = Get-DisplayCheck
     if ($dispHome.Wrong) {
         $dp=Panel 18 '#EA7694'; $dv=New-Object System.Windows.Controls.StackPanel
@@ -2935,7 +3016,6 @@ function Page-Home {
             $rp.Child=$rv; [void]$script:Stack.Children.Add($rp)
         }
     } catch { Write-NebulaLog ('Bilan des runtimes impossible : ' + $_.Exception.Message) }
-    $session = $null; try { $session = Get-LastSessionReport } catch { Write-NebulaLog ('Analyse de session impossible : ' + $_.Exception.Message) }
     if ($null -ne $session) {
         $sp=Panel 18 '#62D8C8'; $sv=New-Object System.Windows.Controls.StackPanel
         [void]$sv.Children.Add((Txt ('ANALYSE DE TA DERNIÈRE SESSION  •  ' + $session.When.ToString('dd/MM HH:mm')) 13 '#62D8C8' 'Bold'))
@@ -2989,15 +3069,6 @@ function Page-Home {
         if ($script:DataDirDiverges) { [void]$w.Children.Add((Txt 'Nebula et le launcher Nebula Engine officiel utilisent deux dossiers de données différents (réglages et sauvegardes séparés). Voir Outils > Dossier de données.' 11 '#E9D8B8')) }
         $warn.Child=$w; [void]$script:Stack.Children.Add($warn)
     }
-    $disabled=Panel 18; $d=New-Object System.Windows.Controls.StackPanel
-    [void]$d.Children.Add((Txt 'PROFIL MATÉRIEL DÉTECTÉ' 13 '#FFBF98' 'Bold'))
-    [void]$d.Children.Add((Txt $script:HardwareProfile.FeatureNote 11 '#A8B7C7'))
-    [void]$d.Children.Add((Txt ('Détecté automatiquement • jeu : ' + [string]$script:Config.paths.gameDir + ' • Nebula Engine ' + $script:VodkaVersion + ' : ' + $script:CoreRoot + ' • mods : ' + (Get-ModSummary)) 10 '#929FB2'))
-    $disabled.Child=$d; [void]$script:Stack.Children.Add($disabled)
-    $limit=Panel 18; $limitBody=New-Object System.Windows.Controls.StackPanel
-    [void]$limitBody.Children.Add((Txt ('PROFIL DISPONIBLE • ' + $script:HardwareProfile.Resolution + ' • FG ' + $script:HardwareProfile.FrameGeneration) 13 '#F0F5F9' 'SemiBold'))
-    [void]$limitBody.Children.Add((Txt 'Nebula choisit un profil de lancement adapté au GPU détecté. Le jeu garde ses autres options; les changements sont sauvegardés avec retour arrière.' 11 '#B6C5D2'))
-    $limit.Child=$limitBody; [void]$script:Stack.Children.Add($limit)
 }
 
 function Section([string]$Title,[string]$Subtitle) {
@@ -3037,8 +3108,8 @@ function New-CardFill([string]$Color,[int]$Top=58,[int]$Bottom=16) {
     $c = Get-UiColor $Color
     $mix = { param($k,$base) [byte][Math]::Min(255,$base + $k) }
     $b = New-Object System.Windows.Media.LinearGradientBrush; $b.StartPoint = [System.Windows.Point]::new(0.3,0); $b.EndPoint = [System.Windows.Point]::new(0.7,1)
-    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromRgb((& $mix ($c.R*$Top/255*0.7) 22),(& $mix ($c.G*$Top/255*0.7) 21),(& $mix ($c.B*$Top/255*0.7) 30)),0))
-    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromRgb((& $mix ($c.R*$Bottom/255*0.5) 24),(& $mix ($c.G*$Bottom/255*0.5) 23),(& $mix ($c.B*$Bottom/255*0.5) 33)),1))
+    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromRgb((& $mix ($c.R*$Top/255*0.34) 20),(& $mix ($c.G*$Top/255*0.34) 20),(& $mix ($c.B*$Top/255*0.34) 24)),0))
+    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromRgb((& $mix ($c.R*$Bottom/255*0.25) 18),(& $mix ($c.G*$Bottom/255*0.25) 18),(& $mix ($c.B*$Bottom/255*0.25) 22)),1))
     $b.Freeze(); return $b
 }
 function New-CardEdge([string]$Color,[int]$Strength=200) {
@@ -3110,7 +3181,7 @@ function Header-Ember([string]$Tag,[string]$Title,[string]$Description) {
 # A small tile: caption over a chip, used by the MFG, DLSS 5 and compatibility panels.
 function New-StateTile([string]$Caption,[string]$Text,[string]$Color) {
     $b = New-Object System.Windows.Controls.Border; $b.CornerRadius = [System.Windows.CornerRadius]::new(10)
-    $b.Background = [System.Windows.Media.SolidColorBrush]::new($(if ($script:UiTheme -eq 'ember') { [System.Windows.Media.Color]::FromArgb(210,24,18,14) } else { [System.Windows.Media.Color]::FromRgb(32,30,43) })); $b.BorderBrush = Get-UiTint (Get-UiAccent) $(if ($script:UiTheme -eq 'ember') { 60 } else { 0 })
+    $b.Background = [System.Windows.Media.SolidColorBrush]::new($(if ($script:UiTheme -eq 'ember') { [System.Windows.Media.Color]::FromArgb(210,24,18,14) } else { [System.Windows.Media.Color]::FromRgb(26,26,31) })); $b.BorderBrush = Get-UiTint (Get-UiAccent) $(if ($script:UiTheme -eq 'ember') { 60 } else { 0 })
     $b.BorderThickness = [System.Windows.Thickness]::new(1); $b.Padding = [System.Windows.Thickness]::new(11,9,11,10); $b.Margin = [System.Windows.Thickness]::new(0,0,8,8)
     $s = New-Object System.Windows.Controls.StackPanel
     $cap = Txt $Caption 9 '#A8968A' 'Bold'; $cap.Margin = [System.Windows.Thickness]::new(0,0,0,5); [void]$s.Children.Add($cap)
@@ -3498,7 +3569,7 @@ function Get-EmberSwitchTemplate {
   </ControlTemplate.Triggers>
 </ControlTemplate>
 '@
-        if ($script:UiTheme -ne 'ember') { foreach ($pair in @(@('#2B211A','#2A2838'),@('#4D3B2E','#3A374B'),@('#A8968A','#A19FB0'),@('#FB923C','#8B6CFF'),@('#F97316','#8155F5'),@('#FDBA74','#9D7BFF'),@('#1A0C02','#FFFFFF'))) { $x = $x.Replace($pair[0],$pair[1]) } }
+        if ($script:UiTheme -ne 'ember') { foreach ($pair in @(@('#2B211A','#2A2A30'),@('#4D3B2E','#3A374B'),@('#A8968A','#A19FB0'),@('#FB923C','#8B6CFF'),@('#F97316','#8155F5'),@('#FDBA74','#9D7BFF'),@('#1A0C02','#FFFFFF'))) { $x = $x.Replace($pair[0],$pair[1]) } }
         $script:EmberSwitchTemplate = [System.Windows.Markup.XamlReader]::Parse($x)
     }
     return $script:EmberSwitchTemplate
@@ -4313,8 +4384,8 @@ function Page-Saves {
     [void]$script:Stack.Children.Add((Header 'PROGRESSION / RESTORE POINTS' 'Tes sauvegardes, à lʼabri.' 'Archives locales du dossier de progression Nebula Engine.'))
     $card=Panel 22; $body=New-Object System.Windows.Controls.StackPanel
     [void]$body.Children.Add((Txt 'POINTS DE RESTAURATION' 15 '#EEF4FA' 'SemiBold'))
-    $script:SaveList=New-Object System.Windows.Controls.ListBox; $script:SaveList.Height=250; $script:SaveList.Margin=[System.Windows.Thickness]::new(0,12,0,12)
-    $script:SaveList.Background=[System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(30,28,40)); $script:SaveList.BorderThickness=[System.Windows.Thickness]::new(0); $script:SaveList.Padding=[System.Windows.Thickness]::new(8); $script:SaveList.Foreground=Brush '#E1EAF2'; $script:SaveList.BorderBrush=Brush '#2B3C4F'
+    $script:SaveList=New-Object System.Windows.Controls.ListBox; Set-RoundBox $script:SaveList; $script:SaveList.Height=250; $script:SaveList.Margin=[System.Windows.Thickness]::new(0,12,0,12)
+    $script:SaveList.Background=[System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(24,24,28)); $script:SaveList.BorderThickness=[System.Windows.Thickness]::new(0); $script:SaveList.Padding=[System.Windows.Thickness]::new(8); $script:SaveList.Foreground=Brush '#E1EAF2'; $script:SaveList.BorderBrush=Brush '#2B3C4F'
     [void]$body.Children.Add($script:SaveList)
     $actions=New-Object System.Windows.Controls.WrapPanel
     [void]$actions.Children.Add((Button 'CRÉER UNE SAUVEGARDE' { Create-SaveBackup } $true))
@@ -4546,18 +4617,18 @@ function Page-Mods {
 
     [void]$body.Children.Add((Txt 'DOSSIER MODS Nebula Engine' 15 '#EEF4FA' 'SemiBold'))
     [void]$body.Children.Add((Txt ('Nebula Engine charge les fichiers .dll et .asi depuis : ' + $script:ModsRoot) 10 '#A9B8C6'))
-    $script:ModsList=New-Object System.Windows.Controls.ListBox
+    $script:ModsList=New-Object System.Windows.Controls.ListBox; Set-RoundBox $script:ModsList
     $script:ModsList.Height=190; $script:ModsList.Margin=[System.Windows.Thickness]::new(0,10,0,12)
-    $script:ModsList.Background=[System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(30,28,40)); $script:ModsList.BorderThickness=[System.Windows.Thickness]::new(0); $script:ModsList.Padding=[System.Windows.Thickness]::new(8); $script:ModsList.Foreground=Brush '#E1EAF2'; $script:ModsList.BorderBrush=Brush '#2B3C4F'
+    $script:ModsList.Background=[System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(24,24,28)); $script:ModsList.BorderThickness=[System.Windows.Thickness]::new(0); $script:ModsList.Padding=[System.Windows.Thickness]::new(8); $script:ModsList.Foreground=Brush '#E1EAF2'; $script:ModsList.BorderBrush=Brush '#2B3C4F'
     [void]$body.Children.Add($script:ModsList)
     $toggle=ToggleRow 'modsEnabled' 'Autoriser le chargement des mods' 'Désactiver pour lancer le jeu sans le chargeur de mods.' ([bool]$script:LocalSettings.modsEnabled)
     [void]$body.Children.Add($toggle)
     [void]$body.Children.Add((Txt 'Dossier de mods externe optionnel' 12 '#E1E9F1' 'SemiBold'))
     $pathRow=New-Object System.Windows.Controls.WrapPanel
-    $pathBox=New-Object System.Windows.Controls.TextBox
+    $pathBox=New-Object System.Windows.Controls.TextBox; Set-RoundBox $pathBox 10
     $pathBox.Text=[string]$script:LocalSettings.modsDirectory; $pathBox.Width=540; $pathBox.Height=34
     $pathBox.Margin=[System.Windows.Thickness]::new(0,5,8,8); $pathBox.Padding=[System.Windows.Thickness]::new(8,5,8,5)
-    $pathBox.Background=[System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(30,28,40)); $pathBox.BorderThickness=[System.Windows.Thickness]::new(0); $pathBox.Foreground=Brush '#E8F0F7'; $pathBox.BorderBrush=Brush '#34485C'
+    $pathBox.Background=[System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(24,24,28)); $pathBox.BorderThickness=[System.Windows.Thickness]::new(0); $pathBox.Foreground=Brush '#E8F0F7'; $pathBox.BorderBrush=Brush '#34485C'
     $script:Controls['modsDirectory']=$pathBox
     [void]$pathRow.Children.Add($pathBox)
     [void]$pathRow.Children.Add((Button 'CHOISIR…' {
@@ -4617,6 +4688,18 @@ function Switch-NebulaDataDir([string]$Target) {
     Set-Page 'tools'
 }
 
+function Add-HardwareProfile {
+    $disabled=Panel 18; $d=New-Object System.Windows.Controls.StackPanel
+    [void]$d.Children.Add((Txt 'PROFIL MATÉRIEL DÉTECTÉ' 13 '#FFBF98' 'Bold'))
+    [void]$d.Children.Add((Txt $script:HardwareProfile.FeatureNote 11 '#A8B7C7'))
+    [void]$d.Children.Add((Txt ('Détecté automatiquement • jeu : ' + [string]$script:Config.paths.gameDir + ' • Nebula Engine ' + $script:VodkaVersion + ' : ' + $script:CoreRoot + ' • mods : ' + (Get-ModSummary)) 10 '#929FB2'))
+    $disabled.Child=$d; [void]$script:Stack.Children.Add($disabled)
+    $limit=Panel 18; $limitBody=New-Object System.Windows.Controls.StackPanel
+    [void]$limitBody.Children.Add((Txt ('PROFIL DISPONIBLE • ' + $script:HardwareProfile.Resolution + ' • FG ' + $script:HardwareProfile.FrameGeneration) 13 '#F0F5F9' 'SemiBold'))
+    [void]$limitBody.Children.Add((Txt 'Nebula choisit un profil de lancement adapté au GPU détecté. Le jeu garde ses autres options; les changements sont sauvegardés avec retour arrière.' 11 '#B6C5D2'))
+    $limit.Child=$limitBody; [void]$script:Stack.Children.Add($limit)
+}
+
 function Page-Tools {
     [void]$script:Stack.Children.Add((Header 'TOOLS / RUNTIME' 'Outils & chemins' 'Nebula installe, met à jour et vérifie le moteur et ses composants depuis cette page.'))
     $paths=Panel 20; $p=New-Object System.Windows.Controls.StackPanel
@@ -4627,6 +4710,7 @@ function Page-Tools {
     [void]$p.Children.Add((Txt ('Sauvegardes : ' + $script:SaveRoot) 10 '#BBC8D6'))
     [void]$p.Children.Add((Button 'METTRE À JOUR Nebula Engine (SUR PLACE, AVEC SAUVEGARDE)' { Update-NebulaEngine } $true))
     $paths.Child=$p; [void]$script:Stack.Children.Add($paths)
+    Add-HardwareProfile
     $monPanel=Panel 20; $mp=New-Object System.Windows.Controls.StackPanel
     [void]$mp.Children.Add((Txt 'MONITEUR EN DIRECT' 15 '#F0F5F9' 'SemiBold'))
     [void]$mp.Children.Add((Txt 'Mis à jour toutes les 2 secondes, seulement tant que cette page est ouverte : il s''arrête quand tu changes de page ou réduis la fenêtre.' 10 '#8FA3B5'))
@@ -4774,11 +4858,11 @@ try {
       </Style.Triggers>
     </Style>
   </Window.Resources>
-  <Border BorderThickness="1" BorderBrush="#26242F" Background="#0D0C13" SnapsToDevicePixels="True">
+  <Border BorderThickness="1" BorderBrush="#26242F" Background="#0A0A0D" SnapsToDevicePixels="True">
     <Grid ClipToBounds="True">
-      <Image x:Name="HeroArt" Stretch="UniformToFill" Opacity="0.05" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <Image x:Name="HeroArt" Stretch="UniformToFill" Opacity="0.018" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
       <Rectangle x:Name="HoloGrid" IsHitTestVisible="False" Visibility="Collapsed"/>
-      <Canvas x:Name="HoloGlow" IsHitTestVisible="False" Opacity="0.5" ClipToBounds="True">
+      <Canvas x:Name="HoloGlow" IsHitTestVisible="False" Opacity="0.26" ClipToBounds="True">
         <Ellipse Width="900" Height="520" Canvas.Left="420" Canvas.Top="-300">
           <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#408B6CFF" Offset="0"/><GradientStop Color="#008B6CFF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
         </Ellipse>
@@ -4788,7 +4872,7 @@ try {
       </Canvas>
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="232"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <Border Grid.Column="0" Background="#D9121119">
+        <Border Grid.Column="0" Background="#E60C0C10" BorderBrush="#14FFFFFF" BorderThickness="0,0,1,0">
           <Grid Margin="16,18,16,18">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <StackPanel Orientation="Horizontal" Margin="2,0,0,26">
