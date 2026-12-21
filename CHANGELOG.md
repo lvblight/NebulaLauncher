@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.20.0 — météo variée de larp-more-better
+
+- Nouveau choix **Météo** dans Avancé : « Corrigée » (comme avant, par défaut) ou « Variée ». La météo variée vient de larp-more-better 0.8.1, qui l'a reprise de Beer 0.13.0. Elle ajoute plus de pluie, de brouillard, de nuages et d'orages en balade, par épisodes de 4 à 48 heures de jeu; 40 % du temps, le jeu garde sa propre météo, et les missions gardent la leur. Elle ne coûte pas de FPS. Elle demande Nebula Engine 0.15.0.
+- Rien ne change dans tes réglages tant que tu ne choisis pas « Variée ».
+
 ## 1.19.0 — libérer la mémoire vidéo
 
 - **Avant de jouer, sur une carte de 8 Go ou moins**, Nebula regarde quels programmes gardent de la mémoire de la carte graphique (les mêmes chiffres que la colonne « Mémoire GPU dédiée » du Gestionnaire des tâches). Si Discord ou l'overlay NVIDIA en gardent, il propose de les fermer avant le lancement : Oui (fermer puis lancer), Non (lancer sans rien fermer) ou Annuler. Rien n'est fermé sans ton Oui. Le navigateur est seulement nommé, jamais fermé, pour ne pas perdre tes onglets. `NEBULA_VRAM_CHECK=0` coupe cette vérification.
