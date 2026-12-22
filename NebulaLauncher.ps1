@@ -3361,9 +3361,9 @@ function New-MfgPanel {
     if ($hw.MfgUnlockerAvailable -and -not $hw.NativeMfg) {
         [void]$ctl.Children.Add((ComboRow 'mfgMultiplier' 'Multiplicateur MFG-Unlocker' 'Nebula Engine s''arrête à 4×; MFG-Unlocker va jusqu''à 6× (5 images générées pour 1 vraie). Demande « DLSS » comme générateur et une Frame Generation de 2× à 4×. Choisis-le avant de lancer : MFG-Unlocker ne garde pas un changement fait en pleine partie.' @(@('Comme la Frame Generation','auto'),@('5× — MFG-Unlocker','5'),@('6× — MFG-Unlocker','6'))))
     }
-    $jsonPath = Join-Path ([string]$script:Config.paths.gameDir) 'RTXMFG-Universal.json'
-    $jsonText = 'Fichier RTXMFG-Universal.json du jeu : absent (Nebula le crée avec le multiplicateur choisi quand tu appliques les réglages).'
-    if (Test-Path -LiteralPath $jsonPath) { try { $j = Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json; $jsonText = 'Fichier RTXMFG-Universal.json du jeu : mode ' + [string]$j.mode + ', multiplicateur ' + [string]$j.multiplier + '×. « Appliquer » le synchronise avec le choix du panneau.' } catch { $jsonText = 'Fichier RTXMFG-Universal.json du jeu illisible : vérifie-le avant de le modifier.' } }
+    $jsonPath = Join-Path $script:CoreRoot 'RTXMFG-Universal.json'
+    $jsonText = 'Fichier RTXMFG-Universal.json du moteur : absent (Nebula le crée avec le multiplicateur choisi quand tu appliques les réglages).'
+    if (Test-Path -LiteralPath $jsonPath) { try { $j = Get-Content -LiteralPath $jsonPath -Raw | ConvertFrom-Json; $jsonText = 'Fichier RTXMFG-Universal.json du moteur : mode ' + [string]$j.mode + ', multiplicateur ' + [string]$j.multiplier + '×. « Appliquer » le synchronise avec le choix du panneau.' } catch { $jsonText = 'Fichier RTXMFG-Universal.json du moteur illisible : vérifie-le avant de le modifier.' } }
     $jt = Txt $jsonText 10 '#8F8072'; $jt.Margin = [System.Windows.Thickness]::new(0,4,0,0); [void]$ctl.Children.Add($jt)
     [void]$body.Children.Add($ctl)
 
@@ -3943,7 +3943,7 @@ function Save-CurrentSettings {
         foreach($key in $script:LaunchToggleKeys){ if($script:Controls.ContainsKey($key)){ $script:Config.launch.$key=[bool]$script:Controls[$key].IsChecked } }
         $script:Config.launch.perfOverlay=[bool]($script:Controls.perfOverlay.IsChecked -and $script:Config.launch.perfOverlayMode -ne 'off')
         Save-Json $script:ConfigPath $script:Config
-        $mfgConfigPath=Join-Path ([string]$script:Config.paths.gameDir) 'RTXMFG-Universal.json'
+        $mfgConfigPath=Join-Path $script:CoreRoot 'RTXMFG-Universal.json'
         if($script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'mfg\MFGUnlocker.dll')) -and $ini.frame_generator -eq 'dlss' -and $ini.frame_generation -match '^[2-4]x$') {
             # "Comme la Frame Generation" must track 2x/3x/4x changes made in game.
             # Fixed 5x/6x remain MFG-Unlocker's own modes, with the title requesting 2x.
@@ -3951,20 +3951,33 @@ function Save-CurrentSettings {
             $desiredMultiplier=if($followGame){[int]$ini.frame_generation.Substring(0,1)}else{[int]$script:Config.launch.mfgMultiplier}
             $desiredMode=if($followGame){'follow'}else{'fixed'}
             if(-not $followGame) { $ini.frame_generation='2x'; if($script:Controls.ContainsKey('frame_generation')) { Select-Combo $script:Controls.frame_generation '2x' } }
-            $mfgConfig=if(Test-Path -LiteralPath $mfgConfigPath){Get-Content -LiteralPath $mfgConfigPath -Raw | ConvertFrom-Json}else{[pscustomobject]@{followGame=$followGame;multiplier=$desiredMultiplier;mode=$desiredMode}}
-            $mfgNeedsUpdate=(-not (Test-Path -LiteralPath $mfgConfigPath)) -or ([bool]$mfgConfig.followGame -ne $followGame) -or ([string]$mfgConfig.mode -ne $desiredMode) -or ([int]$mfgConfig.multiplier -ne $desiredMultiplier)
-            if($mfgNeedsUpdate) {
-                if(Test-Path -LiteralPath $mfgConfigPath) { Copy-Item -LiteralPath $mfgConfigPath -Destination (Join-Path $script:ConfigBackupPath "mfg-settings-$stamp.json") }
-                $mfgConfig.followGame=$followGame
-                $mfgConfig.multiplier=$desiredMultiplier
-                $mfgConfig.mode=$desiredMode
-                Save-Json $mfgConfigPath $mfgConfig
-            }
+            if(Set-MfgUnlockerChoice $mfgConfigPath $followGame $desiredMultiplier (Join-Path $script:ConfigBackupPath "mfg-settings-$stamp.json")) { Write-NebulaLog ('MFG-Unlocker : ' + $desiredMode + ' ' + $desiredMultiplier + 'x, un seul générateur (DLSS)') }
         }
         Write-PictureIni $ini; $script:Ini=Read-Ini $script:SettingsPath
         Write-NebulaLog ('Réglages appliqués (' + $ini.Count + ' valeurs). ' + $guard.Summary)
         return $true
     } catch { Message ("Échec de lʼapplication : " + $_.Exception.Message) 'Erreur de configuration' 'Error'; return $false }
+}
+
+# MFG-Unlocker reads this file beside the engine, never in the game's folder (Nebula wrote it there up to 1.26.0).
+# Its other values are kept. With DLSS chosen, its XeSS generator is turned off: both were loaded on the card at once.
+function Set-MfgUnlockerChoice([string]$Path,[bool]$FollowGame,[int]$Multiplier,[string]$Backup) {
+    $mode=if($FollowGame){'follow'}else{'fixed'}
+    $config=$null
+    if(Test-Path -LiteralPath $Path){ try { $config=Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json } catch { $config=$null } }
+    if($null -eq $config){ $config=[pscustomobject]@{} }
+    $wanted=[ordered]@{ followGame=$FollowGame; mode=$mode; multiplier=$Multiplier }
+    if($null -ne $config.PSObject.Properties['xemfgStandalone']){ $wanted.xemfgStandalone=0 }
+    $changed=$false
+    foreach($key in $wanted.Keys){
+        $now=$config.PSObject.Properties[$key]
+        if($null -eq $now -or [string]$now.Value -ne [string]$wanted[$key]){ $changed=$true; $config | Add-Member -NotePropertyName $key -NotePropertyValue $wanted[$key] -Force }
+    }
+    if(-not $changed){ return $false }
+    if(Test-Path -LiteralPath $Path){ Copy-Item -LiteralPath $Path -Destination $Backup -Force }
+    # The unlocker reads plain UTF-8 without a mark.
+    [IO.File]::WriteAllText($Path,($config | ConvertTo-Json -Compress),(New-Object System.Text.UTF8Encoding($false)))
+    return $true
 }
 
 # One line per event in logs\nebula.log. No user name, no personal path: the profile folder is replaced.

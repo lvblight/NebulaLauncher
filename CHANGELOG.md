@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.26.1 — le bon multiplicateur d'images
+
+- Le multiplicateur choisi dans Nebula (2x à 6x) est maintenant écrit dans le fichier que MFG-Unlocker lit vraiment, à côté du moteur. Avant, il partait dans le dossier du jeu et restait sans effet.
+- Avec le générateur DLSS, le générateur XeSS de MFG-Unlocker est coupé : les deux étaient chargés en même temps sur la carte.
+- Les autres valeurs du fichier sont gardées, et une sauvegarde est faite avant chaque changement.
+
 ## 1.26.0 — la Sanchez deux temps
 
 - Spawner > Two-Stroke Sanchez : la Sanchez du jeu avec un moteur deux temps. Le son est fabriqué par Zenix (aucun enregistrement), la puissance arrive d'un coup à haut régime, et trois forces sont au choix.
