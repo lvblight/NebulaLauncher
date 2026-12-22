@@ -143,7 +143,7 @@ index 0000000..f13ad5d
 +}
 diff --git a/src/gesture.rs b/src/gesture.rs
 new file mode 100644
-index 0000000..818a586
+index 0000000..93ddefb
 --- /dev/null
 +++ b/src/gesture.rs
 @@ -0,0 +1,251 @@
@@ -354,7 +354,7 @@ index 0000000..818a586
 +        for i in 0..4 {
 +            let w = p.limbs[i].weight * p.weight;
 +            if w < 0.01 { continue; }
-+            if let Some(err) = rig.limbs[i].as_ref().and_then(|l| reach(&mut view, l, &p.limbs[i], w)) { if i < 2 { self.put(OUT + 2 + i, err.to_bits()); } }
++            if let Some(err) = rig.limbs[i].as_ref().and_then(|l| reach(&mut view, l, &p.limbs[i], w)) { if i < 2 && w > 0.95 { self.put(OUT + 2 + i, err.to_bits()); } }
 +        }
 +        self.posed += 1;
 +        self.put(OUT, self.posed);

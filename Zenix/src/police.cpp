@@ -191,6 +191,7 @@ std::vector<Ped> robbers() {
 bool hostage(const Ped& p) {
     return p.valid() && (p == g_hostage || std::find(g_crowd.begin(), g_crowd.end(), p) != g_crowd.end());
 }
+void drawGun(const Ped& p);  // the best weapon they carry, in hand
 bool inCustody(const Ped& p) { return p.valid() && (p == g_waiting || in(g_held, p) || in(g_yield, p) || (p == g_sus && g_step >= 1)); }
 
 std::string spokenRio() {
@@ -821,7 +822,7 @@ void coverHostages() {
         if (!alive(r) || inCustody(r)) continue;
         const Vector3 at = game::coords(r);
         const Vector3 look = held.empty() ? myPos() : game::coords(held[i++ % held.size()]);
-        if (kOps[g_op].armed) WEAPON::SET_CURRENT_PED_WEAPON(r, 0xC911BFE8u, TRUE, 0, FALSE, FALSE, 0);
+        if (kOps[g_op].armed) drawGun(r);
         if (kOps[g_op].armed && game::nativeOk(kAimAt))  // walks to where he stands, aiming; the zeros: no shooting, no flags
             TASK::TASK_GO_TO_COORD_WHILE_AIMING_AT_COORD(r, at, look, 1.f, 0.f, 0, 0, 0, Entity{});
         else TASK::TASK_STAND_STILL(r, -1);
@@ -855,11 +856,27 @@ void openFire() {
 }
 
 // The game's own loadout first: it arms anyone at once. One by one only where that gave nothing.
-bool arm(const Ped& p) {
-    game::giveWeaponSet(p, 0);
-    WAIT(0);
-    weapons::giveTo(p, 0xC911BFE8u);  // the pistol they aim with: the loadout alone may not have it
-    return !weapons::inventory(p).empty();
+// By the game's own loadouts, in one frame each. 1.33.0 handed over one chosen pistol instead: the game took it back from
+// everyone but you, after eight seconds of trying per person (log of 2026-12-22, 23:02).
+constexpr uint32_t kBareHands = 0xA2719263u;
+uint32_t gunOf(const Ped& p) { return WEAPON::GET_BEST_PED_WEAPON(p, FALSE, FALSE); }
+void drawGun(const Ped& p) {
+    const uint32_t gun = gunOf(p);
+    if (gun && gun != kBareHands) WEAPON::SET_CURRENT_PED_WEAPON(p, gun, TRUE, 0, FALSE, FALSE, 0);
+}
+bool arm(const Ped& p, bool rifle = false) {
+    for (int set : {rifle ? 2 : 0, 1, rifle ? 0 : 2}) {
+        game::giveWeaponSet(p, set);
+        WAIT(0);
+        if (!alive(p)) return false;
+        const uint32_t gun = gunOf(p);
+        if (!gun || gun == kBareHands) continue;
+        static int s_told = 0;
+        if (s_told++ < 12) util::log("police: armed with loadout %d: best %08X, carries %s", set, gun, weapons::inventory(p).c_str());
+        return true;
+    }
+    util::log("police: no loadout gave a weapon");
+    return false;
 }
 
 // Spots you can see and walk to around a point of the street: a floor under each, nothing between it and the middle.
@@ -1306,7 +1323,6 @@ void callTeam(int kind, int size) {
         game::releaseModel(c.key);
     }
     int made = 0, riding = 0;
-    std::vector<Ped> fresh;
     for (int i = 0; i < size && backupAlive() < kTeamMax; ++i) {
         Ped cop;
         bool ok = false;
@@ -1327,7 +1343,8 @@ void callTeam(int kind, int size) {
         engine::entity::setHealth(toHandle(cop), t.health);
         hold(cop);
         neverFlee(cop);
-        arm(cop);
+        arm(cop, t.rifle);
+        drawGun(cop);
         bodyguards::fighter(cop, true);
         int b = 0;
         blipFollow(cop, b, "blip_style_cop_persistent", "blip_npc");
@@ -1346,7 +1363,6 @@ void callTeam(int kind, int size) {
         g_mates.resize(g_backup.size() - 1);
         g_mates.push_back(m);
         if (m.job != jRide) followMe(g_backup.size() - 1);
-        fresh.push_back(cop);
         ++made;
     }
     g_teamHold = false;
@@ -1360,7 +1376,6 @@ void callTeam(int kind, int size) {
     if (!made) return util::notify("Your team couldn't be placed here");
     radio(i18n::tr(riding ? "Your team is on its way." : kind == 1 ? "SWAT team on site, at your orders." : "Patrol on site, at your orders."));
     util::notify(riding ? "%s: %d officers arrive by car (blue on the map)" : "%s: %d officers follow you (blue on the map)", i18n::tr(t.name).c_str(), made);
-    if (t.rifle) for (const Ped& p : fresh) if (alive(p)) weapons::giveTo(p, 0xB4CEB6BDu);  // the rifle on top, when they can carry it
     if (g_fight) backupEngage();
 }
 

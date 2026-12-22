@@ -1,5 +1,9 @@
 # Kerosene changelog
 
+## 1.33.1 (2026-12-22)
+
+- Police Mode: officers and suspects are armed by the game's loadouts, at once (1.33.0 lost about 8 s per person on a pistol the game took back).
+
 ## 1.33.0 (2026-12-22)
 
 - Police Mode: the team is made of the game's own dispatch officers (five kinds), kept on your side and off the game's law system, safe from your shots (option), and it arrests by itself. New calls: Officer in Trouble, Street Fight, Bag Thief. SWAT raid: you give the assault, flashbang. Fixes: a call no longer waits for ever for a suspect who ran away or stands in handcuffs; robbers no longer all shoot at you alone; armed robbers always have the pistol they aim with.

@@ -1,5 +1,9 @@
 # Notes de version
 
+## 1.33.1 — l'équipe arrive tout de suite
+
+- Police : l'équipe et les suspects sont armés en un instant. La 1.33.0 perdait environ 8 secondes par personne.
+
 ## 1.33.0 — nouveau visage, police refaite, Aster en 3D
 
 - Launcher : décor 3D fait dans Blender, bouton Jouer en dégradé, panneaux de verre, une couleur par page.
