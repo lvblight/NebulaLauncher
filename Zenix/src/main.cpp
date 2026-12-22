@@ -138,6 +138,7 @@ void buildMenus() {
               "no trackers, spawn inside, despawn previous, placement.")
         .link("Yacht", yacht::buildMenu(), "Zenix's own 72 m yacht: walk its decks, land a helicopter, swim in its pool, take the helm.")
         .link("Two-Stroke Sanchez", sanchez::buildMenu(), "The Sanchez with a two-stroke engine: its own sound and a power band that kicks.")
+        .link("Market", market::buildMenu(), "Buy cars and homes with your story money, and trade made-up coins.")
         .link("Ped Spawner", peds::spawnerMenu(), "Any ped in front of you: story characters, police, gangs, animals, by "
               "category or by name, and dressed as you like.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.");
@@ -271,6 +272,7 @@ void uiMain() {
             PERF("vehicles::tick", vehicles::tick(now));
             PERF("yacht::tick", yacht::tick(now));
             PERF("sanchez::tick", sanchez::tick(now));
+            PERF("market::tick", market::tick(now));
             PERF("soundmod::tick", soundmod::tick(now));
             PERF("wardrobe::tick", wardrobe::tick(now));
             PERF("teleport::tick", teleport::tick(now));

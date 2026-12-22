@@ -1,5 +1,12 @@
 # Notes de version
 
+## 1.28.0 — téléphone en troisième personne et boutique
+
+- Zenix : la caméra reste derrière le personnage quand le téléphone est sorti. Réglage : Joueur > Première personne > Téléphone en troisième personne, activé d'office.
+- Zenix, Apparition > Boutique : voitures à acheter avec l'argent du jeu et rappelables depuis Mon garage, maisons, et cinq cryptos inventées dont le cours bouge toutes les 10 secondes.
+- Maisons : la première fois, il faut entrer à pied et retenir l'endroit ; ensuite « Entrer » mène à l'intérieur.
+- Pas encore essayé en jeu. Les applications ne sont pas encore sur l'écran du téléphone.
+
 ## 1.27.0 — mode RTX 4060 et DLSS 5 visible
 
 - Nouveau profil « MODE RTX 4060 » (GRAPHIQUES > profils spéciaux) : DLSS 5 à 50 %, DLSS Performance et Frame Generation NVIDIA 2× ensemble.

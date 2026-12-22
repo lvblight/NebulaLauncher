@@ -356,6 +356,13 @@ namespace sanchez {
 int buildMenu();
 void tick(double now);
 }  // namespace sanchez
+// Market (market.cpp, 1.28.0): cars, homes and a made-up crypto market, paid with the story's money. UI fiber.
+namespace market {
+int buildMenu();
+void tick(double now);
+double nextPrice(double price, double base, double swing, double chance);     // one step of a coin (tests)
+int64_t priceOf(const std::string& category, const std::string& model);       // 0: not for sale
+}  // namespace market
 namespace siren {
 bool supported();
 void add(const Vehicle& v);  // posts a worker job: finds the parts once a session, adds the missing ones, tells you

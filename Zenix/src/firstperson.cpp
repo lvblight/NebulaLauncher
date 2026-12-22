@@ -22,6 +22,11 @@
 //     checked first; a call site another mod already changed (first-person-native, say) is left alone;
 //   - every read and write of game memory is under SEH; a fault turns the feature off for the session;
 //   - Off, Unload and a hot reload put the request back and the call site back.
+//
+// Phone in Third Person (1.28.0): the game goes to first person when the phone comes up. While it is up, the same call goes
+// through a second stub that writes third person (0) in the one-shot override (+0xA4) right before the switch reads it, so
+// whatever asked for first person loses, frame by frame. The switch puts -1 back there itself. The call site is restored as
+// the phone goes down. First Person switched on wins over it.
 #include "kerosene.h"
 
 #include <cstring>
@@ -37,6 +42,7 @@ constexpr uint64_t kVtableRva = 0x065B7D70;  // the component's vtable
 constexpr uint64_t kUpdateRva = 0x042240E0;  // its slot 5, the per-frame update that makes the call
 constexpr uint64_t kModeOff = 0x98, kPrevOff = 0x9C, kOverrideOff = 0xA4, kRequestOff = 0xA8;
 constexpr int kFirst = 2, kThird = 0;
+constexpr uint32_t kPhoneStub = 0x80;        // the phone's stub, in the same page as the catching one
 
 struct Sig { uint64_t rva; uint8_t n; uint8_t b[24]; };
 const Sig kSigs[] = {
@@ -51,6 +57,7 @@ const Sig kSigs[] = {
 #endif
 
 bool g_on = false, g_inVehicles = false;
+bool g_phoneThird = true;   // Phone in Third Person
 bool g_applied = false;     // +0xA8 is ours right now
 int g_saved = -1;           // what +0xA8 held before we set it (the game's default is -1, no request)
 bool g_restoring = false;   // we asked for third person; put g_saved back once the view has switched
@@ -67,6 +74,7 @@ uint8_t* g_stub = nullptr;  // never freed (see top)
 int32_t g_origRel = 0;
 bool g_patched = false;
 uint64_t g_comp = 0;        // the caught component
+bool g_phonePatched = false;  // the call goes through the phone's stub (Phone in Third Person)
 
 bool peek(uint64_t p, void* out, size_t n) {
     __try {
@@ -141,7 +149,11 @@ bool buildStub() {
     const uint64_t target = g_base + kSwitchRva;
     memcpy(g_stub + sizeof code, &target, 8);
     memset(g_stub + 0x40, 0, 8);
-    FlushInstructionCache(GetCurrentProcess(), g_stub, 0x48);
+    // The phone's: mov dword [rcx+0A4h], 0 ; jmp [rip+0] ; dq switch
+    static const uint8_t phone[] = {0xC7, 0x81, 0xA4, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00};
+    memcpy(g_stub + kPhoneStub, phone, sizeof phone);
+    memcpy(g_stub + kPhoneStub + sizeof phone, &target, 8);
+    FlushInstructionCache(GetCurrentProcess(), g_stub, 0x100);
     return true;
 }
 
@@ -182,6 +194,36 @@ void disarm() {
     util::log("firstperson: call site restored%s", g_patched ? " FAILED" : "");
 }
 
+// The camera call through the phone's stub, or back to the game's own target.
+void phoneThird(bool want) {
+    if (want == g_phonePatched) return;
+    if (!want) {
+        if (writeRel(g_origRel)) g_phonePatched = false;
+        return;
+    }
+    if (g_patched) disarm();
+    if (g_patched || !buildStub()) return;
+    const int64_t rel = int64_t(reinterpret_cast<uint64_t>(g_stub) + kPhoneStub) - int64_t(g_base + kCallSite + 5);
+    if (rel < INT32_MIN || rel > INT32_MAX || !writeRel(int32_t(rel))) return;
+    g_phonePatched = true;
+    static bool said = false;
+    if (!said) util::log("firstperson: the phone is held in third person");
+    said = true;
+}
+
+// The phone is up, or its key was just pressed: the game changes the view in the first frames, so the stub is there before.
+bool phoneComing(double now) {
+    static double until = 0;
+    static WORD was = 0;
+    util::Pad pad{};
+    const WORD b = util::padState(&pad) ? pad.buttons : WORD(0);
+    if (!ui::isOpen() && !ui::textInputActive() && (ui::keyPressed(VK_UP) || (b & ~was & 0x0001))) until = now + 1.5;
+    was = b;
+    const Ped me = game::me();
+    if (me.valid() && PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(me, FALSE)) return true;
+    return now < until;
+}
+
 bool isComponent(uint64_t c) {
     uint64_t vt = 0;
     return c > 0x10000 && peek(c, &vt, 8) && vt == g_base + kVtableRva;
@@ -202,6 +244,7 @@ void fault(const char* what) {
     g_on = false;
     g_applied = false;
     g_comp = 0;
+    phoneThird(false);
     disarm();
     g_why = "a game memory access failed; First Person is off until you restart";
     util::log("firstperson: fault (%s): switched off for the session", what);
@@ -283,11 +326,13 @@ void loadSettings() {
     util::Ini ini;
     ini.load(util::dataDir() + L"settings.ini");
     g_inVehicles = ini.geti("first_person_vehicles", 0) != 0;
+    g_phoneThird = ini.geti("phone_third_person", 1) != 0;
 }
 void saveSettings() {
     util::Ini ini;
     ini.load(util::dataDir() + L"settings.ini");
     ini.seti("first_person_vehicles", g_inVehicles ? 1 : 0);
+    ini.seti("phone_third_person", g_phoneThird ? 1 : 0);
     ini.save(util::dataDir() + L"settings.ini", "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n");
 }
 
@@ -346,6 +391,8 @@ void tick(double now) {
     if (ui::hotkeyPressed(ui::Hotkey::FirstPerson)) set(!g_on);
 #if defined(_WIN32) && defined(_MSC_VER)
     if (g_faulted) return;
+    // supported() is only asked once the phone comes up: nothing of the game is looked at before.
+    phoneThird(g_phoneThird && !g_on && !freecam::active() && phoneComing(now) && supported());
     finishRestore(now);
     if (!g_on) return;
     const uint64_t c = component(now);
@@ -367,6 +414,7 @@ void tick(double now) {
 
 void off() {
 #if defined(_WIN32) && defined(_MSC_VER)
+    phoneThird(false);
     putBack(util::now());
     disarm();
 #endif
@@ -378,6 +426,7 @@ void off() {
 void shutdown() {
 #if defined(_WIN32) && defined(_MSC_VER)
     if (g_state > 0 && !g_faulted) {
+        phoneThird(false);
         putBack(0);
         g_restoring = false;
         disarm();
@@ -425,6 +474,11 @@ void rows(ui::Menu& m) {
              "Keep first person while you drive or ride. Off: vehicles use the normal camera and first person comes back "
              "when you get out.",
              [] { saveSettings(); });
+    if (!ok) m.na();
+    m.toggle("Phone in Third Person", &g_phoneThird,
+             "The camera stays behind your character while the phone is out, instead of going to first person. First Person "
+             "switched on wins over it. Game build 1.0.2.1 only.",
+             [] { saveSettings(); }).markNew("1.28.0");
     if (!ok) m.na();
     m.info("First Person View", "What the camera is doing: Off, First person, Paused (freecam or vehicle), or Finding camera "
            "for a moment right after you switch it on.", [] { return i18n::tr(status()); });
