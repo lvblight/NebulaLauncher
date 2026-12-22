@@ -1,5 +1,13 @@
 # Kerosene changelog
 
+## 1.32.0 (2026-12-22)
+
+- Crash guard for the game's own null read at +0x62569D (crashes of 16 and 22 December).
+- Police Mode: six kinds of calls on the street, with alarm, screams, hostages and evidence; your own patrol or SWAT team.
+- Mobile Lab: purchases use cash, then BuckMe, then credit; a room you stand in, with six stations.
+- Voice Assistant (offline speech), Car Radio: Spotify (Windows media controls), Snapmatic (local photos and feed).
+- Not tried in the game yet.
+
 ## 1.31.0.1 (2026-12-22)
 
 - Aster: Colliding Worlds, Black Hole, Meteor Shower, Black Aura, and the armour for Lucia (46,000 triangles, so the game no longer simplifies it).

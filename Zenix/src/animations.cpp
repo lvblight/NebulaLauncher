@@ -27,7 +27,7 @@ std::string g_lastName;
 const std::vector<std::string> kTargets = {"You", "Nearest Ped", "Everyone Nearby"};
 const std::vector<std::string> kMethods = {"In Place", "At Your Position"};
 
-void playOn(const Ped& p, uint32_t h) {
+void play1(const Ped& p, uint32_t h) {
     if (!game::exists(p)) return;
     TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
     if (g_method == 0) {
@@ -57,7 +57,7 @@ std::vector<Ped> targets() {
 void play(uint32_t h, const std::string& name) {
     g_last = h;
     g_lastName = name;
-    for (const Ped& p : targets()) playOn(p, h);
+    for (const Ped& p : targets()) play1(p, h);
 }
 
 void stop() {
@@ -91,6 +91,8 @@ void search(int menuId) {
     });
 }
 }  // namespace
+
+void playOn(const Ped& p, unsigned scenario) { play1(p, scenario); }
 
 int buildMenu() {
     int id = ui::create("Animations", "animations");

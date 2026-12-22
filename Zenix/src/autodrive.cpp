@@ -321,6 +321,7 @@ void start() {
     begin(Target::Waypoint, wp, "");
 }
 
+void to(const Vector3& at, const std::string& name) { begin(Target::Fixed, at, name); }
 void stop() { end("Auto Drive stopped"); }
 void reset() { end(""); }  // Turn Everything Off, Unload: quietly
 

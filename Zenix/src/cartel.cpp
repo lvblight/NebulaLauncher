@@ -7,8 +7,8 @@
 //   - the back of the van: the ped is put in a rear seat (engine::ped::putInVehicle), the Lab page opens;
 //   - buyers: a ped made at a named place (locations::find, game::createPed) with a map blip, paid with wallet::credit;
 //   - the police: the wanted level the game raises itself (PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL, as Player does).
-// Not possible on this build, so not pretended: a walk-in interior (the van has seats, not a room) and plants or lab gear
-// as 3D objects (GTA VI 1.0.2.1 gives plugins no object-creation native). The greenhouse lives in the app.
+// 1.32.0: the back of the van is a room you stand in (camper.cpp), with a station for each job; what you buy comes out of
+// your cash, else BuckMe, else it goes on a slate your sales pay back.
 // UI fiber (cartel::tick from the main loop, menu callbacks); spawning and pay run on the worker fiber (jobs::post).
 #include "kerosene.h"
 
@@ -59,6 +59,14 @@ int g_couriers = 0;
 Run g_runs[3];
 constexpr int kCourierHire = 750, kCourierUnits = 5;
 constexpr double kRunSeconds = 150.0;
+int g_packed = 0;             // units packed at the table: they sell for a quarter more
+int g_debt = 0;               // bought on credit, paid back by half of what you earn
+constexpr int kDebtMax = 25000;
+float g_care = 0.f;           // purity won or lost while looking after the batch
+double g_askAt = 0, g_askUntil = 0;  // the stove needs you
+int g_ask = 0;
+uint32_t g_anim = 0;
+double g_animUntil = 0, g_packUntil = 0;
 
 // ---- this session -------------------------------------------------------------------------------------------------
 Vehicle g_van;
@@ -87,6 +95,8 @@ void save() {
     ini.seti("crystal", g_crystal);
     ini.setf("crystal_purity", g_crystalPurity);
     ini.seti("herb", g_herb);
+    ini.seti("packed", g_packed);
+    ini.seti("debt", g_debt);
     ini.setf("suspicion", g_suspicion);
     ini.set("earned", std::to_string((long long)g_earned));
     ini.seti("batches", g_batches);
@@ -113,6 +123,8 @@ void load() {
         g_crystal = std::max(0, ini.geti("crystal", 0));
         g_crystalPurity = ini.getf("crystal_purity", 0.f);
         g_herb = std::max(0, ini.geti("herb", 0));
+        g_packed = std::max(0, std::min(g_crystal, ini.geti("packed", 0)));
+        g_debt = std::max(0, std::min(kDebtMax, ini.geti("debt", 0)));
         g_suspicion = std::max(0.f, std::min(100.f, ini.getf("suspicion", 0.f)));
         g_earned = std::atoll(ini.get("earned", "0").c_str());
         g_batches = ini.geti("batches", 0);
@@ -144,21 +156,41 @@ void dropBlip(int& b) { if (b) engine::blips::remove(b); }
 
 int unitPrice(float purity) { return 20 + int(purity * 0.8f); }  // $20 .. $99 a unit
 
-// Pocket cash: the game leaves at least $1 in the wallet item, so a price needs one dollar more than itself.
+// Your cash when it covers it, else BuckMe (the game keeps at least $1 in either), else the slate: a purchase always buys.
 bool pay(int amount, const char* what) {
-    int64_t cash = 0;
-    const wallet::Result r = wallet::read(&cash);
-    if (r != wallet::Result::Ok) { util::notify("Payment impossible: %s", wallet::text(r)); return false; }
-    if (cash <= amount) { util::notify("Not enough cash for %s: $%d needed, you have $%lld", i18n::tr(what).c_str(), amount + 1, (long long)cash); return false; }
-    const wallet::Result s = wallet::set(cash - amount);
-    if (s != wallet::Result::Ok) { util::notify("Payment impossible: %s", wallet::text(s)); return false; }
+    const std::string name = i18n::tr(what);
+    for (const wallet::Bucket b : {wallet::Bucket::Wallet, wallet::Bucket::Bank}) {
+        int64_t have = 0;
+        const wallet::Result r = wallet::readBucket(b, &have);
+        if (r != wallet::Result::Ok || have <= amount) {
+            util::log("mobile lab: %s for $%d: %s has %lld (%s)", what, amount, b == wallet::Bucket::Wallet ? "cash" : "BuckMe", (long long)have, wallet::text(r));
+            continue;
+        }
+        const wallet::Result s = wallet::set(have - amount, nullptr, nullptr, b);
+        if (s == wallet::Result::Ok) return true;
+        util::log("mobile lab: %s: payment refused: %s", what, wallet::text(s));
+    }
+    if (g_debt + amount > kDebtMax) {
+        util::notify("Your slate is full ($%d): sell some product first", g_debt);
+        return false;
+    }
+    g_debt += amount;
+    save();
+    util::notify("%s: on your slate. You owe $%d, half of each sale pays it back", name.c_str(), g_debt);
     return true;
 }
 
 void earn(int64_t amount, const char* why) {
     if (amount <= 0) return;
     g_earned += amount;
+    if (g_debt > 0) {
+        const int back = int(std::min<int64_t>(g_debt, (amount + 1) / 2));
+        g_debt -= back;
+        amount -= back;
+        util::notify("$%d paid back, you still owe $%d", back, g_debt);
+    }
     save();
+    if (amount <= 0) return;
     std::string unavailable;
     if (!wallet::creditSupported(&unavailable)) return util::notify("Earned $%lld, but cash is unavailable: %s", (long long)amount, unavailable.c_str());
     const std::string label = why;
@@ -194,11 +226,7 @@ void spawnVan(int idx, bool buying) {
     const Van van = kVans[idx];
     const uint64_t key = util::modelKey(van.model);
     if (!key) return;
-    if (buying) {
-        int64_t cash = 0;
-        if (wallet::read(&cash) != wallet::Result::Ok || cash <= van.price)
-            return util::notify("Not enough cash for %s: $%d needed, you have $%lld", van.name, van.price + 1, (long long)cash);
-    }
+    if (camper::inside() || camper::building()) return util::notify("Get out of the van first");
     if (vanHere() && game::spawnedByKerosene(g_van)) { Entity e = g_van; game::deleteEntity(e); }
     dropBlip(g_vanBlip);
     vehicles::spawnWith(key, van.name, "", [idx, buying](const Vehicle& v) {
@@ -211,40 +239,33 @@ void spawnVan(int idx, bool buying) {
         ENTITY::SET_ENTITY_AS_MISSION_ENTITY(g_van, TRUE, TRUE);
         if (buying) { g_ownedVan = idx; save(); }
         markVan();
-        util::notify(buying ? "Bought: %s. Your lab van is on the map (green). Lab > Go in the Back to cook"
+        util::notify(buying ? "Bought: %s. Walk to its back door and press E (Right on the d-pad) to go in"
                             : "%s is here (green on the map)", kVans[idx].name);
     });
 }
 
-bool inBack() {
-    if (!vanHere()) return false;
-    const Ped me = game::me();
-    if (!(toEntity(engine::ped::vehicleUsing(toHandle(me))) == g_van && engine::ped::inAnyVehicle(toHandle(me)))) return false;
-    return !game::driverSeat();
-}
+bool inBack() { return vanHere() && camper::inside(); }
 
+void act(uint32_t scenario, double seconds) {  // the character works with their hands for a while
+    g_anim = scenario;
+    g_animUntil = util::now() + seconds;
+    anims::playOn(game::me(), scenario);
+}
+void useSpot(camper::Spot s);
 void goInBack() {
     if (!vanHere()) return util::notify("No lab van here: buy one (Vehicle Dealer) or call yours (Bring My Van)");
-    if (inBack()) { if (g_labMenu >= 0) ui::push(g_labMenu); return; }
+    if (camper::inside()) return util::notify("You're in the lab already");
+    if (camper::building()) return;
     const Ped me = game::me();
-    const bool inside = (toEntity(engine::ped::vehicleUsing(toHandle(me))) == g_van && engine::ped::inAnyVehicle(toHandle(me)));
-    if (!inside && game::dist(myPos(), game::coords(g_van)) > 7.f) return util::notify("Walk to the back of your van (within 7 m)");
+    if (engine::ped::inAnyVehicle(toHandle(me))) return util::notify("Get out of the vehicle, then go in by the back");
+    if (game::dist(myPos(), game::coords(g_van)) > 8.f) return util::notify("Walk to the back of your van (within 7 m)");
     if (ENTITY::GET_ENTITY_SPEED(g_van) > 1.f) return util::notify("Stop the van first");
-    // Rear seats first (1, 2), then the passenger seat: the van's back is where its rear seats are.
-    for (int seat : {1, 2, 0}) {
-        if (!engine::vehicle::seatFree(toHandle(g_van), seat)) continue;
-        if (engine::ped::putInVehicle(toHandle(me), toHandle(g_van), seat)) {
-            util::notify("In the back of the van. Set your recipe and start cooking (Lab)");
-            if (g_labMenu >= 0) ui::push(g_labMenu);
-            return;
-        }
-    }
-    util::notify("No free seat in the back of this van");
+    ui::close();
+    camper::enter(g_van, useSpot);
 }
-
 void leaveBack() {
-    if (!inBack()) return util::notify("You're not in the back of the van");
-    engine::ped::leaveVehicle(toHandle(game::me()));
+    if (!camper::inside()) return util::notify("You're not in the back of the van");
+    camper::leave();
 }
 
 // ---- cooking ------------------------------------------------------------------------------------------------------
@@ -262,14 +283,18 @@ void startCook() {
     g_stock[0] -= g_a; g_stock[1] -= g_b; g_stock[2] -= g_c;
     g_cooking = true;
     g_paused = false;
+    act(0x254CE80Au, 4.0);
+    g_care = 0.f;
+    g_ask = 0;
+    g_askAt = util::now() + 7.0;
     g_cookLeft = 20.0 + 10.0 * g_time;  // 30 s .. 120 s of play
     save();
-    util::notify("Cooking %s: %d s. Stay in the back, parked. Crowds nearby raise suspicion", g_productName.c_str(), int(g_cookLeft));
+    util::notify("Cooking %s: %d s. Stay by the stove: it will need you", g_productName.c_str(), int(g_cookLeft));
 }
 
 void finishCook() {
     g_cooking = false;
-    const float purity = purityOf(g_a, g_b, g_c, g_temp, g_time);
+    const float purity = std::max(5.f, std::min(99.f, purityOf(g_a, g_b, g_c, g_temp, g_time) + g_care));
     constexpr int kBatch = 10;
     g_crystalPurity = g_crystal + kBatch > 0 ? (g_crystalPurity * g_crystal + purity * kBatch) / float(g_crystal + kBatch) : purity;
     g_crystal += kBatch;
@@ -294,8 +319,35 @@ void raid() {
     g_cooking = false;
     g_suspicion = 50.f;
     save();
+    camper::leave();  // outside, where they come for you
     callPolice(3, lost ? "Someone reported a chemical smell: the police are coming for the lab, the batch is lost"
                        : "Someone reported the lab: the police are coming");
+}
+
+// While it cooks, the stove asks for something now and then: answered in time, the batch gains; missed, it loses.
+const char* const kAsks[] = {"The mix is boiling over: turn it down!", "It sticks to the bottom: stir!", "Smoke! Open the hood!"};
+void tickAsk(double now) {
+    if (g_ask) {
+        if (now < g_askUntil) return;
+        g_ask = 0;
+        g_care -= 4.f;
+        addSuspicion(4.f);
+        g_askAt = now + 8.0 + rand() % 6;
+        return util::notify("Too late: the batch loses purity");
+    }
+    if (now < g_askAt || g_cookLeft < 8.0) return;
+    g_ask = 1 + rand() % 3;
+    g_askUntil = now + 6.0;
+    util::toast("%s", i18n::tr(kAsks[g_ask - 1]).c_str());
+}
+bool answerStove() {
+    if (!g_ask) return false;
+    g_ask = 0;
+    g_care = std::min(8.f, g_care + 2.f);
+    g_askAt = util::now() + 8.0 + rand() % 6;
+    act(0x254CE80Au, 2.5);  // the game's own "busy at a table"
+    util::notify("Well done: +2%% purity");
+    return true;
 }
 
 // ---- greenhouse ---------------------------------------------------------------------------------------------------
@@ -393,8 +445,10 @@ void sellToBuyer() {
     int64_t money = 0;
     if (g_crystal > 0) {
         units = std::min(g_crystal, g_buyerWants);
+        const int bags = std::min(units, g_packed);
         g_crystal -= units;
-        money = int64_t(units) * unitPrice(g_crystalPurity);
+        g_packed -= bags;
+        money = int64_t(units) * unitPrice(g_crystalPurity) + int64_t(bags) * unitPrice(g_crystalPurity) / 4;
         if (g_crystal == 0) g_crystalPurity = 0.f;
     } else {
         units = std::min(g_herb, g_buyerWants);
@@ -429,6 +483,7 @@ void sendCourier() {
         r.purity = g_crystalPurity;
         r.until = util::now() + kRunSeconds;
         g_crystal -= kCourierUnits;
+        g_packed = std::min(g_packed, g_crystal);
         if (g_crystal == 0) g_crystalPurity = 0.f;
         save();
         return util::notify("A courier left with %d units: back in %d s", kCourierUnits, int(kRunSeconds));
@@ -448,6 +503,49 @@ void tickRuns(double now) {
         }
         // Couriers keep a quarter.
         earn(int64_t(r.units) * unitPrice(r.purity) * 3 / 4, "courier run");
+    }
+}
+
+// ---- the stations of the room -------------------------------------------------------------------------------------
+void buySupplies() {  // what the recipe still misses, for two batches
+    const int want[3] = {g_a * 2, g_b * 2, g_c * 2};
+    int cost = 0;
+    for (int i = 0; i < 3; ++i) cost += std::max(0, want[i] - g_stock[i]) * kIngredients[i].price;
+    if (!cost) return util::notify("You have enough for two batches: %d / %d / %d", g_stock[0], g_stock[1], g_stock[2]);
+    if (!pay(cost, "Supplies")) return;
+    for (int i = 0; i < 3; ++i) g_stock[i] = std::max(g_stock[i], want[i]);
+    save();
+    util::notify("Supplies for two batches: $%d", cost);
+}
+void potWork() {
+    int planted = 0, watered = 0, cut = 0;
+    for (Pot& p : g_pots) {
+        if (p.planted && p.growth >= 100.f) { p = Pot{}; g_herb += kHerbPerPot; ++cut; }
+        if (!p.planted) {
+            if (!pay(kSeedPrice, "a seed")) break;
+            p = Pot{true, 0.f, 100.f};
+            ++planted;
+        } else { p.water = 100.f; ++watered; }
+    }
+    save();
+    util::notify("Plants: %d harvested, %d planted, %d watered", cut, planted, watered);
+}
+void pack() {
+    if (g_crystal - g_packed <= 0) return util::notify("Nothing to pack: cook a batch first");
+    if (g_packUntil > 0) return;
+    g_packUntil = util::now() + 5.0;
+    act(0x5AD7D015u, 5.0);  // the game's own "bagging at a table"
+}
+void useSpot(camper::Spot s) {
+    using camper::Spot;
+    switch (s) {
+        case Spot::Bench: if (g_labMenu >= 0) { ui::open(); ui::push(g_labMenu); } break;
+        case Spot::Stove: if (g_cooking) answerStove(); else startCook(); break;
+        case Spot::Table: pack(); break;
+        case Spot::Shelf: buySupplies(); break;
+        case Spot::Plants: potWork(); break;
+        case Spot::Door: camper::leave(); break;
+        default: break;
     }
 }
 
@@ -493,7 +591,7 @@ int buildSupplier() {
 int buildLab() {
     g_labMenu = ui::create("Lab", "mobile_lab_cook");
     ui::get(g_labMenu)
-        .action("Go in the Back", "Walk to your van and get in the back (a rear seat): the lab.", [] { goInBack(); })
+        .action("Go in the Back", "Walk to the back of your van: you stand inside, with a station for each job. E (Right on the d-pad) does the same at its back door.", [] { goInBack(); })
         .action("Leave the Back", "Step out of the van.", [] { leaveBack(); })
         .integer("Cobalt Base", &g_a, 1, 9, 1, "%d", "Units per batch. Your own recipe: find the right amounts.", [] { save(); })
         .integer("Green Catalyst", &g_b, 1, 9, 1, "%d", "Units per batch.", [] { save(); })
@@ -560,6 +658,19 @@ int buildCouriers() {
 }
 }  // namespace
 
+// On foot, within reach of the van's back.
+bool atBackDoor() {
+    if (!vanHere() || camper::inside() || camper::building()) return false;
+    static double s_at = 0;
+    static bool s_near = false;
+    const double now = util::now();
+    if (now - s_at < 0.2 && now >= s_at) return s_near;
+    s_at = now;
+    s_near = !engine::ped::inAnyVehicle(toHandle(game::me())) && ENTITY::GET_ENTITY_SPEED(g_van) < 0.5f &&
+             game::dist(myPos(), game::offset(g_van, 0.f, -3.4f, 0.f)) < 2.6f;
+    return s_near;
+}
+
 int buildMenu() {
     load();
     const int dealer = buildDealer();
@@ -584,12 +695,29 @@ int buildMenu() {
             return util::fmt("%s: %d (%d%%)", g_productName.c_str(), g_crystal, int(g_crystalPurity));
         })
         .info("Police Suspicion", "At 100% the police raid the lab.", [] { return util::fmt("%d%%", int(g_suspicion)); })
+        .info("Your Slate", "What you bought on credit. Half of each sale pays it back.", [] { return util::fmt("$%d", g_debt); })
         .info("Earned", "Money the lab has made.", [] { return util::fmt("$%lld", (long long)g_earned); });
     ui::get(id).newIn = "1.15.0";
     return id;
 }
 
 void tick(double now) {
+    camper::tick(now);
+    // ---- the back door: E, or Right on the d-pad ----
+    static bool s_pad = false;
+    const bool pad = !ui::isOpen() && ui::padHeld(0x0008) && !ui::padHeld(ui::kPadLT) && !ui::padHeld(0x0200);
+    const bool press = (pad && !s_pad) || (!ui::isOpen() && ui::keyPressed('E'));
+    s_pad = pad;
+    if (press && atBackDoor()) goInBack();
+    if (g_animUntil > 0 && now >= g_animUntil && camper::inside()) { TASK::CLEAR_PED_TASKS(game::me(), FALSE, FALSE); g_animUntil = 0; }
+    if (g_packUntil > 0 && now >= g_packUntil) {
+        g_packUntil = 0;
+        if (camper::inside()) {
+            g_packed = g_crystal;
+            save();
+            util::notify("Packed: %d units, they sell for 25%% more", g_packed);
+        }
+    }
     if (now < g_nextTick) return;
     g_nextTick = now + 0.5;
     const float dt = g_lastTick > 0 ? float(std::min(5.0, now - g_lastTick)) : 0.f;
@@ -606,7 +734,12 @@ void tick(double now) {
             if (g_paused) util::notify("Cooking again");
             g_paused = false;
             g_cookLeft -= dt;
-            const int people = int(game::nearbyPeds(40.f, 30).size());
+            tickAsk(now);
+            int people = 0;  // around the van, not around the room
+            for (const Ped& p : game::nearbyPeds(110.f, 40)) {
+                const Vector3 a = game::coords(p), b = game::coords(g_van);
+                people += std::hypot(a.x - b.x, a.y - b.y) < 40.f ? 1 : 0;
+            }
             addSuspicion(dt * (0.4f + 0.12f * float(people)));
             if (g_suspicion >= 100.f) raid();
             else if (g_cookLeft <= 0.0) finishCook();
@@ -632,7 +765,22 @@ void tick(double now) {
     if (g_vanBlip && !vanHere()) dropBlip(g_vanBlip);
 }
 
+void draw() {
+    if (atBackDoor() && !ui::isOpen() && !ui::hidden()) {
+        const float a = ui::winAspect();
+        ui::rect(0.5f - 0.24f / a, 0.845f, 0.48f / a, 0.044f, 0x0A0713C8);
+        ui::text("E   " + i18n::tr("Go into the lab"), 0.5f, 0.868f, 0.019f, 0xFFFFFFFF, 1);
+    }
+    if (!camper::inside()) return;
+    std::string s;
+    if (g_ask) s = i18n::tr(kAsks[g_ask - 1]);
+    else if (g_cooking) s = util::fmt(i18n::tr("Cooking: %d s left").c_str(), int(g_cookLeft));
+    else s = util::fmt(i18n::tr("Stock %d / %d / %d   Product %d (%d packed)").c_str(), g_stock[0], g_stock[1], g_stock[2], g_crystal, g_packed);
+    camper::draw(s);
+}
+
 void reset() {
+    camper::reset();
     clearBuyer(false);
     dropBlip(g_vanBlip);
     g_van = Vehicle{};

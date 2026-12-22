@@ -1,5 +1,15 @@
 # Notes de version
 
+## 1.32.0 — vraies interventions, labo où l'on marche, assistant vocal
+
+- Crash du 16 et du 22 décembre : la lecture qui faisait tomber le jeu est maintenant interceptée.
+- Police : braquages avec alarme, cris et otages, récupération de drogue, descentes, attaques armées, raids du SWAT. Les scènes sont toujours dans la rue, là où l'on peut aller. Ta propre équipe te suit et monte avec toi.
+- Labo mobile : l'achat prend l'argent liquide, puis BuckMe, sinon il va sur une ardoise. On entre debout dans le van, avec un poste pour chaque tâche.
+- Assistant vocal hors ligne : maintiens B (L2 + Gauche) et parle.
+- Radio du véhicule : ta musique Spotify, ou celle de tout lecteur du PC.
+- Snapmatic : photos, filtres, légendes, publication dans un fil local.
+- Pas encore essayé en jeu.
+
 ## 1.31.0.1 — stabilité, et le choc des mondes
 
 - Moteur 0.21.1 : la compression des données de ray tracing est coupée sur les RTX 20, 30 et 40. C'est la dernière action notée avant la perte d'une RTX 4060, et elle avait déjà causé des pertes de carte sur RTX 50. La cause n'est pas prouvée.

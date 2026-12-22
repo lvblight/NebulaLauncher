@@ -219,6 +219,10 @@ int indexOf(const char* id) {
 }
 }  // namespace
 
+uint32_t nowHash() { return MISC::GET_NEXT_WEATHER_TYPE_HASH_NAME(); }
+std::string nowLabel() { return util::lower(nameOf(nowHash())); }
+std::string nowName() { return displayNameOf(nowHash()); }
+
 void apply(int i) {
     if (i < 0 || i >= kTypeCount) return;
     const uint32_t before = MISC::GET_NEXT_WEATHER_TYPE_HASH_NAME();

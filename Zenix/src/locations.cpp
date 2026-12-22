@@ -310,6 +310,32 @@ std::vector<Place> find(const std::string& query, const Vector3& from, size_t ma
     return out;
 }
 
+std::vector<Place> findIn(const std::string& category, const Vector3& from, size_t max) {
+    std::vector<std::pair<float, const Loc*>> hits;
+    for (const Loc& l : g_locs) {
+        if (l.cat != category || hasFlag(l, "closed") || hasFlag(l, "demolished") || hasFlag(l, "may-not-exist") ||
+            l.name.find("Abandoned") != std::string::npos || l.name.find("Derelict") != std::string::npos) continue;
+        const Vector3 t = target(l);
+        hits.push_back({std::hypot(t.x - from.x, t.y - from.y), &l});
+    }
+    std::sort(hits.begin(), hits.end());
+    std::vector<Place> out;
+    for (size_t i = 0; i < hits.size() && i < max; ++i)
+        out.push_back({displayName(*hits[i].second), target(*hits[i].second), hasFlag(*hits[i].second, "enterable")});
+    return out;
+}
+std::string areaAt(const Vector3& at) {
+    const Loc* best = nullptr;
+    float d = 1e9f;
+    for (const Loc& l : g_locs) {
+        const Vector3 t = target(l);
+        const float e = std::hypot(t.x - at.x, t.y - at.y);
+        if (e < d) { d = e; best = &l; }
+    }
+    if (!best) return {};
+    return best->sub.empty() || best->sub == best->region ? best->region : best->sub + ", " + best->region;
+}
+
 std::vector<std::string> ids(const std::string& category) {
     std::vector<std::string> out;
     const std::string c = util::lower(category);

@@ -351,6 +351,9 @@ namespace yacht {
 int buildMenu();
 void tick(double now);
 bool isTile(const Entity& e);
+bool out();
+bool floorTile(Vector3 at, float heading, Vehicle* made);                                  // worker fiber: a hidden flat vehicle
+void putTile(const Vehicle& tile, const Vehicle& frame, float x, float y, float z);        // its top at (x, y, z) of frame
 }  // namespace yacht
 // Two-stroke Sanchez (sanchez.cpp, 1.26.0): its sound and its power band. UI fiber.
 namespace sanchez {
@@ -373,6 +376,7 @@ void add(const Vehicle& v);  // posts a worker job: finds the parts once a sessi
 namespace vautodrive {
 int buildMenu();
 void start();  // to the waypoint
+void to(const Vector3& at, const std::string& name);  // from the driver's seat
 void stop();
 void reset();  // Turn Everything Off, Unload: stopped, quietly
 void toggle();
@@ -480,18 +484,47 @@ void rows(ui::Menu& m);           // the Animal Controls rows
 }  // namespace animals
 namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); Ped selected(); void reloadScenarios(); }  // select / selected: the inspector's ped; reloadScenarios: addons came or went
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
-namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
+namespace weather   { std::string nowName(); std::string nowLabel(); void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now); }
 namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
 namespace police    { int buildMenu(); void tick(double now); void draw(); void reset(); }
 namespace aster     { int buildMenu(); void tick(double now); void draw(); }  // the energy fighter (aster.cpp, 1.31.0)
 // Lines spoken with the voices Windows has installed, on a thread of its own (voice.cpp, 1.30.0).
 namespace voice {
-enum class Who { Dispatch, Officer };              // the radio; the player's character
+enum class Who { Dispatch, Officer, Victim, Assistant };  // the radio; your character; someone who calls for help; the assistant
 void say(Who who, const std::string& text, int volume);  // text in the menu's language; volume 0 to 100
 void hush();
 }
-namespace cartel    { int buildMenu(); void tick(double now); void reset(); }  // Mobile Lab (cartel.cpp, 1.15.0)
+// 1.32.0
+namespace crashguard { void install(); void tick(); void remove(); }  // the game's own null read at +0x62569D (crashguard.cpp)
+namespace alarm { void ring(int volume); void stop(); }               // a robbery's alarm bell (alarm.cpp)
+namespace camper {  // the inside of the lab van (camper.cpp)
+enum class Spot { None, Bench, Stove, Table, Shelf, Plants, Door };
+void enter(const Vehicle& van, std::function<void(Spot)> use);
+void leave();
+bool inside();
+bool building();
+Spot at();
+void tick(double now);
+void draw(const std::string& status);
+void reset();
+}
+namespace assistant { int buildMenu(); void tick(double now); void draw(); void shutdown(); }  // speech, offline (assistant.cpp)
+namespace music {  // Spotify, or any player Windows knows, as the car's radio (music.cpp)
+int buildMenu();
+void tick(double now);
+void draw();
+void next();
+void previous();
+void playPause();
+void play();
+void pause();
+std::string title();  // "" when nothing plays
+void shutdown();
+}
+namespace snap { int buildMenu(); void tick(double now); void draw(); void take(int delay); }  // Snapmatic (snap.cpp)
+namespace police { void team(bool swat); }
+namespace cartel    { int buildMenu(); void tick(double now); void draw(); void reset(); }  // Mobile Lab (cartel.cpp, 1.15.0)
 namespace freecam {
 int buildMenu();
 void tick(double now, float dt);
@@ -539,6 +572,8 @@ std::string check(const std::string& category, int first, int count);
 // Places whose name or area contains `query` (all when empty), nearest `from` first, at most `max` (Auto Drive).
 struct Place { std::string name; Vector3 pos; bool inside = false; };  // inside: open, with an interior you can walk into
 std::vector<Place> find(const std::string& query, const Vector3& from, size_t max);
+std::vector<Place> findIn(const std::string& category, const Vector3& from, size_t max);  // of a category ("Gas Stations")
+std::string areaAt(const Vector3& at);  // the district or town around a point
 }  // namespace locations
 namespace bookmarks {
 int buildMenu();
@@ -639,7 +674,7 @@ void tick(double now);
 }  // namespace remember
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
-namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
+namespace anims     { int buildMenu(); void playOn(const Ped& p, unsigned scenario); }  // scenario animations (animations.cpp)
 namespace weapons  {
 int buildMenu();
 std::vector<uint32_t> carriedList(const Ped& p);  // the weapons on p's body (what its wheel shows)

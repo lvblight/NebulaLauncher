@@ -65,7 +65,7 @@ std::vector<int16_t> speak(const Line& line) {
     if (SUCCEEDED(hr)) hr = out->SetBaseStream(mem, kWaveFormat, &f);
     if (SUCCEEDED(hr)) hr = sp->SetVoice(token);
     if (SUCCEEDED(hr)) hr = sp->SetOutput(out, FALSE);
-    if (SUCCEEDED(hr)) hr = sp->SetRate(line.who == Who::Officer ? 3 : 2);
+    if (SUCCEEDED(hr)) hr = sp->SetRate(line.who == Who::Officer || line.who == Who::Victim ? 3 : line.who == Who::Assistant ? 1 : 2);
     if (SUCCEEDED(hr)) hr = sp->Speak(line.text.c_str(), SPF_IS_NOT_XML, nullptr);
     if (SUCCEEDED(hr)) {
         STATSTG st{};
@@ -105,7 +105,7 @@ std::vector<int16_t> shape(const std::vector<int16_t>& in, Who who, int volume) 
             a += lp * (high - a);
             b += lp * (a - b);
             s = std::tanh(b * 4.5f) * 0.62f;
-        } else {
+        } else if (who != Who::Assistant) {  // the assistant speaks plainly
             low += 0.05f * (s - low);
             s = std::tanh((s - 0.5f * low) * 2.6f) * 0.85f;
         }
@@ -177,7 +177,7 @@ void say(Who who, const std::string& text, int volume) {
     if (!line.lang) line.lang = 0x409;
     std::lock_guard<std::mutex> lock(g_mutex);
     // The officer talks now: what the radio still had to say waits behind.
-    if (who == Who::Officer) g_lines.push_front(std::move(line));
+    if (who == Who::Officer || who == Who::Assistant) g_lines.push_front(std::move(line));
     else if (g_lines.size() < kMaxWaiting) g_lines.push_back(std::move(line));
     if (g_running) return;
     HMODULE self = nullptr;

@@ -128,6 +128,9 @@ void buildMenus() {
     const int policeM = police::buildMenu();
     const int cartelM = cartel::buildMenu();
     const int asterM = aster::buildMenu();
+    const int assistantM = assistant::buildMenu();
+    const int musicM = music::buildMenu();
+    const int snapM = snap::buildMenu();
     const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
     const int quickM = quick::buildMenu();
@@ -168,7 +171,10 @@ void buildMenus() {
             .link("Mission", mission, "Force a mission fail.")
             .link("Police Mode", policeM, "Go on duty, stop and search people, escort and book suspects, answer callouts, and use a station locker.")
             .link("Aster", asterM, "Become an armoured energy fighter: transformations, a beam, throws and shockwaves on the pad.")
-            .link("Mobile Lab", cartelM, "Buy a camper, cook your own recipe in the back, grow plants, sell to buyers, hire couriers. The police can find you.");
+            .link("Mobile Lab", cartelM, "Buy a camper, cook your own recipe in the back, grow plants, sell to buyers, hire couriers. The police can find you.")
+            .link("Voice Assistant", assistantM, "Speak to it: it drives you to a place, tells the time, the weather, the traffic, where you are and more.")
+            .link("Car Radio: Spotify", musicM, "Your own music while you drive, from your Spotify account or any player on this PC.")
+            .link("Snapmatic", snapM, "Take photos, add a filter and a caption, publish them and watch the likes come in.");
         if (addons::known() > 0)
             m.link("Addons", addonsM, "Pages added by other plugins that use Kerosene's addon API.");
         m.link("Settings", settingsM, "Appearance, language, hotkeys (keyboard and controller), "
@@ -205,6 +211,7 @@ void uiMain() {
     remember::load();
     speedometer::load();
     visuals::load();
+    crashguard::install();
     models::load();
     soundmod::load();
     bookmarks::load();
@@ -289,6 +296,10 @@ void uiMain() {
             PERF("police::tick", police::tick(now));
             PERF("cartel::tick", cartel::tick(now));
             PERF("aster::tick", aster::tick(now));
+            PERF("assistant::tick", assistant::tick(now));
+            PERF("music::tick", music::tick(now));
+            PERF("snap::tick", snap::tick(now));
+            crashguard::tick();
             PERF("noclip::tick", noclip::tick(now, dt));
             PERF("animals::tick", animals::tick(now));
             PERF("freecam::tick", freecam::tick(now, dt));
@@ -304,6 +315,10 @@ void uiMain() {
             PERF("visuals::draw", visuals::draw());
             PERF("speedometer::draw", speedometer::draw());
             PERF("police::draw", police::draw());
+            PERF("cartel::draw", cartel::draw());
+            PERF("music::draw", music::draw());
+            PERF("snap::draw", snap::draw());
+            PERF("assistant::draw", assistant::draw());
             perf::frameEnd(now);
         } else soundmod::shutdown();
         WAIT(0);
@@ -326,6 +341,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         keyboardHandlerRegister(ui::onKeyboard);
         break;
     case DLL_PROCESS_DETACH:
+        crashguard::remove();
+        assistant::shutdown();
+        music::shutdown();
+        alarm::stop();
         soundmod::shutdown();      // no callback into the module; release the optional Windows audio stream
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)

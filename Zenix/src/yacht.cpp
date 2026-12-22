@@ -39,11 +39,22 @@ bool ready(const std::vector<std::wstring>& models) {
     bool ok = !engine.empty() && util::fileExists(util::moduleDir() + L"VODKA-VIper.dll") &&
               util::fileExists(engine + L"\\viper\\mods\\Zenix\\viper_model_replacement.dll");
     if (!ok) util::log("meshhost: the model loader isn't installed");
-    for (const std::wstring& m : models)
+    for (const std::wstring& m : models) {
+        // A model Zenix ships in its own folder goes to the loader's the first time, and again when it changed.
+        const std::wstring own = util::dataDir() + L"models\\" + m, there = modelsDir() + m;
+        const auto size = [](const std::wstring& p) {
+            WIN32_FILE_ATTRIBUTE_DATA d{};
+            return GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &d) ? (uint64_t(d.nFileSizeHigh) << 32 | d.nFileSizeLow) : 0;
+        };
+        if (ok && size(own) && size(own) != size(there)) {
+            CreateDirectoryW(modelsDir().c_str(), nullptr);
+            if (!CopyFileW(own.c_str(), there.c_str(), FALSE)) util::log("meshhost: %s couldn't be copied (%lu)", util::toUtf8(m).c_str(), GetLastError());
+        }
         if (!util::fileExists(modelsDir() + m)) {
             util::log("meshhost: model missing: %s", util::toUtf8(m).c_str());
             ok = false;
         }
+    }
     return ok;
 }
 
@@ -317,9 +328,7 @@ bool measure(const char* model, Vector3 at, float heading, Vehicle* out) {
     game::deleteEntity(v);
     return false;
 }
-void makeTiles() {  // worker fiber
-    const Vector3 at = world(0, 0, 70);
-    const float h = game::heading(g_boat);
+void makeFloor(Vector3 at, float h, Vehicle* made) {  // worker fiber: the first tile, measured once a session
     if (!g_flat.known) {
         Vehicle keep;
         for (const char* m : {"traileruld1", "traileruld2", "flatdeck", "trailercar", "trailerwyman", "trailergooseneck", "freightcar", "pontoon"}) {
@@ -330,20 +339,25 @@ void makeTiles() {  // worker fiber
             }
             if (g_flat.known && g_flat.hx * g_flat.hy * 4.f > 9.f) break;  // large enough
         }
-        g_foot.v = keep;
+        *made = keep;
     } else {
-        makeHidden(g_flat.model.c_str(), at, h, &g_foot.v);
+        makeHidden(g_flat.model.c_str(), at, h, made);
     }
     if (!g_flat.known) {  // the probes say nothing here: the flatdeck by its own dimensions
         const uint64_t key = util::modelKey("flatdeck");
         alignas(16) float mn[8] = {}, mx[8] = {};
         vh::invoke<void>(0x2FAB58182347222Aull, key, reinterpret_cast<Any>(mn), reinterpret_cast<Any>(mx));
         const float w = mx[0] - mn[0], l = mx[1] - mn[1];
-        if (w > 1.5f && w < 15.f && l > 2.f && l < 40.f && makeHidden("flatdeck", at, h, &g_foot.v)) {
+        if (w > 1.5f && w < 15.f && l > 2.f && l < 40.f && makeHidden("flatdeck", at, h, made)) {
             g_flat = Flat{true, (mn[0] + mx[0]) * 0.5f, (mn[1] + mx[1]) * 0.5f, w * 0.42f, l * 0.42f, mx[2], "flatdeck"};
             util::log("yacht: floor by dimensions: flatdeck %.1f x %.1f m, top %.2f", w, l, mx[2]);
         }
     }
+}
+void makeTiles() {  // worker fiber
+    const Vector3 at = world(0, 0, 70);
+    const float h = game::heading(g_boat);
+    makeFloor(at, h, &g_foot.v);
     if (!g_flat.known) {
         util::log("yacht: no flat vehicle found: the decks can't be walked on in this game");
         util::notify("Yacht: the game gave no usable floor: the decks can't be walked on. Send ViceHook.log.");
@@ -515,6 +529,8 @@ bool launchBoat(Vector3 at, float heading, float water) {  // worker fiber
 void launch() {
     if (g_phase != Phase::None) return util::notify("Yacht: it's already out. Put it away first.");
     if (!meshhost::ready(kFiles)) return util::notify("Yacht: its files are missing. Reinstall Zenix's 3D models.");
+    if (camper::inside() || camper::building()) return util::notify("Get out of the van first");
+    camper::reset();  // the loader holds one mesh at a time
     g_phase = Phase::Launching;
     g_tries = 0;
     util::notify("Yacht: looking for open sea near you");
@@ -546,6 +562,19 @@ std::string stateText() {
     }
 }
 }  // namespace
+
+// The same floor for the camper's room (camper.cpp).
+bool out() { return g_phase != Phase::None; }
+bool floorTile(Vector3 at, float heading, Vehicle* made) {
+    makeFloor(at, heading, made);
+    if (!g_flat.known || !game::exists(*made)) return false;
+    ENTITY::SET_ENTITY_VISIBLE(*made, FALSE);
+    return true;
+}
+void putTile(const Vehicle& tile, const Vehicle& frame, float x, float y, float z) {
+    ENTITY::SET_ENTITY_COORDS_NO_OFFSET(tile, game::offset(frame, x - g_flat.cx, y - g_flat.cy, z - g_flat.top), FALSE, FALSE, TRUE, 0.f);
+    ENTITY::SET_ENTITY_HEADING(tile, game::heading(frame));
+}
 
 bool isTile(const Entity& e) { return e.valid() && (e == g_foot.v || e == g_pad[0].v || e == g_pad[1].v); }
 
