@@ -347,3 +347,133 @@ index 2a4432f..be5b604 100644
 +        viper::log!("zenix-mesh: waiting: {why}");
 +    }
 +}
+diff --git a/src/shader_restore.rs b/src/shader_restore.rs
+index 20e92ce..eabc27b 100644
+--- a/src/shader_restore.rs
++++ b/src/shader_restore.rs
+@@ -57,6 +57,14 @@ pub const fn decode_streaming_ref(raw: u64) -> Option<usize> {
+     None
+ }
+ 
++/// Whether a slot's raw word can be one of our texture views. Ours are bound directly, so they are
++/// plain pointers: a tagged word is the game's own streamed texture, and anything else is no
++/// texture at all (the shader was freed and its memory reused, seen in game as two floats).
++#[inline]
++fn may_be_our_view(raw: u64) -> bool {
++    raw & STREAMING_REF_TAG == 0 && raw & 7 == 0 && plausible(raw as usize)
++}
++
+ /// Computes the `view` argument to pass to `grmShader::SetTextureBySlot` (`0x04F66840`).
+ ///
+ /// In GTA VI 1.0.2.1 (`0x144F66873: test r9, r9; je 0x144F668AF`), a zero `view` short-circuits
+@@ -97,6 +105,8 @@ pub trait ShaderSlotOps {
+     fn read_slot_raw(&self, data: usize, slot: u16) -> Option<u64>;
+     fn get_texture_view(&self, data: usize, slot: u16) -> usize;
+     fn is_our_view(&self, view: usize) -> bool;
++    /// Whether the texture object at `ptr` can be read.
++    fn is_live(&self, ptr: usize) -> bool;
+     fn addref_streaming(&mut self, ref_ptr: usize);
+     fn release_streaming(&mut self, ref_ptr: usize);
+     fn set_texture_by_slot(
+@@ -137,6 +147,10 @@ impl ShaderSlotOps for LiveShaderOps {
+         native_mesh::OUR_VIEWS.contains(view)
+     }
+ 
++    fn is_live(&self, ptr: usize) -> bool {
++        viper::native_vehicle::is_readable(ptr, 0x40)
++    }
++
+     fn addref_streaming(&mut self, ref_ptr: usize) {
+         native_mesh::streaming_tex_ref_addref(ref_ptr);
+     }
+@@ -197,6 +211,11 @@ impl ShaderSlotGuard {
+         let Some(orig_raw) = ops.read_slot_raw(data, slot) else {
+             return false;
+         };
++        // `GetTextureView` follows the word: never hand it one that can't be a texture.
++        let word = (orig_raw & STREAMING_REF_MASK) as usize;
++        if word != 0 && (word & 7 != 0 || !plausible(word) || !ops.is_live(word)) {
++            return false;
++        }
+         let prev_view = ops.get_texture_view(data, slot);
+         // If this slot ALREADY holds one of our runtime views (e.g. shared shader across swaps),
+         // do not overwrite the original backup with our temporary view.
+@@ -317,11 +336,15 @@ impl ShaderSlotGuard {
+                 }
+                 continue;
+             };
+-            let cur_view = ops.get_texture_view(data, s.slot);
+             let is_modified = cur_raw != s.orig_raw;
+-            let matches_ours = (s.bound_raw != 0 && cur_raw == s.bound_raw)
+-                || ops.is_our_view(cur_view)
+-                || (s.bound_raw == 0 && is_modified);
++            // Only a word that is still ours is replaced. The game may have freed the shader since
++            // and reused its memory: that word must neither be followed nor written over.
++            let matches_ours = is_modified
++                && may_be_our_view(cur_raw)
++                && ops.is_live(cur_raw as usize)
++                && (cur_raw == s.bound_raw
++                    || s.bound_raw == 0
++                    || ops.is_our_view(ops.get_texture_view(data, s.slot)));
+ 
+             if is_modified && matches_ours {
+                 let view_arg = restore_view_arg(s.prev_view, s.streaming_ref);
+@@ -418,11 +441,16 @@ mod tests {
+         }
+         fn get_texture_view(&self, data: usize, slot: u16) -> usize {
+             let raw = self.slots.get(&(data, slot)).copied().unwrap_or(0);
++            // The game follows the word, whatever it is: garbage here is the crash of 1.28.0.
++            assert!(plausible((raw & STREAMING_REF_MASK) as usize), "game would crash on {raw:#x}");
+             self.raw_to_view.get(&raw).copied().unwrap_or(0)
+         }
+         fn is_our_view(&self, view: usize) -> bool {
+             view != 0 && self.our_views.contains(&view)
+         }
++        fn is_live(&self, _ptr: usize) -> bool {
++            true
++        }
+         fn addref_streaming(&mut self, ref_ptr: usize) {
+             *self.refcounts.entry(ref_ptr).or_insert(0) += 1;
+         }
+@@ -476,7 +504,7 @@ mod tests {
+         assert_eq!(guard.slots.len(), 59);
+ 
+         // Overwrite all 59 slots with our custom texture; every streamed texture must stay >= 1!
+-        let custom_view = 0x7000_1234;
++        let custom_view = 0x7000_1230;
+         for i in 0..59usize {
+             let shader = 0x1000_0000 + i * 0x80;
+             let slot = (i % 7) as u16;
+@@ -541,4 +569,32 @@ mod tests {
+         assert_eq!(stats.restored, 0);
+         assert_eq!(ops.refcounts[&sref], 1, "pinned ref still released when shader streamed out");
+     }
++
++    #[test]
++    fn a_freed_shader_with_reused_memory_is_left_alone() {
++        // The slot word of the crash of 22 December 2026, two floats, and other shapes of reuse.
++        for word in [0xbe16_399a_401c_515f_u64, 0x3e16_399a_401c_515f, 0, 1, STREAMING_REF_TAG | 0x3000_2000] {
++            for seen_bound in [true, false] {
++                let mut ops = MockOps::default();
++                let mut guard = ShaderSlotGuard::default();
++                let sref = 0x3000_1000;
++                ops.refcounts.insert(sref, 1);
++                ops.set_slot(0x1000_0000, 0x2000_0000, 2, STREAMING_REF_TAG | (sref as u64), 0x4000_0000);
++                assert!(guard.capture_slot_with(&mut ops, 0x1000_0000, 2, HASH_DIFFUSE_TEX));
++                ops.simulate_overwrite(0x1000_0000, 2, 0x7000_1230);
++                if seen_bound {
++                    guard.snapshot_bound_with(&ops);
++                }
++                ops.slots.insert((0x2000_0000, 2), word);
++                let stats = guard.restore_with(&mut ops);
++                assert_eq!((stats.restored, stats.skipped_unchanged), (0, 1), "{word:#x}");
++                assert!(ops.set_calls.is_empty());
++                assert_eq!(ops.slots[&(0x2000_0000, 2)], word);
++            }
++        }
++        // Nor is garbage captured in the first place.
++        let mut ops = MockOps::default();
++        ops.set_slot(0x1000_0000, 0x2000_0000, 2, 0xbe16_399a_401c_515f, 0);
++        assert!(!ShaderSlotGuard::default().capture_slot_with(&mut ops, 0x1000_0000, 2, HASH_DIFFUSE_TEX));
++    }
+ }
