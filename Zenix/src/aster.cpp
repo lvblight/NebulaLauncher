@@ -1,5 +1,5 @@
 // Zenix - Aster (1.31.0): an original armoured energy fighter. The model (tools/models/aster.py), the glow pictures
-// (tools/models/aster_glow.py) and every sound below are Zenix's own. Jason wears the 3D armour; the powers work for
+// (tools/models/aster_glow.py, planets.py) and every sound below are Zenix's own. Jason wears the 3D armour; the powers work for
 // anyone. This kit can't start the game's particles, so the energy is soft glowing pictures placed in the world, with the
 // game's own lights, explosions and fire. UI fiber.
 #include "kerosene.h"
@@ -8,7 +8,9 @@
 
 #include <atomic>
 #include <cmath>
+#include <deque>
 #include <functional>
+#include <map>
 
 namespace aster {
 namespace {
@@ -149,7 +151,7 @@ void sound(Sfx kind) {
 }
 
 // ---- glowing pictures in the world -----------------------------------------------------------------------------------
-enum Pic { Halo, Spark, Ring, Dark };
+enum Pic { Halo, Spark, Ring, Dark, Boom, Rock, Wave };  // Boom: fire turning to smoke; Rock: torn stone; Wave: a ring on the ground
 const char* const kWorldNames[] = {"Cendra", "Glaciel", "Verdane", "Orage", "Obscura"};
 constexpr int kWorldCount = 5;
 int loadPicture(const std::string& name) {
@@ -169,36 +171,63 @@ int picture(Pic k) {
     }
     return s_tex[k][f];
 }
-int worldPicture(int i) {
-    static int s_tex[kWorldCount];
-    static bool s_tried[kWorldCount];
-    if (!s_tried[i]) {
-        s_tried[i] = true;
-        s_tex[i] = loadPicture(util::fmt("world%d", i));
-    }
-    return s_tex[i];
+// Pictures that turn or burn (tools/models/planets.py, rendered in Blender): read a few a frame, so the game never stops
+// for them, and only the ones a power needs.
+std::map<std::string, int> g_pics;
+std::deque<std::string> g_wanted;
+int pic(const std::string& name) {
+    const auto at = g_pics.find(name);
+    if (at != g_pics.end()) return at->second;
+    g_pics[name] = -1;
+    g_wanted.push_back(name);
+    return -1;
 }
-struct View { Vector3 at; float scale; } g_view;  // scale: screen heights a metre takes one metre away
+void picturesTick() {
+    for (int i = 0; i < (slow() ? 2 : 4) && !g_wanted.empty(); ++i) {
+        const std::string n = g_wanted.front();
+        g_wanted.pop_front();
+        g_pics[n] = loadPicture(n);
+    }
+}
+constexpr int kBoomFrames = 12, kPlasmaFrames = 8, kRockFrames = 6, kTurnFrames = 12, kPieces = 12, kPieceFrames = 6;
+int boomPic(int f) { return pic(util::fmt("boom_%02d", std::clamp(f, 0, kBoomFrames - 1))); }
+int plasmaPic(float t) { return pic(util::fmt("plasma_%s_%d", form().file, int(t) & (kPlasmaFrames - 1))); }
+int rockPic(float t) { return pic(util::fmt("rock_%d", int(t) % kRockFrames)); }
+int piecePic(int w, int k, float t) { return pic(util::fmt("piece%d_%02d_%d", w, k, int(t) % kPieceFrames)); }
+void want(int w, bool pieces) {
+    for (int f = 0; f < kTurnFrames; ++f) pic(util::fmt("world%d_%02d", w, f));
+    if (pieces) for (int f = 0; f < kPieceFrames; ++f) for (int k = 0; k < kPieces; ++k) piecePic(w, k, float(f));
+}
+// Each planet's twelve pieces: the middle and the radius of each, for a planet of radius 1.
+const float kPieceAt[kWorldCount][kPieces][4] = {
+    {{-0.534f, 0.284f, 0.179f, 0.639f}, {0.450f, -0.175f, 0.396f, 0.735f}, {-0.087f, -0.609f, 0.213f, 0.694f}, {0.119f, 0.081f, -0.608f, 0.696f}, {-0.468f, -0.257f, 0.441f, 0.603f}, {0.500f, -0.281f, -0.166f, 0.705f}, {0.393f, 0.380f, -0.169f, 0.706f}, {-0.090f, 0.014f, 0.608f, 0.706f}, {-0.274f, 0.449f, -0.333f, 0.729f}, {-0.052f, -0.427f, -0.352f, 0.734f}, {0.105f, 0.479f, 0.307f, 0.734f}, {-0.517f, -0.140f, -0.191f, 0.709f}},
+    {{-0.198f, -0.418f, -0.577f, 0.669f}, {0.606f, 0.154f, 0.358f, 0.771f}, {0.099f, -0.121f, 0.608f, 0.831f}, {0.075f, 0.501f, 0.274f, 0.867f}, {0.510f, -0.108f, -0.540f, 0.687f}, {0.390f, -0.588f, 0.274f, 0.669f}, {-0.511f, 0.365f, -0.070f, 0.826f}, {0.510f, 0.301f, -0.197f, 0.750f}, {-0.418f, -0.440f, 0.351f, 0.820f}, {-0.002f, 0.388f, -0.490f, 0.777f}, {-0.563f, -0.214f, -0.107f, 0.699f}, {0.268f, -0.560f, -0.268f, 0.686f}},
+    {{-0.449f, 0.352f, 0.214f, 0.735f}, {0.122f, -0.558f, 0.106f, 0.744f}, {0.348f, -0.236f, -0.455f, 0.744f}, {0.494f, 0.325f, 0.024f, 0.698f}, {0.601f, -0.236f, 0.148f, 0.708f}, {-0.151f, 0.604f, -0.089f, 0.691f}, {-0.403f, 0.002f, -0.435f, 0.724f}, {0.148f, -0.012f, 0.535f, 0.714f}, {0.129f, 0.304f, -0.494f, 0.701f}, {-0.486f, -0.181f, 0.218f, 0.766f}, {-0.376f, -0.549f, -0.153f, 0.682f}, {0.042f, 0.506f, 0.443f, 0.690f}},
+    {{-0.036f, 0.281f, 0.439f, 0.837f}, {-0.093f, -0.037f, -0.675f, 0.710f}, {0.154f, 0.446f, -0.107f, 0.840f}, {-0.267f, -0.550f, 0.038f, 0.683f}, {0.619f, -0.161f, 0.077f, 0.735f}, {-0.610f, 0.019f, 0.194f, 0.760f}, {-0.383f, 0.286f, -0.333f, 0.764f}, {0.203f, -0.543f, 0.305f, 0.708f}, {0.202f, -0.437f, -0.380f, 0.633f}, {-0.526f, -0.280f, -0.311f, 0.646f}, {-0.213f, -0.215f, 0.578f, 0.838f}, {0.593f, 0.163f, -0.291f, 0.737f}},
+    {{-0.076f, 0.099f, 0.620f, 0.763f}, {-0.402f, -0.365f, -0.410f, 0.725f}, {0.432f, 0.277f, -0.299f, 0.757f}, {0.035f, -0.603f, -0.028f, 0.748f}, {0.078f, 0.585f, 0.206f, 0.658f}, {-0.466f, 0.371f, 0.093f, 0.694f}, {0.148f, -0.230f, -0.606f, 0.808f}, {0.582f, 0.227f, 0.276f, 0.718f}, {-0.090f, 0.435f, -0.422f, 0.687f}, {0.444f, -0.269f, 0.344f, 0.805f}, {-0.300f, -0.472f, 0.430f, 0.731f}, {-0.706f, -0.007f, -0.099f, 0.685f}},
+};
+struct View { Vector3 at; float scale, tilt; } g_view;  // scale: screen heights a metre takes one metre away
 void look() {
     g_view.at = CAM::GET_FINAL_RENDERED_CAM_COORD();
     float fov = CAM::GET_FINAL_RENDERED_CAM_FOV();
     if (!(fov > 1.f && fov < 170.f)) fov = 50.f;
     g_view.scale = 0.5f / std::tan(fov * 0.5f * kPi / 180.f);
+    g_view.tilt = std::clamp(std::fabs(aimDir().z), 0.12f, 1.f);  // how round a circle on the ground looks
 }
 int g_left = 0;  // pictures still allowed this frame: the card's share of the effects has a ceiling
-void put(int tex, Vector3 at, float metres, float opacity) {
+void put(int tex, Vector3 at, float metres, float opacity, float flat = 1.f) {
     float x, y;
     if (tex < 0 || opacity <= 0.01f || g_left <= 0 || !game::worldToScreen(at, &x, &y)) return;
     const float h = std::min(1.6f, metres * g_view.scale / std::max(0.6f, game::dist(at, g_view.at))), w = h / ui::winAspect();
     if (h <= 0.002f) return;
     --g_left;
-    drawImage(tex, x - w * 0.5f, y - h * 0.5f, w, h, std::min(1.f, opacity));
+    drawImage(tex, x - w * 0.5f, y - h * flat * 0.5f, w, h * flat, std::min(1.f, opacity));
 }
 void glow(Pic k, Vector3 at, float metres, float opacity) { put(picture(k), at, metres, opacity); }
-struct Fx { Pic pic; Vector3 at, speed; float from, to, opacity; double start, life; };
+struct Fx { Pic pic; Vector3 at, speed; float from, to, opacity; double start, life; float fall, spin; };
 std::vector<Fx> g_fx;
-void fx(Pic pic, Vector3 at, Vector3 speed, float from, float to, float opacity, double life) {
-    if (g_fx.size() < (slow() ? 36u : 70u)) g_fx.push_back({pic, at, speed, from, to, opacity, g_now, life});
+void fx(Pic pic, Vector3 at, Vector3 speed, float from, float to, float opacity, double life, float fall = 0.f, double wait = 0) {
+    if (g_fx.size() < (slow() ? 40u : 90u)) g_fx.push_back({pic, at, speed, from, to, opacity, g_now + wait, life, fall, rnd() * 6.f});
 }
 void burstFx(Vector3 at, float size, int sparks) {
     fx(Ring, at, game::vec(0, 0, 0), size * 0.3f, size * 2.4f, 0.9f, 0.55);
@@ -206,7 +235,18 @@ void burstFx(Vector3 at, float size, int sparks) {
     if (slow()) sparks /= 2;
     for (int i = 0; i < sparks; ++i) {
         const float a = rnd() * 2 * kPi, v = size * (1.5f + 2.5f * rnd());
-        fx(Spark, at, game::vec(std::cos(a) * v, std::sin(a) * v, v * (rnd() * 1.4f - 0.2f)), size * 0.35f, 0.02f, 1.f, 0.35 + 0.4 * rnd());
+        fx(Spark, at, game::vec(std::cos(a) * v, std::sin(a) * v, v * (rnd() * 1.4f - 0.2f)), size * 0.35f, 0.02f, 1.f, 0.35 + 0.4 * rnd(), 2.f * size);
+    }
+}
+// Something real blows up: fire that turns to smoke, stones thrown up and falling back, a wave along the ground.
+void fireball(Vector3 at, float size, int stones) {
+    fx(Boom, at, game::vec(0, 0, size * 0.25f), size * 1.7f, size * 2.6f, 1.f, 0.9 + 0.12 * size);
+    if (!slow()) fx(Boom, add(at, game::vec((rnd() - .5f) * size, (rnd() - .5f) * size, size * 0.2f)), game::vec(0, 0, size * 0.3f), size, size * 1.9f, 0.9f, 0.9 + 0.1 * size, 0, 0.10);
+    fx(Wave, at, game::vec(0, 0, 0), size * 0.6f, size * 5.f, 0.8f, 0.6);
+    if (slow()) stones /= 2;
+    for (int i = 0; i < stones; ++i) {
+        const float a = rnd() * 2 * kPi, v = 3.f + size * (0.8f + 1.6f * rnd());
+        fx(Rock, at, game::vec(std::cos(a) * v * 0.7f, std::sin(a) * v * 0.7f, v * (0.9f + rnd())), size * (0.10f + 0.16f * rnd()), size * 0.10f, 1.f, 0.9 + 0.7 * rnd(), 9.8f);
     }
 }
 void light(Vector3 at, float range, float strength) { GRAPHICS::DRAW_LIGHT_WITH_RANGE(at, form().r, form().g, form().b, range, strength); }
@@ -308,6 +348,18 @@ void explode(Vector3 at, float size) {  // never at your own feet
     s_last = g_now;
     if (game::dist(at, game::coords(game::me())) > 5.f) FIRE::ADD_OWNED_EXPLOSION(game::me(), at, 0, size, TRUE, FALSE, 0.6f);
 }
+bool g_charging = false;             // the beam gathers in the right hand, then leaves from both
+struct Soon { double at; std::function<void()> fn; };
+std::vector<Soon> g_soon;            // what a movement does when it gets there
+void soon(double wait, std::function<void()> fn) { if (g_soon.size() < 8) g_soon.push_back({g_now + wait, std::move(fn)}); }
+void soonTick() {
+    for (size_t i = 0; i < g_soon.size();) {
+        if (g_now < g_soon[i].at) { ++i; continue; }
+        const auto fn = std::move(g_soon[i].fn);
+        g_soon.erase(g_soon.begin() + i);
+        fn();
+    }
+}
 struct Later { double at; Vector3 pos; float size; };
 std::vector<Later> g_later;         // explosions still to come, spread over time
 void later(double wait, Vector3 pos, float size) { if (g_later.size() < 16) g_later.push_back({g_now + wait, pos, size}); }
@@ -319,7 +371,7 @@ void laterTick() {
         return;
     }
 }
-Vector3 hands() { return game::offset(game::me(), 0.f, 0.65f, 0.30f); }
+Vector3 hands() { return g_charging ? gestures::hand(1, 0.16f) : gestures::hand(0, 0.20f); }  // where the movement has them
 void faceAim() {
     const Vector3 d = aimDir();
     if (!game::vehicle().valid()) ENTITY::SET_ENTITY_HEADING(game::me(), std::atan2(-d.x, d.y));
@@ -330,7 +382,7 @@ enum class Ray { None, Charging, Firing } g_ray = Ray::None;
 double g_rayStart = 0, g_rayEnd = 0, g_rayHit = 0, g_rayBoom = 0, g_autoFire = 0;
 float g_rayPower = 0;
 Vector3 g_rayTo{};
-struct Orb { Vector3 from, to; double start, launch, land; float size; bool star; };
+struct Orb { Vector3 from, to; double start, launch, land; float size; bool star, rock; };
 std::vector<Orb> g_orbs;
 double g_ready[6] = {};             // punch, dart, pulse, blink, black hole, meteors: when each can be used again
 double g_formAt = 0;                // the transformation's burst
@@ -351,11 +403,15 @@ void beamCharge(bool fromMenu) {
     g_ray = Ray::Charging;
     g_rayStart = g_now;
     g_autoFire = fromMenu ? g_now + 1.5 : 0;
+    g_charging = true;
+    gestures::play("Charge");
     sound(Charge);
 }
 void beamFire() {
     g_rayPower = std::clamp(float(g_now - g_rayStart) / 2.f, 0.25f, 1.f) * form().power;
     g_ray = Ray::Firing;
+    g_charging = false;
+    gestures::play("Fire");
     g_rayStart = g_now;
     g_rayEnd = g_now + 1.0 + std::min(1.6f, g_rayPower);
     g_rayHit = g_rayBoom = 0;
@@ -372,7 +428,7 @@ void beamTick() {
         return;
     }
     if (g_ray != Ray::Firing) return;
-    if (g_now >= g_rayEnd) { g_ray = Ray::None; return; }
+    if (g_now >= g_rayEnd) { g_ray = Ray::None; gestures::stop("Fire"); return; }
     const Vector3 from = hands();
     g_rayTo = aimPoint(140.f);
     faceAim();
@@ -395,11 +451,20 @@ void beamTick() {
         g_rayBoom = g_now + 0.38;
         explode(g_rayTo, 0.7f * g_rayPower);
         burstFx(g_rayTo, 1.4f * g_rayPower, 3);
+        fireball(g_rayTo, 1.6f * g_rayPower, 4);
     }
 }
-void punch() {
-    if (!canAct() || !ready(0, 0.45)) return;
+void punchLands();
+void punch() {  // one fist, then the other
+    if (!canAct() || !ready(0, 0.40)) return;
+    static bool s_left = false;
+    s_left = !s_left;
+    gestures::play("Punch", s_left);
+    soon(0.12, punchLands);
+}
+void punchLands() {
     const Ped me = game::me();
+    if (!game::exists(me)) return;
     const Vector3 at = game::coords(me), d = ENTITY::GET_ENTITY_FORWARD_VECTOR(me);
     const float speed = 34.f * form().power;
     Entity best;
@@ -417,6 +482,8 @@ void punch() {
     burstFx(fist, 0.8f, 6);
     rumble(220, 230, 0.25f);
     if (!best.valid()) return;
+    burstFx(game::coords(best), 1.5f, 10);
+    fx(Wave, add(at, game::vec(0, 0, -0.9f)), game::vec(0, 0, 0), 0.5f, 5.f, 0.7f, 0.45);
     const Vector3 v = game::vec(d.x * speed, d.y * speed, speed * 0.38f);
     if (ped) {
         Ped p;
@@ -425,31 +492,46 @@ void punch() {
         strike(p, v);
     } else throwIt(best, game::vec(v.x * 0.7f, v.y * 0.7f, v.z * 0.7f));
 }
-void orb(Vector3 from, Vector3 to, double wait, float speed, float size, bool star) {
+void orb(Vector3 from, Vector3 to, double wait, float speed, float size, bool star, bool rock = false) {
     if (g_orbs.size() >= 12) return;
-    g_orbs.push_back({from, to, g_now, g_now + wait, g_now + wait + std::max(0.15f, game::dist(from, to) / speed), size, star});
+    g_orbs.push_back({from, to, g_now, g_now + wait, g_now + wait + std::max(0.15f, game::dist(from, to) / speed), size, star, rock});
 }
 void dart() {
     if (!canAct() || !ready(1, 0.25)) return;
     const Ped t = game::recentAimedPed(0.6);
     faceAim();
-    orb(hands(), fair(t) ? game::coords(t) : aimPoint(120.f), 0, 85.f, 0.55f, false);
-    sound(Dart);
+    static bool s_left = false;
+    s_left = !s_left;
+    gestures::play("Flick", s_left);
+    const Vector3 to = fair(t) ? game::coords(t) : aimPoint(120.f);
+    const int side = s_left ? -1 : 1;
+    soon(0.09, [to, side] { orb(gestures::hand(side, 0.2f), to, 0, 85.f, 0.55f, false); sound(Dart); });
     rumble(90, 140, 0.f);
 }
 void star() {
     if (!canAct()) return;
     for (const Orb& o : g_orbs) if (o.star) return;
     orb(add(game::coords(game::me()), game::vec(0, 0, 5.f)), aimPoint(140.f), 1.6, 45.f, 2.6f * std::sqrt(form().power), true);
+    gestures::play("Raise");
+    soon(1.5, [] { gestures::play("Throw"); });
     sound(Charge);
 }
 void pulse() {
     if (!canAct() || !ready(2, 1.2)) return;
+    gestures::play("Pulse");
+    soon(0.22, [] {
     const Vector3 at = game::coords(game::me());
     blast(at, 9.f + 3.f * form().power, 24.f * form().power, false);
     burstFx(at, 3.f + form().power, 12);
+    const Vector3 ground = add(at, game::vec(0, 0, -0.9f));
+    for (int i = 0; i < 3; ++i) fx(Wave, ground, game::vec(0, 0, 0), 1.f, 16.f + 7.f * form().power, 0.95f - 0.2f * i, 0.55 + 0.1 * i, 0, 0.09 * i);
+    for (int i = 0; i < (slow() ? 6 : 14); ++i) {  // the ground breaks around you
+        const float a = i * 2.4f, v = 5.f + 5.f * rnd();
+        fx(Rock, add(ground, game::vec(std::cos(a) * 1.4f, std::sin(a) * 1.4f, 0)), game::vec(std::cos(a) * v, std::sin(a) * v, 4.f + 4.f * rnd()), 0.22f + 0.3f * rnd(), 0.15f, 1.f, 1.1, 9.8f);
+    }
     sound(Pulse);
     rumble(400, 255, 0.45f);
+    });
 }
 void blink() {
     if (!canAct() || !ready(3, 0.5) || game::vehicle().valid()) return;
@@ -459,6 +541,8 @@ void blink() {
     float gz = 0.f;
     if (game::groundZ(add(to, game::vec(0, 0, 1.5f)), &gz) && to.z < gz + 1.f) to.z = gz + 1.f;
     burstFx(from, 0.9f, 5);
+    for (int i = 1; i < 6; ++i) fx(Halo, lerp(from, to, i / 6.f), game::vec(0, 0, 0), 1.3f, 0.1f, 0.7f, 0.25 + 0.05 * i);  // the way you went
+    gestures::play("Blink");
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(game::me(), to, FALSE, FALSE, FALSE, 0.f);
     burstFx(to, 0.9f, 5);
     sound(Blink);
@@ -479,12 +563,14 @@ void orbsTick() {
             explode(o.to, 2.f);
             for (int k = 0; k < 4; ++k) later(0.14 * (k + 1), add(o.to, game::vec(std::cos(k * kPi / 2) * 6.f, std::sin(k * kPi / 2) * 6.f, 0.5f)), 1.2f);
             burstFx(o.to, 7.f, 14);
+            fireball(o.to, 6.f, 12);
             sound(Impact);
             rumble(900, 255, 0.8f);
         } else {
             blast(o.to, 2.2f, 20.f * form().power, true);
             explode(o.to, 0.4f * form().power);
             burstFx(o.to, 1.2f, 5);
+            fireball(o.to, o.rock ? 3.2f : 1.2f, o.rock ? 7 : 3);
             sound(Punch);
         }
     }
@@ -495,6 +581,7 @@ struct Hole { bool on = false; Vector3 at{}; double end = 0, pull = 0; } g_hole;
 void hole() {
     if (!canAct() || g_hole.on || !ready(4, 5.0)) return;
     g_hole = {true, add(aimPoint(45.f), game::vec(0, 0, 2.5f)), g_now + 2.8, 0};
+    gestures::play("Grip");
     sound(Charge);
     rumble(2500, 120, 0.15f);
 }
@@ -503,6 +590,8 @@ void holeTick() {
     light(g_hole.at, 14.f, 12.f);
     if (g_now >= g_hole.end) {
         g_hole.on = false;
+        gestures::play("Crush");
+        fireball(g_hole.at, 4.f, 10);
         ++g_cut;
         blast(g_hole.at, 8.f, 28.f * form().power, true);
         explode(g_hole.at, 1.5f);
@@ -533,8 +622,9 @@ void rain() {
     for (int i = 0; i < 8; ++i) {
         const float a = rnd() * 2 * kPi, r = 14.f * std::sqrt(rnd());
         const Vector3 to = add(at, game::vec(std::cos(a) * r, std::sin(a) * r, 0));
-        orb(add(to, game::vec(-18.f + rnd() * 8.f, 10.f, 60.f)), to, 0.35 + 0.28 * i, 70.f, 1.5f, false);
+        orb(add(to, game::vec(-18.f + rnd() * 8.f, 10.f, 60.f)), to, 0.80 + 0.28 * i, 70.f, 2.6f, false, true);
     }
+    gestures::play("Rain");
     sound(Charge);
 }
 
@@ -546,7 +636,11 @@ float g_height = 0;
 int g_worldA = 0, g_worldB = 1;
 bool g_heldL = false, g_heldR = false;
 double g_flash = -10;
-constexpr double kRise = 2.4, kChoose = 12.0, kCollide = 2.0, kAfter = 2.2, kDown = 2.6;
+constexpr double kRise = 2.4, kChoose = 12.0, kCollide = 2.4, kAfter = 4.2, kDown = 2.6, kPiecesLast = 7.0;
+constexpr float kBig = 17.f;         // a planet's radius, metres
+struct Piece { int world, k; Vector3 at, speed; float radius, spin, turn; };
+std::vector<Piece> g_pieces;         // what is left of them, from g_flash on
+void breakWorlds();
 
 void skyPhase(Sky s) { g_sky = s; g_skyAt = g_now; }
 void place(float up) { ENTITY::SET_ENTITY_COORDS_NO_OFFSET(game::me(), add(g_ground, game::vec(0, 0, up)), FALSE, FALSE, FALSE, 0.f); }
@@ -554,6 +648,7 @@ void protect(bool on);
 void skyEnd() {  // always leaves you free, on the ground you left
     if (g_sky == Sky::None) return;
     g_sky = Sky::None;
+    gestures::stop();
     if (!game::exists(game::me())) return;
     place(0.05f);
     if (!player::state().freeze) ENTITY::FREEZE_ENTITY_POSITION(game::me(), FALSE);
@@ -576,6 +671,10 @@ void worlds() {
     ENTITY::FREEZE_ENTITY_POSITION(game::me(), TRUE);
     protect(true);
     g_heldL = g_heldR = true;
+    want(g_worldA, false);
+    want(g_worldB, false);
+    pic("fault");
+    gestures::play("Rise");
     skyPhase(Sky::Rise);
     sound(Burst);
     sound(Charge);
@@ -586,7 +685,7 @@ void worlds() {
 Vector3 worldAt(int side) {  // -1 left, +1 right
     float apart = 40.f;
     const float t = float(g_now - g_skyAt);
-    if (g_sky == Sky::Collide) { const float u = std::min(1.f, t / float(kCollide)); apart = 40.f - 32.f * u * u * u; }
+    if (g_sky == Sky::Collide) { const float u = std::min(1.f, t / float(kCollide)); apart = 40.f - (40.f - kBig * 0.86f) * u * u * u; }
     return add(g_middle, g_side, apart * side);
 }
 void worldsTick() {
@@ -598,18 +697,21 @@ void worldsTick() {
     case Sky::Rise: {
         const float u = float(std::min(1.0, t / kRise));
         place(g_height * u * u * (3.f - 2.f * u) + bob * u);
-        if (t >= kRise) skyPhase(Sky::Choose);
+        if (t >= kRise) { skyPhase(Sky::Choose); gestures::play("Palms"); }
         break;
     }
     case Sky::Choose: {
         place(g_height + bob);
         const bool open = ui::isOpen(), l = !open && ui::padHeld(kLB), r = !open && ui::padHeld(kRB);
-        if (l && !g_heldL) { g_worldA = (g_worldA + 1) % kWorldCount; sound(Blink); }
-        if (r && !g_heldR) { g_worldB = (g_worldB + 1) % kWorldCount; sound(Blink); }
+        if (l && !g_heldL) { g_worldA = (g_worldA + 1) % kWorldCount; want(g_worldA, false); sound(Blink); }
+        if (r && !g_heldR) { g_worldB = (g_worldB + 1) % kWorldCount; want(g_worldB, false); sound(Blink); }
         g_heldL = l;
         g_heldR = r;
         if ((t > 0.6 && !open && ui::padHeld(ui::kPadRT)) || t >= kChoose) {
             skyPhase(Sky::Collide);
+            want(g_worldA, true);
+            want(g_worldB, true);
+            gestures::play("Clap");
             ++g_cut;
             sound(Beam);
             rumble(1900, 200, 0.4f);
@@ -621,6 +723,8 @@ void worldsTick() {
         if (t >= kCollide) {
             skyPhase(Sky::After);
             g_flash = g_now;
+            breakWorlds();
+            gestures::play("Fling");
             burstFx(g_middle, 34.f, 24);
             fx(Ring, g_middle, game::vec(0, 0, 0), 10.f, 150.f, 1.f, 1.6);
             fx(Dark, g_middle, game::vec(0, 0, 0), 60.f, 6.f, 0.9f, 1.2);
@@ -633,7 +737,7 @@ void worldsTick() {
                 Vector3 p = add(g_ground, game::vec(std::cos(a) * 26.f, std::sin(a) * 26.f, 3.f));
                 float gz;
                 if (game::groundZ(p, &gz)) p.z = gz + 0.5f;
-                later(0.3 + 0.22 * i, p, 1.5f);
+                orb(add(g_middle, game::vec(std::cos(a) * 8.f, std::sin(a) * 8.f, 0)), p, 0.5 + 0.35 * i, 60.f, 3.4f, false, true);  // burning stones of the two worlds
             }
         }
         break;
@@ -650,22 +754,81 @@ void worldsTick() {
     default: break;
     }
 }
+// Both planets in twelve pieces each: every one leaves from its own place in the ball, outward and away from the shock.
+void breakWorlds() {
+    g_pieces.clear();
+    const Vector3 up = game::vec(0, 0, 1), ahead = game::vec(-g_side.y, g_side.x, 0);
+    for (int side : {-1, 1}) {
+        const int w = side < 0 ? g_worldA : g_worldB;
+        const Vector3 centre = add(g_middle, g_side, kBig * 0.86f * side);
+        for (int k = 0; k < kPieces; ++k) {
+            const float* c = kPieceAt[w][k];
+            const Vector3 out = add(add(game::vec(g_side.x * c[0], g_side.y * c[0], 0), ahead, c[1]), up, c[2]);
+            const float v = 9.f + 10.f * rnd();
+            Vector3 speed = add(add(game::vec(out.x * v, out.y * v, out.z * v), g_side, side * (4.f + 7.f * rnd())), up, 2.f + 5.f * rnd());
+            g_pieces.push_back({w, k, add(centre, out, kBig), speed, c[3] * kBig, rnd() * 6.f, (1.2f + 2.4f * rnd()) * (rnd() < 0.5f ? -1.f : 1.f)});
+        }
+    }
+    for (int i = 0; i < (slow() ? 5 : 11); ++i) {  // the fire between them, not all at once
+        const float a = i * 2.4f, d = kBig * 0.7f * std::sqrt(i / 11.f);
+        fx(Boom, add(add(g_middle, g_side, std::cos(a) * d * 0.5f), up, std::sin(a) * d), game::vec(0, 0, 1.5f), 14.f, 34.f + 10.f * rnd(), 0.95f, 2.0 + 1.2 * rnd(), 0, 0.10 * i);
+    }
+    for (int i = 0; i < (slow() ? 8 : 22); ++i) {
+        const float a = rnd() * 2 * kPi, v = 16.f + 26.f * rnd();
+        fx(Rock, g_middle, add(add(game::vec(0, 0, 0), g_side, std::cos(a) * v), up, std::sin(a) * v), 1.2f + 2.6f * rnd(), 1.f, 1.f, 2.4 + 1.8 * rnd(), 5.f);
+    }
+}
+void planet(int w, Vector3 at, float grow, float turning, float opacity) {
+    const float fit = w == 3 ? 3.84f : 2.2f, k = std::fmod(turning, float(kTurnFrames)), m = k - std::floor(k), size = kBig * fit * grow;
+    put(pic(util::fmt("world%d_%02d", w, int(k))), at, size, opacity);
+    if (m > 0.05f) put(pic(util::fmt("world%d_%02d", w, (int(k) + 1) % kTurnFrames)), at, size, opacity * m);
+}
+void piecesDraw() {
+    const float t = float(g_now - g_flash);
+    if (g_pieces.empty()) return;
+    if (t < 0.f || t > float(kPiecesLast)) { g_pieces.clear(); return; }
+    // Fast at first, then drifting (the shock spends itself), then pulled down. The furthest are drawn first.
+    const float gone = 2.2f * (1.f - std::exp(-t / 2.2f)) * 1.35f, drop = 0.9f * t * t, seen = std::min(1.f, (float(kPiecesLast) - t) * 0.8f);
+    struct Shown { const Piece* p; Vector3 at; float far_; };
+    std::vector<Shown> list;
+    for (const Piece& p : g_pieces) {
+        Vector3 at = add(p.at, p.speed, gone);
+        at.z -= drop;
+        list.push_back({&p, at, game::dist(at, g_view.at)});
+    }
+    std::sort(list.begin(), list.end(), [](const Shown& a, const Shown& b) { return a.far_ > b.far_; });
+    for (const Shown& s : list) {
+        const Piece& p = *s.p;
+        if (!slow() || p.k % 2) put(boomPic(4), add(s.at, p.speed, -0.10f), p.radius * 2.4f, 0.55f * seen * std::max(0.f, 1.f - t / 3.f));  // the fire it trails
+        float k = std::fmod(p.spin + p.turn * t, float(kPieceFrames));
+        if (k < 0) k += kPieceFrames;
+        const float m = k - std::floor(k), size = p.radius * 2.1f / 0.98f;
+        put(piecePic(p.world, p.k, k), s.at, size, seen);
+        if (m > 0.35f) put(piecePic(p.world, p.k, float((int(k) + 1) % kPieceFrames)), s.at, size, seen * (m - 0.35f) * 1.5f);
+    }
+}
 void worldsDraw(float t) {
-    if (g_sky == Sky::None) return;
+    if (g_sky == Sky::None && g_pieces.empty()) return;
+    piecesDraw();
     if (g_sky == Sky::Choose || g_sky == Sky::Collide || (g_sky == Sky::Rise && g_now - g_skyAt > 1.0)) {
         const float grow = g_sky == Sky::Rise ? float((g_now - g_skyAt - 1.0) / (kRise - 1.0)) : 1.f;
+        const float u = g_sky == Sky::Collide ? std::min(1.f, float((g_now - g_skyAt) / kCollide)) : 0.f;
         for (int side : {-1, 1}) {
-            const Vector3 at = worldAt(side);
-            glow(Halo, at, 52.f * grow, 0.55f);
-            put(worldPicture(side < 0 ? g_worldA : g_worldB), at, 30.f * grow * (1.f + 0.01f * std::sin(t * 3.f + side)), 1.f);
+            Vector3 at = worldAt(side);
+            if (u > 0.7f) at = add(at, game::vec(rnd() - .5f, rnd() - .5f, rnd() - .5f), (u - 0.7f) * 2.5f);  // they shake as they meet
+            glow(Halo, at, kBig * 3.1f * grow, 0.40f);
+            planet(side < 0 ? g_worldA : g_worldB, at, grow, t * 0.9f * (side < 0 ? 1.f : 0.8f) + 3.f * (side + 1), 1.f);
+            if (u > 0.45f) put(pic("fault"), at, kBig * 2.2f, (u - 0.45f) * 1.8f * (0.85f + 0.15f * std::sin(t * 40.f + side)));
         }
         if (g_sky == Sky::Collide) {
-            const float u = std::min(1.f, float((g_now - g_skyAt) / kCollide));
-            glow(Spark, g_middle, 10.f + 50.f * u * u, u);
-            for (int i = 0; i < 8; ++i) {
-                const float k = std::fmod(t * 1.6f + i / 8.f, 1.f), a = i * 2.4f;
-                glow(Halo, add(add(g_middle, g_side, std::cos(a) * 34.f * (1 - k)), game::vec(0, 0, std::sin(a) * 34.f * (1 - k))), 3.f, k);
+            glow(Spark, g_middle, 10.f + 60.f * u * u, u);
+            for (int i = 0; i < (slow() ? 6 : 14); ++i) {  // light and stones drawn in between them
+                const float k = std::fmod(t * 1.3f + i / 14.f, 1.f), a = i * 2.4f;
+                const Vector3 at = add(add(g_middle, g_side, std::cos(a) * 40.f * (1 - k)), game::vec(0, 0, std::sin(a) * 34.f * (1 - k)));
+                if (i % 2) glow(Halo, at, 3.f, k);
+                else put(rockPic(i + t * 9.f), at, 2.4f, k);
             }
+            if (u > 0.8f) for (int i = 0; i < 4; ++i) put(boomPic(1 + i), add(g_middle, game::vec(0, 0, (i - 1.5f) * 5.f)), 16.f * (u - 0.8f) * 5.f, 0.9f);  // where they touch
         }
     }
     const double since = g_now - g_flash;
@@ -697,6 +860,7 @@ void transform(int to) {
     if (!canAct() || g_formAt > 0 || g_sky != Sky::None) return;
     g_formNext = to;
     g_formAt = g_now + 1.4;
+    gestures::play("Gather");
     sound(Charge);
     rumble(1300, 160, 0.2f);
 }
@@ -710,8 +874,11 @@ void formTick() {
     g_form = g_formNext;
     ++g_cut;
     wear();
+    gestures::play("Burst");
     blast(at, 7.f, 14.f, false);
     burstFx(at, 4.f, 14);
+    for (int i = 0; i < 3; ++i) fx(Wave, add(at, game::vec(0, 0, -0.9f)), game::vec(0, 0, 0), 0.6f, 11.f, 0.9f - 0.2f * i, 0.6, 0, 0.12 * i);
+    for (int i = 0; i < (slow() ? 5 : 10); ++i) { const float a = i * 2.4f; fx(Rock, add(at, game::vec(std::cos(a), std::sin(a), -0.8f)), game::vec(std::cos(a) * 4.f, std::sin(a) * 4.f, 5.f + 3.f * rnd()), 0.25f, 0.15f, 1.f, 1.2, 9.8f); }
     sound(Burst);
     rumble(500, 255, 0.6f);
     util::notify(i18n::tr("Aster: %s").c_str(), i18n::tr(form().label).c_str());
@@ -723,14 +890,21 @@ void protect(bool on) {
 void switched() {
     ++g_cut;
     g_ray = Ray::None;
+    g_charging = false;
+    g_soon.clear();
     g_orbs.clear();
     g_later.clear();
     g_hole.on = false;
+    gestures::stop();
     skyEnd();
     g_formAt = 0;
     if (g_on) {
         g_form = 0;
         wear();
+        gestures::play("Burst");
+        for (int f = 0; f < kBoomFrames; ++f) boomPic(f);
+        for (int f = 0; f < kPlasmaFrames; ++f) plasmaPic(float(f));
+        for (int f = 0; f < kRockFrames; ++f) rockPic(float(f));
         sound(Burst);
         burstFx(game::coords(game::me()), 3.f, 12);
         util::notify("You are Aster. Close the menu to use the powers on the pad");
@@ -772,12 +946,16 @@ int buildMenu() {
 void tick(double now) {
     if (now > g_now && now - g_now < 0.5) g_frame += (float(now - g_now) - g_frame) * 0.05f;
     g_now = now;
+    picturesTick();
     victimsTick();  // to the end, even once Aster is off
     if (!g_on) return;
     const Ped me = game::me();
     if (!game::exists(me) || PED::IS_PED_DEAD_OR_DYING(me, TRUE)) {
         ++g_cut;
         g_ray = Ray::None;
+        g_charging = false;
+        g_soon.clear();
+        gestures::stop();
         g_orbs.clear();
         g_later.clear();
         g_hole.on = false;
@@ -801,6 +979,7 @@ void tick(double now) {
         else if (ui::padComboPressed(kBlink)) blink();
         else if (ui::padComboPressed(kNextForm)) transform((g_form + 1) % 3);
     }
+    soonTick();
     beamTick();
     orbsTick();
     laterTick();
@@ -810,25 +989,36 @@ void tick(double now) {
 }
 
 void draw() {
-    if (!g_on && g_fx.empty()) return;
+    if (!g_on && g_fx.empty() && g_pieces.empty()) return;
     look();
-    g_left = slow() ? 60 : 110;
+    g_left = slow() ? 70 : g_pieces.empty() ? 120 : 170;
     const float t = float(std::fmod(g_now, 1000.0));
     worldsDraw(t);
     if (g_on && game::exists(game::me())) {
         const Vector3 at = game::coords(game::me());
         const bool strong = g_formAt > 0 || g_ray != Ray::None || g_sky != Sky::None;
-        if (g_aura || strong)
-            for (int i = 0; i < (slow() ? 7 : strong ? 18 : 9); ++i) {
-                const float phase = std::fmod(t * (strong ? 2.2f : 0.9f) + i * 0.618f, 1.f), a = i * 2.4f + t * 0.7f;
-                const bool dark = (g_dark || g_sky != Sky::None) && i % 4 != 3;
-                glow(dark ? Dark : Halo, add(at, game::vec(std::cos(a) * 0.42f, std::sin(a) * 0.42f, -0.9f + 2.2f * phase)),
-                     (strong ? 1.1f : 0.65f) * (1.1f - phase), (strong ? 0.45f : 0.20f) * (dark ? 1.9f : 1.f) * (1.f - phase));
+        if (g_aura || strong) {
+            // Flames that leave your body clear (tools/models/aura.py), two frames melted together, and sparks going up.
+            const char* kind = g_dark || g_sky != Sky::None ? "aurad" : "aura";
+            const float k = std::fmod(t * (strong ? 15.f : 9.f), 8.f), m = k - std::floor(k), tall = strong ? 4.3f : 3.1f;
+            const Vector3 mid = add(at, game::vec(0, 0, -0.98f + tall * 0.48f));
+            const float see = strong ? 0.95f : 0.62f;
+            put(pic(util::fmt("%s_%s_%d", kind, form().file, int(k) & 7)), mid, tall, see);
+            put(pic(util::fmt("%s_%s_%d", kind, form().file, (int(k) + 1) & 7)), mid, tall, see * m);
+            for (int i = 0; i < (slow() ? 3 : strong ? 12 : 5); ++i) {
+                const float phase = std::fmod(t * (strong ? 1.6f : 0.6f) + i * 0.618f, 1.f), a = i * 2.4f + t * 0.9f;
+                glow(Spark, add(at, game::vec(std::cos(a) * 0.62f, std::sin(a) * 0.62f, -0.9f + 2.5f * phase)), (strong ? 0.42f : 0.24f) * (1.1f - phase), 0.9f * (1.f - phase));
             }
+        }
         if (g_ray == Ray::Charging) {
             const float c = std::min(1.f, float(g_now - g_rayStart) / 2.f), beat = 1.f + 0.12f * std::sin(t * 38.f);
-            glow(Halo, hands(), (0.35f + 1.1f * c) * beat, 1.f);
-            glow(Spark, hands(), (0.7f + 1.8f * c) * beat, 0.9f);
+            glow(Halo, hands(), (0.5f + 1.5f * c) * beat, 0.8f);
+            put(plasmaPic(t * 14.f), hands(), (0.18f + 0.50f * c) * beat, 1.f);
+            glow(Spark, hands(), (0.6f + 1.3f * c) * beat, 0.7f);
+            for (int i = 0; i < (slow() ? 4 : 9); ++i) {  // light drawn into the hand
+                const float k = 1.f - std::fmod(t * 1.7f + i / 9.f, 1.f), a = i * 2.4f + t * 3.f;
+                glow(Spark, add(hands(), game::vec(std::cos(a) * 1.6f * k, std::sin(a) * 1.6f * k, std::sin(a * 1.7f) * 1.2f * k)), 0.30f * k + 0.05f, 1.f - k);
+            }
             const float in = 1.f - std::fmod(t * 2.5f, 1.f);
             glow(Ring, hands(), 0.3f + 2.2f * in, 0.6f * (1.f - in));
         } else if (g_ray == Ray::Firing) {
@@ -843,8 +1033,16 @@ void draw() {
                 const float u = std::fmod(t * 3.f + i / 6.f, 1.f);
                 glow(Ring, lerp(from, g_rayTo, u * u), wide * 1.7f, 0.55f * (1.f - u));
             }
-            glow(Spark, from, wide * 2.2f, 1.f);
-            glow(Halo, g_rayTo, wide * 3.2f, 0.9f);
+            const Vector3 d = toward(from, g_rayTo), side = game::vec(d.y, -d.x, 0);
+            const float length = game::dist(from, g_rayTo);
+            for (int i = 0; i < (slow() ? 6 : 16); ++i) {  // two threads of light winding around it
+                const float u = std::fmod(t * 1.4f + i / 16.f, 1.f), a = u * 22.f - t * 9.f + (i & 1 ? kPi : 0.f), w = wide * 0.75f;
+                glow(Spark, add(add(add(from, d, length * u * u), side, std::cos(a) * w), game::vec(0, 0, std::sin(a) * w)), 0.45f * wide, 1.f - u);
+            }
+            put(plasmaPic(t * 18.f), from, wide * 0.55f, 1.f);
+            glow(Spark, from, wide * 1.5f, 1.f);
+            put(plasmaPic(t * 18.f + 3.f), g_rayTo, wide * 1.9f, 0.9f);
+            glow(Halo, g_rayTo, wide * 3.6f, 0.9f);
         }
     }
     if (g_hole.on) {
@@ -852,6 +1050,11 @@ void draw() {
         glow(Halo, g_hole.at, 9.f * beat, 0.7f);
         glow(Dark, g_hole.at, 6.5f, 1.f);
         glow(Dark, g_hole.at, 4.5f * beat, 1.f);
+        for (int i = 0; i < 3; ++i) put(picture(Ring), g_hole.at, (5.5f + 2.2f * i) * beat, 0.75f - 0.2f * i, 0.22f + 0.10f * i);  // the disc of light around it
+        for (int i = 0; i < (slow() ? 5 : 12); ++i) {  // torn stones going in
+            const float u = 1.f - std::fmod(t * 0.6f + i / 12.f, 1.f), a = i * 2.4f + t * 3.5f + (1.f - u) * 5.f;
+            put(rockPic(i + t * 11.f), add(g_hole.at, game::vec(std::cos(a) * 10.f * u, std::sin(a) * 10.f * u, 1.2f * std::sin(a) * u)), 0.2f + 0.7f * u, std::min(1.f, 3.f * (1.f - u) + 0.2f));
+        }
         for (int i = 0; i < 10; ++i) {
             const float u = 1.f - std::fmod(t * 0.9f + i * 0.1f, 1.f), a = i * 2.4f + t * 5.f;
             glow(Spark, add(g_hole.at, game::vec(std::cos(a) * 9.f * u, std::sin(a) * 9.f * u, 1.5f * std::sin(a * 1.7f) * u)), 1.1f * u + 0.2f, 1.f - 0.5f * u);
@@ -861,15 +1064,35 @@ void draw() {
         const float grow = o.launch > o.start ? std::min(1.f, float((g_now - o.start) / (o.launch - o.start))) : 1.f;
         const float u = g_now <= o.launch ? 0.f : float((g_now - o.launch) / (o.land - o.launch));
         const Vector3 at = lerp(o.from, o.to, u);
-        glow(Halo, at, o.size * grow * (1.f + 0.06f * std::sin(t * 30.f)), 1.f);
-        glow(Spark, at, o.size * grow * 1.7f, 0.9f);
+        if (o.rock) {  // a burning stone and its trail of fire
+            if (g_now <= o.launch) continue;
+            for (int k = 6; k > 0; --k) put(boomPic(2 + k), lerp(o.from, o.to, std::max(0.f, u - 0.022f * k)), o.size * (1.9f - 0.14f * k), 0.85f - 0.12f * k);
+            put(rockPic(o.size * 7.f + t * 10.f), at, o.size, 1.f);
+            put(boomPic(3), at, o.size * 1.7f, 0.45f);
+            continue;
+        }
+        glow(Halo, at, o.size * grow * 1.6f * (1.f + 0.06f * std::sin(t * 30.f)), 0.8f);
+        put(plasmaPic(t * 15.f + o.size), at, o.size * grow, 1.f);
+        glow(Spark, at, o.size * grow * 1.7f, 0.7f);
         for (int k = 1; k < 5 && u > 0.f; ++k) glow(Halo, lerp(o.from, o.to, std::max(0.f, u - 0.03f * k)), o.size * (1.f - 0.18f * k), 0.5f - 0.1f * k);
     }
     for (size_t i = 0; i < g_fx.size();) {
         const Fx& f = g_fx[i];
         const float u = float((g_now - f.start) / f.life);
+        if (u < 0.f && u > -3.f) { ++i; continue; }  // still to come
         if (u >= 1.f || u < 0.f) { g_fx.erase(g_fx.begin() + i); continue; }
-        glow(f.pic, add(f.at, f.speed, u * float(f.life)), f.from + (f.to - f.from) * u, f.opacity * (1.f - u));
+        const float s = u * float(f.life), size = f.from + (f.to - f.from) * (f.pic == Boom || f.pic == Wave || f.pic == Ring ? 1.f - (1.f - u) * (1.f - u) : u);
+        Vector3 at = add(f.at, f.speed, s);
+        at.z -= 0.5f * f.fall * s * s;
+        if (f.pic == Boom) {  // two frames melted together: it burns smoothly at any speed
+            const float k = u * (kBoomFrames - 1), m = k - std::floor(k);
+            put(boomPic(int(k)), at, size * 1.7f, f.opacity);
+            if (m > 0.05f) put(boomPic(int(k) + 1), at, size * 1.7f, f.opacity * m);
+        } else if (f.pic == Rock) {
+            put(rockPic(f.spin + s * 9.f), at, size * 1.15f, f.opacity * std::min(1.f, (1.f - u) * 4.f));
+            if (f.from > 0.3f && !slow()) glow(Halo, at, size * 1.5f, 0.35f * (1.f - u));
+        } else if (f.pic == Wave) put(picture(Ring), at, size, f.opacity * (1.f - u), g_view.tilt);
+        else glow(f.pic, at, size, f.opacity * (1.f - u));
         ++i;
     }
 }

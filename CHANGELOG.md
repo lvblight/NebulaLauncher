@@ -1,5 +1,14 @@
 # Notes de version
 
+## 1.33.0 — nouveau visage, police refaite, Aster en 3D
+
+- Launcher : décor 3D fait dans Blender, bouton Jouer en dégradé, panneaux de verre, une couleur par page.
+- Police : l'équipe est faite des vrais policiers du jeu (patrouille, SWAT, unité tactique, motards, plages). Tes balles ne les blessent plus. Ils mettent en joue, ordonnent de se rendre et passent les menottes tout seuls.
+- Trois nouvelles interventions : collègues en danger, bagarre de rue, vol à l'arraché. Raid du SWAT avec assaut sur ton ordre et grenade assourdissante. Réglages : nombre de suspects, reddition, temps entre deux appels.
+- Aster : armure refaite, gestes pour chaque pouvoir, planètes qui se fissurent et volent en morceaux.
+- Menu Zenix plus beau, et véhicule préparé dès que tu le regardes dans la liste.
+- Pas encore essayé en jeu.
+
 ## 1.32.1 — la vraie Sanchez 2 temps
 
 - Tenues 3D : le jeu ne plante plus quand la tenue se pose pendant que le personnage se charge. Pas encore essayé en jeu.

@@ -125,10 +125,10 @@ extern const int kWeaponSetCount;
 
 // The Modern style's pictures, painted by Zenix itself (skin.cpp). get(): a texture id, or -1 until it's ready.
 namespace skin {
-enum Kind : int { Corner0, Corner1, Corner2, Corner3, Header, Selection, Emblem, Icon };
+enum Kind : int { Corner0, Corner1, Corner2, Corner3, Header, Selection, Emblem, Icon, Tile, Shadow, Sheen };
 enum IconId : int { NoIcon, Player, Weapons, Vehicle, Teleport, Spawner, World, Npc, Visuals, Camera, Mission, Police, Lab, Addons,
-                    Settings, Star, Clock, Search, Profile, Plus };
-int get(Kind kind, int w, int h, int r, uint32_t c1, uint32_t c2 = 0);  // Icon: r is the IconId
+                    Settings, Star, Clock, Search, Profile, Plus, Bolt, Mic, Note, Photo, Boat, Bike, Cart, Shield };
+int get(Kind kind, int w, int h, int r, uint32_t c1, uint32_t c2 = 0);  // Icon, Tile: r is the IconId
 void tick();
 }  // namespace skin
 
@@ -489,6 +489,13 @@ namespace weather   { std::string nowName(); std::string nowLabel(); void addIte
                       void backToNormal(); void reset(); void tick(double now); }
 namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
 namespace police    { int buildMenu(); void tick(double now); void draw(); void reset(); }
+namespace gestures {  // the powers' movements (gestures.cpp, 1.33.0), put on the skeleton by the 3D loader
+void play(const char* name, bool mirror = false);
+void stop(const char* name = nullptr);
+bool playing(const char* name);
+Vector3 hand(int side, float ahead = 0.f);
+void tick(double now);
+}
 namespace aster     { int buildMenu(); void tick(double now); void draw(); }  // the energy fighter (aster.cpp, 1.31.0)
 // Lines spoken with the voices Windows has installed, on a thread of its own (voice.cpp, 1.30.0).
 namespace voice {
@@ -617,6 +624,10 @@ void tick(double now);      // UI fiber, every frame: the watch after a landing
 // Hook-side callers (game.cpp, peds.cpp) pass the hook's entity type.
 namespace bodyguards {
 inline bool isBodyguard(const Entity& e) { return isBodyguard(toHandle(e)); }
+void ours(const engine::Handle& p, bool shield);
+void fighter(const engine::Handle& p, bool officer);
+inline void ours(const Entity& e, bool shield) { ours(toHandle(e), shield); }           // Police Mode: on your side and kept there
+inline void fighter(const Entity& e, bool officer) { fighter(toHandle(e), officer); }  // Police Mode: how they fight
 }  // namespace bodyguards
 namespace settingsm {
 int buildMenu();

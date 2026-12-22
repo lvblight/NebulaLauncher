@@ -296,6 +296,7 @@ void uiMain() {
             PERF("police::tick", police::tick(now));
             PERF("cartel::tick", cartel::tick(now));
             PERF("aster::tick", aster::tick(now));
+            PERF("gestures::tick", gestures::tick(now));
             PERF("assistant::tick", assistant::tick(now));
             PERF("music::tick", music::tick(now));
             PERF("snap::tick", snap::tick(now));

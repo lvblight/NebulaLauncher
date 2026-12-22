@@ -1953,8 +1953,8 @@ function Panel([double]$Padding=20,[string]$Accent='') {
     $b.Padding = [System.Windows.Thickness]::new($(if ($Padding -gt 0) { $Padding + 2 } else { 0 }))
     $b.Margin = [System.Windows.Thickness]::new(0,0,14,14)
     if ($null -eq $script:PanelFill) {
-        $script:PanelFill = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(18,18,22)); $script:PanelFill.Freeze()
-        $script:PanelEdge = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(16,255,255,255)); $script:PanelEdge.Freeze()
+        $script:PanelFill = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromArgb(222,27,25,44),[System.Windows.Media.Color]::FromArgb(228,14,14,26),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(0.6,1)); $script:PanelFill.Freeze()
+        $script:PanelEdge = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(34,255,255,255)); $script:PanelEdge.Freeze()
     }
     $b.Background = $script:PanelFill; $b.BorderBrush = $script:PanelEdge; $b.BorderThickness = [System.Windows.Thickness]::new(1)
     if ($script:UiTheme -eq 'ember') {
@@ -2003,11 +2003,11 @@ function Button([string]$Label,[scriptblock]$Click,[bool]$Primary=$false) {
     $b.Content = (ConvertTo-UiCase $Label); $b.Padding = [System.Windows.Thickness]::new(18,10,18,10)
     $b.Margin = [System.Windows.Thickness]::new(0,8,9,4); $b.HorizontalAlignment = 'Left'; $b.BorderThickness = [System.Windows.Thickness]::new(1)
     if ($Primary) {
-        $accentFill = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromRgb(0xFB,0xF9,0xF5),[System.Windows.Media.Color]::FromRgb(0xE6,0xE2,0xDA),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(0,1))
+        $accentFill = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromRgb(0x8A,0x5C,0xFF),[System.Windows.Media.Color]::FromRgb(0x1F,0x8F,0xC4),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,1))
         $accentFill.Freeze(); $b.Background = $accentFill
-    } else { $b.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(32,32,38)) }
-    $b.BorderBrush = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb($(if($Primary){60}else{18}),255,255,255))
-    $b.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if($Primary){[System.Windows.Media.Color]::FromRgb(18,17,22)}else{[System.Windows.Media.Color]::FromRgb(226,224,236)}))
+    } else { $b.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(190,40,38,58)) }
+    $b.BorderBrush = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb($(if($Primary){96}else{34}),255,255,255))
+    $b.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if($Primary){[System.Windows.Media.Color]::FromRgb(255,255,255)}else{[System.Windows.Media.Color]::FromRgb(226,224,236)}))
     $b.FontWeight = [System.Windows.FontWeights]::SemiBold; $b.Cursor = [System.Windows.Input.Cursors]::Hand
     $b.FontFamily = [System.Windows.Media.FontFamily]::new('Segoe UI Variable Text, Segoe UI'); $b.FontSize = 13
     if ($script:UiTheme -eq 'ember') {
@@ -2694,20 +2694,30 @@ function Get-OverlayScrollTemplate {
     }
     return $script:OverlayScroll
 }
+$script:NavTints = @{ home='#A98CFF'; engines='#4FD8E8'; graphics='#FF8AC6'; saves='#7BE0A3'; mods='#FFC46B'; tools='#8FB4FF' }
 function Set-Page([string]$Name) {
     foreach($key in $script:NavButtons.Keys) {
         $active = $key -eq $Name
         $nb = $script:NavButtons[$key]
-        $accent = $(if ($script:UiTheme -eq 'ember') { Get-UiColor '#FB923C' } else { Get-UiColor '#A98CFF' })
-        $nb.Background = [System.Windows.Media.SolidColorBrush]::new($(if ($active) { $(if ($script:UiTheme -eq 'ember') { [System.Windows.Media.Color]::FromArgb(38,$accent.R,$accent.G,$accent.B) } else { [System.Windows.Media.Color]::FromArgb(20,255,255,255) }) } else { [System.Windows.Media.Color]::FromArgb(0,0,0,0) }))
-        $nb.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if ($active) { Get-UiColor '#FFFFFF' } else { Get-UiColor '#A19FB0' }))
-        $nb.BorderBrush = [System.Windows.Media.Brushes]::Transparent; $nb.Effect = $null
-        if ($nb.Content -is [System.Windows.Controls.Panel]) { $nb.Content.Children[0].Foreground = $(if ($active) { [System.Windows.Media.SolidColorBrush]::new($accent) } else { $nb.Foreground }) }
+        $accent = $(if ($script:UiTheme -eq 'ember') { Get-UiColor '#FB923C' } else { [System.Windows.Media.ColorConverter]::ConvertFromString($script:NavTints[$key]) })
+        if ($active) {
+            $lit = [System.Windows.Media.LinearGradientBrush]::new([System.Windows.Media.Color]::FromArgb(92,$accent.R,$accent.G,$accent.B),[System.Windows.Media.Color]::FromArgb(14,$accent.R,$accent.G,$accent.B),[System.Windows.Point]::new(0,0),[System.Windows.Point]::new(1,0))
+            $lit.Freeze(); $nb.Background = $lit
+            $nb.BorderBrush = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(70,$accent.R,$accent.G,$accent.B))
+        } else { $nb.Background = [System.Windows.Media.Brushes]::Transparent; $nb.BorderBrush = [System.Windows.Media.Brushes]::Transparent }
+        $nb.Foreground = [System.Windows.Media.SolidColorBrush]::new($(if ($active) { Get-UiColor '#FFFFFF' } else { Get-UiColor '#C9C6D8' }))
+        $nb.Effect = $null
+        if ($nb.Content -is [System.Windows.Controls.Panel]) {
+            $nb.Content.Children[0].Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb($(if ($active) { 255 } else { 40 }),$accent.R,$accent.G,$accent.B))
+            $nb.Content.Children[0].Child.Foreground = $(if ($active) { [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(12,10,22)) } else { [System.Windows.Media.SolidColorBrush]::new($accent) })
+        }
     }
     $root = New-Object System.Windows.Controls.StackPanel
     $scroll = New-Object System.Windows.Controls.ScrollViewer; $scroll.VerticalScrollBarVisibility='Auto'; $scroll.Padding=[System.Windows.Thickness]::new(30,6,14,20); $scroll.Content=$root
     # The home picture runs edge to edge, behind the title bar; every other page starts under it.
     $wide=$Name -eq 'home'; $script:HeroHost=$null
+    # One picture at a time: the banner's on the home page, a dimmed one behind the others.
+    if ($script:UiTheme -ne 'ember') { $behind=$script:Window.FindName('HeroArt'); if ($null -ne $behind) { $behind.Opacity=$(if ($wide) { 0.0 } else { 0.28 }) } }
     if ($wide) {
         $scroll.Content=$null
         $outer=New-Object System.Windows.Controls.StackPanel; $script:HeroHost=New-Object System.Windows.Controls.Grid
@@ -2771,9 +2781,9 @@ function New-CinematicBackdrop($Session) {
 
     $shade=New-Object System.Windows.Controls.Border
     $shadeBrush=New-Object System.Windows.Media.LinearGradientBrush; $shadeBrush.StartPoint=[System.Windows.Point]::new(0,0); $shadeBrush.EndPoint=[System.Windows.Point]::new(1,0)
-    [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(250,13,12,19)),0))
-    [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(190,13,12,19)),0.40))
-    [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(0,13,12,19)),0.72))
+    [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(215,8,7,17)),0))
+    [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(120,8,7,17)),0.38))
+    [void]$shadeBrush.GradientStops.Add([System.Windows.Media.GradientStop]::new((ThemeColor @(0,8,7,17)),0.62))
     $shade.Background=$shadeBrush
     [void]$layout.Children.Add($shade)
     # The picture melts into the page: no box, no edge.
@@ -2919,7 +2929,7 @@ function Page-Engines {
 
 # A thin headline (hero, page titles, large figures).
 function Txt-Display([string]$Text,[double]$Size,[string]$Color='#F5F4FA') {
-    $t=Txt $Text $Size $Color; $t.FontSize=$Size; $t.FontFamily=[System.Windows.Media.FontFamily]::new('Segoe UI Variable Display, Segoe UI'); $t.FontWeight=[System.Windows.FontWeights]::Light
+    $t=Txt $Text $Size $Color; $t.FontSize=$Size; $t.FontFamily=[System.Windows.Media.FontFamily]::new('Segoe UI Variable Display, Segoe UI'); $t.FontWeight=$(if ($Size -ge 60) { [System.Windows.FontWeights]::Bold } else { [System.Windows.FontWeights]::SemiBold })
     return $t
 }
 # One figure of the last session: a large thin number over its caption.
@@ -3155,8 +3165,8 @@ function New-CardFill([string]$Color,[int]$Top=58,[int]$Bottom=16) {
     $c = Get-UiColor $Color
     $mix = { param($k,$base) [byte][Math]::Min(255,$base + $k) }
     $b = New-Object System.Windows.Media.LinearGradientBrush; $b.StartPoint = [System.Windows.Point]::new(0.3,0); $b.EndPoint = [System.Windows.Point]::new(0.7,1)
-    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromRgb((& $mix ($c.R*$Top/255*0.34) 20),(& $mix ($c.G*$Top/255*0.34) 20),(& $mix ($c.B*$Top/255*0.34) 24)),0))
-    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromRgb((& $mix ($c.R*$Bottom/255*0.25) 18),(& $mix ($c.G*$Bottom/255*0.25) 18),(& $mix ($c.B*$Bottom/255*0.25) 22)),1))
+    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(226,(& $mix ($c.R*$Top/255*0.62) 24),(& $mix ($c.G*$Top/255*0.62) 23),(& $mix ($c.B*$Top/255*0.62) 38)),0))
+    [void]$b.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(230,(& $mix ($c.R*$Bottom/255*0.3) 14),(& $mix ($c.G*$Bottom/255*0.3) 14),(& $mix ($c.B*$Bottom/255*0.3) 25)),1))
     $b.Freeze(); return $b
 }
 function New-CardEdge([string]$Color,[int]$Strength=200) {
@@ -3247,7 +3257,7 @@ function New-PresetCard([string]$Title,[string]$Desc,[string]$Meter,[scriptblock
     $b.Content = $s; $b.Width = 229; $b.MinHeight = 118; $b.Padding = [System.Windows.Thickness]::new(14,12,14,12)
     $b.HorizontalContentAlignment = 'Stretch'; $b.VerticalContentAlignment = 'Top'; $b.Margin = [System.Windows.Thickness]::new(0,0,9,9)
     $edgeColor = $(if ($Badge) { $BadgeColor } else { Get-UiAccent })
-    $b.Background = New-CardFill $edgeColor 44 10; $b.BorderThickness = [System.Windows.Thickness]::new(0)
+    $b.Background = New-CardFill $edgeColor 44 10; $b.BorderBrush = New-CardEdge $edgeColor 90; $b.BorderThickness = [System.Windows.Thickness]::new(1)
     Add-Tilt3D $b 2.5
     return $b
 }
@@ -4977,9 +4987,9 @@ try {
       </Style.Triggers>
     </Style>
   </Window.Resources>
-  <Border BorderThickness="1" BorderBrush="#26242F" Background="#0A0A0D" SnapsToDevicePixels="True">
+  <Border BorderThickness="1" BorderBrush="#26242F" Background="#080711" SnapsToDevicePixels="True">
     <Grid ClipToBounds="True">
-      <Image x:Name="HeroArt" Stretch="UniformToFill" Opacity="0.018" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <Image x:Name="HeroArt" Stretch="UniformToFill" Opacity="0.34" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
       <Rectangle x:Name="HoloGrid" IsHitTestVisible="False" Visibility="Collapsed"/>
       <Canvas x:Name="HoloGlow" IsHitTestVisible="False" Opacity="0.26" ClipToBounds="True">
         <Ellipse Width="900" Height="520" Canvas.Left="420" Canvas.Top="-300">
@@ -4991,37 +5001,37 @@ try {
       </Canvas>
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="232"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <Border Grid.Column="0" Background="#E60C0C10" BorderBrush="#14FFFFFF" BorderThickness="0,0,1,0">
+        <Border Grid.Column="0" Background="#A8090814" BorderBrush="#24FFFFFF" BorderThickness="0,0,1,0">
           <Grid Margin="16,18,16,18">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <StackPanel Orientation="Horizontal" Margin="2,0,0,26">
               <Image x:Name="LogoMark" Width="52" Height="52" Margin="-4,0,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
               <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                <TextBlock Text="Nebula" Foreground="#FFFFFF" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="21" FontWeight="SemiBold"/>
-                <TextBlock Text="Launcher __VERSION__" Foreground="#A19FB0" FontSize="11.5"/>
+                <TextBlock Text="Nebula" Foreground="#FFFFFF" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="23" FontWeight="Bold"/>
+                <TextBlock Text="Launcher __VERSION__" Foreground="#BDBACD" FontSize="11.5"/>
               </StackPanel>
             </StackPanel>
             <StackPanel x:Name="NavStack" Grid.Row="1"/>
             <StackPanel Grid.Row="2">
               <Grid Margin="6,0,4,18">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="62"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <StackPanel>
-                  <TextBlock Text="F9" Foreground="#E2E0EC" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                  <TextBlock Text="F10" Foreground="#E2E0EC" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                  <TextBlock Text="F4" Foreground="#E2E0EC" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                  <TextBlock Text="Insert" Foreground="#E2E0EC" FontSize="12" FontWeight="SemiBold"/>
+                  <Border Background="#1FFFFFFF" BorderBrush="#2EFFFFFF" BorderThickness="1" CornerRadius="5" HorizontalAlignment="Left" MinWidth="30" Height="20" Padding="6,0,6,0" Margin="0,0,0,5"><TextBlock Text="F9" Foreground="#F1EFFA" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                  <Border Background="#1FFFFFFF" BorderBrush="#2EFFFFFF" BorderThickness="1" CornerRadius="5" HorizontalAlignment="Left" MinWidth="30" Height="20" Padding="6,0,6,0" Margin="0,0,0,5"><TextBlock Text="F10" Foreground="#F1EFFA" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                  <Border Background="#1FFFFFFF" BorderBrush="#2EFFFFFF" BorderThickness="1" CornerRadius="5" HorizontalAlignment="Left" MinWidth="30" Height="20" Padding="6,0,6,0" Margin="0,0,0,5"><TextBlock Text="F4" Foreground="#F1EFFA" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                  <Border Background="#1FFFFFFF" BorderBrush="#2EFFFFFF" BorderThickness="1" CornerRadius="5" HorizontalAlignment="Left" MinWidth="30" Height="20" Padding="6,0,6,0" Margin="0,0,0,5"><TextBlock Text="Insert" Foreground="#F1EFFA" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                 </StackPanel>
                 <StackPanel Grid.Column="1">
-                  <TextBlock Text="FPS et VRAM" Foreground="#A19FB0" FontSize="12" Margin="0,0,0,6"/>
-                  <TextBlock Text="Réglages en jeu" Foreground="#A19FB0" FontSize="12" Margin="0,0,0,6"/>
-                  <TextBlock Text="Menu Zenix" Foreground="#A19FB0" FontSize="12" Margin="0,0,0,6"/>
-                  <TextBlock Text="Perfs Zenix" Foreground="#A19FB0" FontSize="12"/>
+                  <TextBlock Text="FPS et VRAM" Foreground="#BDBACD" FontSize="12" Height="20" Padding="0,2,0,0" Margin="0,0,0,5"/>
+                  <TextBlock Text="Réglages en jeu" Foreground="#BDBACD" FontSize="12" Height="20" Padding="0,2,0,0" Margin="0,0,0,5"/>
+                  <TextBlock Text="Menu Zenix" Foreground="#BDBACD" FontSize="12" Height="20" Padding="0,2,0,0" Margin="0,0,0,5"/>
+                  <TextBlock Text="Perfs Zenix" Foreground="#BDBACD" FontSize="12" Height="20" Padding="0,2,0,0" Margin="0,0,0,5"/>
                 </StackPanel>
               </Grid>
               <ContentControl x:Name="SidePlay"/>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
                 <Ellipse Width="7" Height="7" Fill="#8B6CFF" Margin="0,1,8,0" VerticalAlignment="Center"/>
-                <TextBlock x:Name="SideState" Text="Jeu fermé" Foreground="#A19FB0" FontSize="12" VerticalAlignment="Center"/>
+                <TextBlock x:Name="SideState" Text="Jeu fermé" Foreground="#BDBACD" FontSize="12" VerticalAlignment="Center"/>
               </StackPanel>
             </StackPanel>
           </Grid>
@@ -5030,7 +5040,7 @@ try {
           <Grid.RowDefinitions><RowDefinition Height="50"/><RowDefinition Height="*"/><RowDefinition Height="32"/></Grid.RowDefinitions>
           <Border x:Name="HeaderDrag" Grid.Row="0" Panel.ZIndex="1" Background="#01000000">
             <Grid Margin="30,0,12,0">
-              <TextBlock x:Name="HeaderState" Text="Nebula Engine" Foreground="#A19FB0" FontSize="12.5" VerticalAlignment="Center"/>
+              <TextBlock x:Name="HeaderState" Text="Nebula Engine" Foreground="#BDBACD" FontSize="12.5" VerticalAlignment="Center"/>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <Button x:Name="MinBtn" Content="&#xE921;" ToolTip="Réduire" FontFamily="Segoe MDL2 Assets" Width="40" Height="32" Margin="0,0,4,0" Background="Transparent" Foreground="#CBC9D6" BorderBrush="Transparent" BorderThickness="0" FontSize="10"/>
                 <Button x:Name="CloseBtn" Content="&#xE8BB;" ToolTip="Fermer" FontFamily="Segoe MDL2 Assets" Width="40" Height="32" Background="Transparent" Foreground="#CBC9D6" BorderBrush="Transparent" BorderThickness="0" FontSize="10"/>
@@ -5040,8 +5050,8 @@ try {
           <ContentControl x:Name="PageHost" Grid.Row="1" ClipToBounds="True"/>
           <Grid Grid.Row="2" Margin="30,0,28,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="FooterFacts" Foreground="#7F7D8E" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-            <TextBlock x:Name="StatusText" Grid.Column="1" Text="Nebula prêt" Foreground="#A19FB0" FontSize="11.5" VerticalAlignment="Center" Margin="16,0,0,0"/>
+            <TextBlock x:Name="FooterFacts" Foreground="#A3A0B4" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="StatusText" Grid.Column="1" Text="Nebula prêt" Foreground="#BDBACD" FontSize="11.5" VerticalAlignment="Center" Margin="16,0,0,0"/>
           </Grid>
         </Grid>
       </Grid>
@@ -5093,11 +5103,13 @@ try {
         } catch { Write-NebulaLog ('Logo illisible : ' + $_.Exception.Message) }
     }
     $heroImage=$script:Window.FindName('HeroArt')
-    $heroArtPath=Join-Path $script:AppDataPath 'assets\jason-lucia-robbery.jpg'
+    # 1.33.0: Nebula's own 3D scenery (made in Blender); Ember keeps its picture.
+    $heroArtPath=Join-Path $script:AppDataPath 'assets\nebula-space.jpg'
+    if ($script:UiTheme -eq 'ember' -or -not (Test-Path -LiteralPath $heroArtPath -PathType Leaf)) { $heroArtPath=Join-Path $script:AppDataPath 'assets\jason-lucia-robbery.jpg' }
     if(Test-Path -LiteralPath $heroArtPath -PathType Leaf) {
         $heroBitmap=New-Object System.Windows.Media.Imaging.BitmapImage
         $heroBitmap.BeginInit(); $heroBitmap.CacheOption=[System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
-        $heroBitmap.DecodePixelWidth=1600
+        $heroBitmap.DecodePixelWidth=$(if ($script:LightUi) { 1280 } else { 1920 })
         $heroBitmap.UriSource=[Uri]::new($heroArtPath,[UriKind]::Absolute); $heroBitmap.EndInit(); $heroBitmap.Freeze()
         $heroImage.Source=$heroBitmap
         [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($heroImage,[System.Windows.Media.BitmapScalingMode]::HighQuality)
@@ -5109,11 +5121,12 @@ try {
     foreach($entry in @(@('home','ACCUEIL',[char]0xE80F),@('engines','MOTEUR',[char]0xEC4A),@('graphics','GRAPHIQUES',[char]0xE7F8),@('saves','SAUVEGARDES',[char]0xE74E),@('mods','MODS',[char]0xE943),@('tools','OUTILS',[char]0xE90F))) {
         $name=$entry[0]; $button=Button $entry[1] {}
         $navContent=New-Object System.Windows.Controls.StackPanel; $navContent.Orientation='Horizontal'
-        $navIcon=New-Object System.Windows.Controls.TextBlock; $navIcon.Text=[string]$entry[2]; $navIcon.FontFamily=[System.Windows.Media.FontFamily]::new('Segoe MDL2 Assets'); $navIcon.FontSize=15; $navIcon.Margin=[System.Windows.Thickness]::new(0,0,12,0); $navIcon.VerticalAlignment='Center'
+        $navIcon=New-Object System.Windows.Controls.TextBlock; $navIcon.Text=[string]$entry[2]; $navIcon.FontFamily=[System.Windows.Media.FontFamily]::new('Segoe MDL2 Assets'); $navIcon.FontSize=14; $navIcon.HorizontalAlignment='Center'; $navIcon.VerticalAlignment='Center'
+        $navTile=New-Object System.Windows.Controls.Border; $navTile.Width=30; $navTile.Height=30; $navTile.CornerRadius=[System.Windows.CornerRadius]::new(9); $navTile.Margin=[System.Windows.Thickness]::new(0,0,12,0); $navTile.Child=$navIcon
         $navLabel=New-Object System.Windows.Controls.TextBlock; $navLabel.Text=(ConvertTo-UiCase $entry[1]); $navLabel.FontSize=14; $navLabel.VerticalAlignment='Center'
-        [void]$navContent.Children.Add($navIcon); [void]$navContent.Children.Add($navLabel); $button.Content=$navContent; [System.Windows.Automation.AutomationProperties]::SetName($button,[string]$entry[1])
+        [void]$navContent.Children.Add($navTile); [void]$navContent.Children.Add($navLabel); $button.Content=$navContent; [System.Windows.Automation.AutomationProperties]::SetName($button,[string]$entry[1])
         $button.Effect=$null
-        $button.HorizontalAlignment='Stretch'; $button.HorizontalContentAlignment='Left'; $button.Margin=[System.Windows.Thickness]::new(0,0,0,4); $button.Padding=[System.Windows.Thickness]::new(14,11,10,11)
+        $button.HorizontalAlignment='Stretch'; $button.HorizontalContentAlignment='Left'; $button.Margin=[System.Windows.Thickness]::new(0,0,0,4); $button.Padding=[System.Windows.Thickness]::new(9,8,10,8)
         $handler={Set-Page $name}.GetNewClosure(); $button.Add_Click($handler)
         $script:NavButtons[$name]=$button; [void]$navStack.Children.Add($button)
     }

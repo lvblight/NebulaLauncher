@@ -924,4 +924,30 @@ void tick(double now) {
     think(now);
 }
 
+// Police Mode's people (1.33.0). ours: no law role, your side, kept there; shield: nobody on your side hurts them.
+void ours(const Handle& p, bool shield) {
+    const uint32_t side = pd::side(wd::player());
+    pd::stripLaw(p);
+    if (!side) return;
+    pd::setSide(p, side);
+    pd::setHomeSide(p, side);
+    ent::shieldFrom(p, side, shield);
+}
+// fighter: never runs, fights on foot. Officers move up on their target and use cover; suspects hold their ground.
+void fighter(const Handle& p, bool officer) {
+    using F = cb::Flag;
+    static const auto make = [](bool cop) {
+        cb::Style st = standAndFight();
+        const auto allow = [&](F f) { st.off.erase(std::remove(st.off.begin(), st.off.end(), f), st.off.end()); st.on.push_back(f); };
+        allow(F::UseCover);
+        if (cop) { allow(F::SwitchToAdvanceIfCantFindCover); allow(F::CanChaseTargetOnFoot); }
+        st.movement = cop ? cb::Movement::WillAdvance : cb::Movement::Defensive;
+        st.range = cop ? cb::Range::Medium : cb::Range::Far;
+        st.floats.erase(std::remove_if(st.floats.begin(), st.floats.end(), [](const auto& f) { return f.first == cb::Float::StartStandAndFireDistance; }), st.floats.end());
+        return st;
+    };
+    static const cb::Style cop = make(true), suspect = make(false);
+    cb::apply(p, officer ? cop : suspect);
+    if (officer) pd::resistKnockdown(p);
+}
 }  // namespace bodyguards

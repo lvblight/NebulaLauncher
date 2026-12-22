@@ -1,5 +1,13 @@
 # Kerosene changelog
 
+## 1.33.0 (2026-12-22)
+
+- Police Mode: the team is made of the game's own dispatch officers (five kinds), kept on your side and off the game's law system, safe from your shots (option), and it arrests by itself. New calls: Officer in Trouble, Street Fight, Bag Thief. SWAT raid: you give the assault, flashbang. Fixes: a call no longer waits for ever for a suspect who ran away or stands in handcuffs; robbers no longer all shoot at you alone; armed robbers always have the pistol they aim with.
+- Gestures: the powers and the police actions move your character (3D loader, tools/models/gesture.rs in loader.patch).
+- Aster: new armour, turning worlds that crack and break into pieces, new effects.
+- Menu: new header and look. Vehicle spawner: the highlighted vehicle is loaded ahead.
+- Not tried in game yet.
+
 ## 1.32.1 (2026-12-22)
 
 - 3D outfits: the model loader waits for the character's parts instead of reading a missing table (crash of 2026-12-22 21:52, viper_model_replacement.dll+0xF0081). Not tried in the game yet.

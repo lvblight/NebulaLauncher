@@ -34,6 +34,7 @@ internal static class NebulaLauncherHost
             }
 
             ExtractEmbeddedArt(appRoot, "NebulaHeroArt", "jason-lucia-robbery.jpg");
+            ExtractEmbeddedArt(appRoot, "NebulaSpaceArt", "nebula-space.jpg");
             ExtractEmbeddedArt(appRoot, "NebulaEmblem", "nebula-emblem.png");
             ExtractEmbeddedZenixPackage(appRoot);
 

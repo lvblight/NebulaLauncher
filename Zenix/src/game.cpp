@@ -89,10 +89,12 @@ bool loadModel(uint64_t k, int timeoutMs) {
     if (!k) return false;
     // No IS_MODEL_VALID gate: request it anyway and let HAS_MODEL_LOADED answer.
     vh::invoke<void>(id::REQUEST_MODEL, k, FALSE);
-    for (int waited = 0; waited < timeoutMs; waited += 50) {
+    // Looked at every frame (1.33.0): with a look every 50 ms, a model that was ready waited for nothing.
+    const double start = util::now();
+    for (double asked = start; util::now() - start < timeoutMs / 1000.0;) {
         if (bool8(vh::invoke<uint64_t>(id::HAS_MODEL_LOADED, k))) return true;
-        WAIT(50);
-        vh::invoke<void>(id::REQUEST_MODEL, k, FALSE);
+        WAIT(0);
+        if (util::now() - asked > 0.05) { asked = util::now(); vh::invoke<void>(id::REQUEST_MODEL, k, FALSE); }
     }
     return bool8(vh::invoke<uint64_t>(id::HAS_MODEL_LOADED, k));
 }

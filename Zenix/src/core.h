@@ -212,6 +212,7 @@ struct Item {
     int target = -1;
     Badge badge = Badge::None;
     std::function<std::string()> value;  // optional right-hand text (Action/Info/Link)
+    uint64_t model = 0;                  // the vehicle this row would spawn: read in while the cursor rests on it (1.33.0)
     std::function<void()> onRight;       // optional second action, on one press of Right (woxa99, #20): Saved NPCs
     std::string rightHint;               // what it does, for the footer ("Save Here")
     bool wrap = true;                    // List: past the last option back to the first (noWrap(): stops at the ends)
@@ -275,6 +276,7 @@ void setSeenNewList(const std::string& list);
 void markAllNewSeen();
 int unseenNewCount();     // rows and pages of this version not seen yet (pages built so far)
 void rebuildMenu(int id); // run a dynamic page's rebuild() now, so its rows exist (remember.cpp restores into them)
+uint64_t restingModel(double* since);  // the vehicle under the cursor (0: none), and since when
 int currentMenu();
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done);
 bool textInputActive();

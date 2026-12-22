@@ -90,7 +90,7 @@ uint64_t model(Handle e);                           // the game's 64-bit model k
 bool damagedByAnyPed(Handle e);
 bool damagedBy(Handle victim, Handle attacker);
 void clearDamage(Handle e);                         // forget who last hurt it
-void shieldFrom(Handle e, uint32_t side);           // nobody in that relationship group can hurt it
+void shieldFrom(Handle e, uint32_t side, bool on = true);           // nobody in that relationship group can hurt it
 }  // namespace entity
 
 // ---- peds ------------------------------------------------------------------------------------

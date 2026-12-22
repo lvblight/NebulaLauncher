@@ -546,8 +546,9 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
     // Stream the model in first, as ViceHook's own spawn test does (spawnlab.cpp): its in-game spawns used
     // models that were already loaded, and the SDK's spawnVehicle doesn't request one itself. Before anything is
     // deleted, so nothing is gone while it loads.
+    const double asked = util::now();
     const bool loaded = game::loadModel(key, 5000);
-    util::log("spawn \"%s\": model loaded %d", label.c_str(), loaded);
+    util::log("spawn \"%s\": model loaded %d in %.0f ms", label.c_str(), loaded, (util::now() - asked) * 1000.0);
     prune();
     const Footprint fp = footprint(key);
     const Vehicle cur = game::vehicle();
@@ -633,6 +634,7 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
               seat ? (game::vehicle() == v ? "you're in it" : "you didn't get in") : "you stay where you are");
     util::notify("Spawned %s", label.c_str());
 
+    util::log("spawn \"%s\": %.0f ms in all", label.c_str(), (util::now() - asked) * 1000.0);
     // 5. Its first second is watched (vehicles::tick): one that sinks through the ground is put back.
     g_watch.push_back({v, spot, label, util::now() + 1.0});
 }
@@ -777,6 +779,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
                 g_versionsKey = key;
                 ui::push(g_versionsMenu);
             }, "Versions");
+        menu.items.back().model = key;
         if (m.state < 0) menu.na();
     }
 }
@@ -1212,7 +1215,27 @@ int buildOptions() {
     return id;
 }
 
+// The vehicle under the cursor is read in while you look at its name, so it is there the moment you press. One at a time,
+// and let go of when you move on: it costs no lasting video memory.
+void warmTick(double now) {
+    static uint64_t s_warm = 0;
+    static double s_left = 0;
+    if (g_spawnJob) { s_warm = 0; return; }  // the job asks for its own and lets it go
+    double since = 0;
+    const uint64_t want = ui::restingModel(&since);
+    if (want == s_warm) { s_left = now; return; }
+    if (want && now - since >= 0.12) {
+        if (s_warm) game::releaseModel(s_warm);
+        s_warm = want;
+        game::requestModel(want);
+    } else if (!want && s_warm && now - s_left > 2.0) {
+        game::releaseModel(s_warm);
+        s_warm = 0;
+    }
+}
+
 void tick(double now) {
+    warmTick(now);
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);

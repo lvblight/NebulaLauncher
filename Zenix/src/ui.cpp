@@ -255,7 +255,7 @@ void applyTheme() {
     for (float* t : {&th::BannerH, &th::TitleH, &th::CrumbH, &th::RowH, &th::FooterRowH, &th::TextTitle, &th::TextRow, &th::TextDesc,
                      &th::TextSmall, &th::TextFooter}) *t *= k;
     if (settings.rows != 11) th::MaxVisible = settings.rows;
-    const float room = 1.f - settings.y - th::BannerH - th::TitleH - th::CrumbH - 0.17f * k;
+    const float room = 1.f - settings.y - th::BannerH * 1.32f - th::TitleH - th::CrumbH - 0.17f * k;
     th::MaxVisible = std::max(4, std::min(th::MaxVisible, int(room / std::max(0.01f, th::RowH))));
 }
 void ensureTheme() {
@@ -375,6 +375,19 @@ static void refreshThemeLists(const std::vector<std::string>& names) {
     for (Menu& m : g_menus)
         for (Item& it : m.items)
             if (it.i == &settings.accent) it.opts = names;
+}
+uint64_t restingModel(double* since) {  // the vehicle under the cursor, and since when it has been there
+    static uint64_t s_model = 0;
+    static double s_since = 0;
+    uint64_t m = 0;
+    if (g_open && !g_nav.empty()) {
+        const Frame& f = g_nav.back();
+        const Menu& menu = get(f.menu);
+        if (f.sel >= 0 && f.sel < int(menu.items.size())) m = menu.items[size_t(f.sel)].model;
+    }
+    if (m != s_model) { s_model = m; s_since = util::now(); }
+    *since = s_since;
+    return m;
 }
 int currentMenu() { return g_nav.empty() ? -1 : g_nav.back().menu; }
 std::string pageName(int id) {
@@ -2371,6 +2384,7 @@ const std::vector<std::string>& descLines(const Item* cur, float descW, float ro
 // painted at the size and colour in use; until one is ready (a frame or two) a plain rectangle stands in. Sizes are in
 // pixels of a 1080-line screen (U), so it looks the same at every resolution. The theme's colours apply. The Christmas
 // theme, and theme files with pictures of their own, keep the Classic drawing they were made for.
+constexpr float kHeadTall = 1.32f;  // the Modern header shows its scenery: taller than the themes' banner
 bool modernLook() {
     return settings.style == 0 && settings.accent != kChristmasAccent && g_look.logo < 0 && g_look.banner < 0 && g_look.background < 0 &&
            g_look.selection < 0 && g_look.description < 0 && g_look.footer < 0;
@@ -2414,6 +2428,20 @@ void icon(int id, float cx, float cy, float size, uint32_t c, float opacity = 1.
     const int t = skin::get(skin::Icon, px, px, id, c | 0xFF);
     if (t >= 0) drawImage(t, SnapX(cx - PX(px * 0.5f)), SnapY(cy - PY(px * 0.5f)), PX(float(px)), PY(float(px)), g_alpha * opacity);
 }
+// A page's icon on a tile of its own colour: each section is known at a glance.
+void tile(int id, float cx, float cy, float size, float opacity) {
+    static const std::map<int, uint32_t> kHue = {{skin::Player, 0x5B8CFFFF}, {skin::Weapons, 0xFF5470FF}, {skin::Vehicle, 0x19C7A8FF},
+        {skin::Teleport, 0xFF9E2EFF}, {skin::Spawner, 0x46CF6EFF}, {skin::World, 0x2F9DFFFF}, {skin::Npc, 0xA66BFFFF}, {skin::Visuals, 0x18C3DEFF},
+        {skin::Camera, 0xFF5FA8FF}, {skin::Mission, 0xF2B21EFF}, {skin::Police, 0x3E70FFFF}, {skin::Lab, 0x7CCB2EFF}, {skin::Addons, 0x7F88FFFF},
+        {skin::Settings, 0x7C86A0FF}, {skin::Star, 0xFFB81FFF}, {skin::Clock, 0x5FA0FFFF}, {skin::Search, 0x19C7A8FF}, {skin::Profile, 0xA66BFFFF},
+        {skin::Bolt, 0x14C9B8FF}, {skin::Mic, 0xE85BFFFF}, {skin::Note, 0x22C763FF}, {skin::Photo, 0xFF6F4DFF}, {skin::Boat, 0x2F9DFFFF},
+        {skin::Bike, 0xFF7A33FF}, {skin::Cart, 0xF2B21EFF}, {skin::Shield, 0x5B8CFFFF}};
+    const auto at = kHue.find(id);
+    const uint32_t c = at == kHue.end() ? (accent() | 0xFF) : at->second;
+    const int px = std::max(10, int(std::round(size * settings.scale * g_winH / 1080.f)));
+    const int t = skin::get(skin::Tile, px, px, id, c, LerpColor(c, 0x120A2AFF, 0.45f) | 0xFF);
+    if (t >= 0) drawImage(t, SnapX(cx - PX(px * 0.5f)), SnapY(cy - PY(px * 0.5f)), PX(float(px)), PY(float(px)), g_alpha * opacity);
+}
 int iconOf(const Item& it) {
     if (it.type != Type::Link || it.target < 0 || it.target >= int(g_menus.size())) return skin::NoIcon;
     static const std::map<std::string, int> kIcons = {
@@ -2421,7 +2449,10 @@ int iconOf(const Item& it) {
         {"spawner", skin::Spawner}, {"world", skin::World}, {"npc_inspector", skin::Npc}, {"Visuals", skin::Visuals},
         {"creator_freecam", skin::Camera}, {"mission", skin::Mission}, {"police", skin::Police}, {"mobile_lab", skin::Lab},
         {"addons", skin::Addons}, {"menu_settings", skin::Settings}, {"quick_access", skin::Star}, {"quick_recent", skin::Clock},
-        {"quick_search", skin::Search}, {"quick_profiles", skin::Profile}};
+        {"quick_search", skin::Search}, {"quick_profiles", skin::Profile}, {"aster", skin::Bolt},
+        {"assistant", skin::Mic}, {"car_music", skin::Note}, {"snapmatic", skin::Photo}, {"yacht", skin::Boat}, {"motocross", skin::Bike},
+        {"market", skin::Cart}, {"ped_spawner", skin::Npc}, {"bodyguards", skin::Shield}, {"vehicle_spawner", skin::Vehicle},
+        {"market_cars", skin::Vehicle}, {"market_garage", skin::Spawner}, {"market_homes", skin::Teleport}, {"market_crypto", skin::Visuals}};
     const auto at = kIcons.find(pageName(it.target));
     return at == kIcons.end() ? int(skin::NoIcon) : at->second;
 }
@@ -2516,8 +2547,16 @@ void drawModern(float x, float w) {
     const float top = SnapY(settings.y), pad = UX(10);
     float y = top;
 
+    // 0. The shadow it stands on (its height is last frame's).
+    static float s_tall = 0.6f;
+    {
+        const int sh = skinTex(3, skin::Shadow, 128, 128, 0, 0x000000FF);
+        const float mx = UX(34), my = UY(34);
+        if (sh >= 0) drawImage(sh, x - mx, top - my + UY(8), w + mx * 2.f, s_tall + my * 2.f, 0.85f * g_alpha);
+    }
+
     // 1. Header: painted in one picture; the mark, the name, the version.
-    const float headH = SnapY(y + th::BannerH) - y;
+    const float headH = SnapY(y + th::BannerH * kHeadTall) - y;
     const int hw = int(std::round(w * g_winW)), hh = int(std::round(headH * g_winH));
     const int head = skinTex(0, skin::Header, hw, hh, int(16.f * settings.scale * g_winH / 1080.f), acc | 0xFF, acc2 | 0xFF);
     if (head >= 0) drawImage(head, x, y, w, headH, g_alpha);
@@ -2525,30 +2564,32 @@ void drawModern(float x, float w) {
     const float hcy = y + headH * 0.5f;
     float hx = x + UX(20);
     if (settings.showLogo) {
-        const float e = std::min(UY(46), headH * 0.62f);
+        const float e = std::min(UY(54), headH * 0.62f);
         const int epx = std::max(8, int(std::round(e * g_winH)));
         const int em = skinTex(1, skin::Emblem, epx, epx, 0, acc | 0xFF, acc2 | 0xFF);
         if (em >= 0) drawImage(em, SnapX(hx), SnapY(hcy - e * 0.5f), PX(float(epx)), PY(float(epx)), g_alpha);
         hx += PX(float(epx)) + UX(14);
     }
-    text("ZENIX", hx, hcy - (g_look.site ? UY(8) : 0.f), 0.0300f * settings.scale, 0xFFFFFFFF, 0);
-    if (g_look.site) text("STORY MODE", hx + UX(1), hcy + UY(16), th::TextFooter, WithA(LerpColor(acc, 0xFFFFFFFF, 0.45f), 0xE0), 0);
+    text("ZENIX", hx, hcy - (g_look.site ? UY(9) : 0.f), 0.0350f * settings.scale, 0xFFFFFFFF, 0);
+    if (g_look.site) text("STORY MODE", hx + UX(1), hcy + UY(19), th::TextFooter, WithA(LerpColor(acc, 0xFFFFFFFF, 0.45f), 0xE0), 0);
     if (g_look.version) {
         const uint32_t vc = settings.versionState == 1 ? 0x5BE38AFF : settings.versionState == 2 ? 0xFF5468FF : 0xFFFFFFD0;
         const std::string v = "v" KEROSENE_VERSION_STRING;
         const float vw = estW(v, th::TextFooter) + UX(16), vh = UY(21);
-        card(x + w - UX(16) - vw, hcy - vh * 0.5f, vw, vh, 7, 0x00000060);
-        text(v, x + w - UX(16) - vw * 0.5f, hcy, th::TextFooter, vc, 1);
+        const float vy = y + headH - UY(12) - vh * 0.5f;
+        card(x + w - UX(12) - vw, vy - vh * 0.5f, vw, vh, 7, 0x000000A0);
+        text(v, x + w - UX(12) - vw * 0.5f, vy, th::TextFooter, vc, 1);
     }
     y += headH;
 
     // 2. Title: the page, where it is, and how far down the list you are.
     const float titleH = th::TitleH + th::CrumbH;
     rect(x, y, w, titleH, panel);
+    const float bodyTop = y;
     const std::string count = util::fmt("%d / %d", n > 0 ? f.sel + 1 : 0, n);
     const float cw = estW(count, th::TextFooter) + UX(16), ch = UY(21), tcy = y + titleH * 0.5f;
-    card(x + w - UX(16) - cw, tcy - ch * 0.5f, cw, ch, 7, 0xFFFFFF12);
-    text(count, x + w - UX(16) - cw * 0.5f, tcy, th::TextFooter, th::TextDim, 1);
+    card(x + w - UX(16) - cw, tcy - ch * 0.5f, cw, ch, 10, WithA(acc, 0x30));
+    text(count, x + w - UX(16) - cw * 0.5f, tcy, th::TextFooter, th::Text, 1);
     const bool nested = g_nav.size() > 1;
     const float titleW = w - UX(20) - UX(26) - cw;
     const std::string title = nested ? i18n::tr(m.title) : i18n::tr("Main Menu");
@@ -2568,6 +2609,10 @@ void drawModern(float x, float w) {
     const float listH = float(std::max(vis, 1)) * th::RowH + UY(6);
     const bool scroll = n > th::MaxVisible;
     rect(x, y, w, listH, panel);
+    {
+        const int sheen = skinTex(4, skin::Sheen, 64, 64, 0, acc | 0xFF, acc2 | 0xFF);  // light from the header, over the title and the first rows
+        if (sheen >= 0) drawImage(sheen, x, bodyTop, w, titleH + std::min(listH, UY(150)), 0.17f * g_alpha);
+    }
     // A page slides in a little from the side it lies on.
     static int s_menu = -1;
     static size_t s_depth = 0;
@@ -2602,11 +2647,12 @@ void drawModern(float x, float w) {
             const bool sel = idx == f.sel;
             const float cy = y + (float(i) + 0.5f) * th::RowH;
             float lx = x + pad + UX(16) + slide;
+            if (i && !sel && idx - 1 != f.sel) rect(x + pad + UX(icons ? 50 : 14), y + float(i) * th::RowH, inW - UX(icons ? 60 : 26), PY(1), 0xFFFFFF0A);  // a hair between rows
             if (icons) {
                 const int ic = iconOf(it);
-                if (ic != skin::NoIcon) icon(ic, lx + UX(9), cy, 19, sel ? 0xFFFFFFFF : LerpColor(acc, 0xFFFFFFFF, 0.25f), sel ? 1.f : 0.85f);
+                if (ic != skin::NoIcon) tile(ic, lx + UX(10), cy, 25, sel ? 1.f : 0.92f);
                 else if (it.type == Type::Action) icon(skin::Plus, lx + UX(9), cy, 15, th::TextDim);
-                lx += UX(30);
+                lx += UX(35);
             }
             const float end = drawValueModern(it, right, cy, sel);
             uint32_t c = it.badge == Badge::NA ? th::TextMuted : sel ? th::TextSel : th::Text;
@@ -2646,7 +2692,7 @@ void drawModern(float x, float w) {
     const std::vector<std::string>& lines = descLines(cur, w - pad * 2.f - UX(30), room, &size);
     const float lineH = size * 1.38f, boxH = UY(16) + lineH * float(std::max<size_t>(lines.size(), 1)), descH = boxH + UY(8);
     rect(x, y, w, descH, panel);
-    card(x + pad, y + UY(4), w - pad * 2.f, boxH, 10, 0xFFFFFF0E);
+    card(x + pad, y + UY(4), w - pad * 2.f, boxH, 10, LerpColor(0xFFFFFF12, WithA(acc2, 0x20), 0.5f));
     card(x + pad + UX(8), y + UY(12), UX(3), boxH - UY(16), 1, acc2);
     for (size_t i = 0; i < lines.size(); ++i)
         text(lines[i], x + pad + UX(20), y + UY(12) + lineH * (float(i) + 0.5f), size, LerpColor(th::TextDim, th::Text, 0.45f), 0);
@@ -2694,11 +2740,12 @@ void drawModern(float x, float w) {
         }
     }
     y += footH;
+    s_tall = y - top;
 
     // 6. Text entry over the list
     if (g_text.active) {
-        const float bx = x + UX(16), bw = w - UX(32), bh = UY(118), by = top + th::BannerH + UY(30);
-        card(x, top + th::BannerH, w, y - top - th::BannerH, 16, 0x06040CB4, 12);
+        const float bx = x + UX(16), bw = w - UX(32), bh = UY(118), by = top + headH + UY(30);
+        card(x, top + headH, w, y - top - headH, 16, 0x06040CB4, 12);
         card(bx - PX(1), by - PY(1), bw + PX(2), bh + PY(2), 13, acc);
         card(bx, by, bw, bh, 12, 0x15111FFF);
         text(fit(g_text.prompt, bw - UX(32), th::TextSmall), bx + UX(16), by + UY(20), th::TextSmall, th::TextDim, 0);

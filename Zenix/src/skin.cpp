@@ -21,7 +21,7 @@ namespace Gdiplus { using std::max; using std::min; }
 
 namespace skin {
 namespace {
-constexpr int kVersion = 3;      // part of every file's name: a change to the painting makes new files
+constexpr int kVersion = 6;      // part of every file's name: a change to the painting makes new files
 constexpr int kMostTextures = 400;  // a texture stays with ViceHook for good, so a session makes only so many
 
 struct Job { Kind kind; int w, h, r; uint32_t c1, c2; std::string file; };
@@ -102,6 +102,14 @@ void paintIcon(Gdiplus::Graphics& g, int kind, uint32_t c) {
     case Search: ring(10.5f, 10.5f, 6.5f); line(15.5f, 15.5f, 21, 21); break;
     case Profile: box(4, 3, 16, 18, 3); line(8, 8.5f, 16, 8.5f); line(8, 12.5f, 16, 12.5f); line(8, 16.5f, 12.5f, 16.5f); break;
     case Plus: line(12, 4.5f, 12, 19.5f); line(4.5f, 12, 19.5f, 12); break;
+    case Bolt: poly({{13.5f, 2.5f}, {5.5f, 13.5f}, {11, 13.5f}, {9.8f, 21.5f}, {18.5f, 10}, {12.8f, 10}}, true, true); break;
+    case Mic: box(8.5f, 2.8f, 7, 11.5f, 3.5f); g.DrawArc(&pen, 5.f, 6.f, 14.f, 12.f, 0.f, 180.f); line(12, 18, 12, 21.5f); line(8.5f, 21.5f, 15.5f, 21.5f); break;
+    case Note: line(9, 17.5f, 9, 5); line(9, 5, 19, 3); line(19, 3, 19, 15.5f); dot(6.5f, 17.8f, 2.9f); dot(16.5f, 15.8f, 2.9f); break;
+    case Photo: box(2.5f, 6.5f, 19, 13.5f, 3); ring(12, 13.2f, 3.7f); poly({{8, 6.5f}, {9.5f, 3.8f}, {14.5f, 3.8f}, {16, 6.5f}}, false); break;
+    case Boat: poly({{2.5f, 14}, {21.5f, 14}, {18, 19.5f}, {6, 19.5f}}, true); poly({{7, 14}, {9, 9.5f}, {16, 9.5f}, {17.5f, 14}}, false); line(12, 9.5f, 12, 4.5f); break;
+    case Bike: ring(5.6f, 16, 3.6f); ring(18.4f, 16, 3.6f); poly({{5.6f, 16}, {10, 10.5f}, {15.5f, 10.5f}, {18.4f, 16}}, false); line(15.5f, 10.5f, 14, 6.5f); line(14, 6.5f, 17, 6.5f); line(7, 9.5f, 11, 9.5f); break;
+    case Cart: poly({{2.5f, 4}, {5.5f, 4}, {8, 15}, {18, 15}, {20.5f, 7.5f}, {6.4f, 7.5f}}, false); dot(9.5f, 19, 1.9f); dot(16.5f, 19, 1.9f); break;
+    case Shield: poly({{12, 2.8f}, {20, 5.5f}, {20, 11.5f}, {17, 17.5f}, {12, 21.2f}, {7, 17.5f}, {4, 11.5f}, {4, 5.5f}}, true); line(12, 7.5f, 12, 16.5f); line(8, 12, 16, 12); break;
     default: dot(12, 12, 3); break;
     }
 }
@@ -127,10 +135,21 @@ bool paint(const Job& j) {
         g.SetClip(&p);
         LinearGradientBrush base(PointF(0, -1), PointF(0, h + 1), Color(255, 27, 20, 48), Color(255, 13, 11, 22));
         g.FillRectangle(&base, 0.f, 0.f, w, h);
-        glow(g, w * 0.08f, h * 0.1f, w * 0.46f, h * 1.25f, j.c1, 0.44f);
-        glow(g, w * 0.95f, h * 0.0f, w * 0.50f, h * 1.35f, j.c2, 0.52f);
-        Pen ray(col(0xFFFFFFFF, 0.045f), std::max(1.f, h * 0.10f));
-        for (int i = 0; i < 4; ++i) g.DrawLine(&ray, w * (0.60f + 0.13f * float(i)), h * 1.1f, w * (0.72f + 0.13f * float(i)), -h * 0.1f);
+        // The scenery (art\\menu.png, rendered in Blender: tools/models/art.py), covering the header, with the accents over it.
+        Bitmap art((util::dataDir() + L"art\\menu.png").c_str());
+        const bool has = art.GetLastStatus() == Ok && art.GetWidth() > 8 && art.GetHeight() > 8;
+        if (has) {
+            const float iw = float(art.GetWidth()), ih = float(art.GetHeight()), k = std::max(w / iw, h / ih), sw = w / k, sh = h / k;
+            g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+            g.DrawImage(&art, RectF(0, 0, w, h), (iw - sw) * 0.62f, (ih - sh) * 0.5f, sw, sh, UnitPixel);
+            LinearGradientBrush dark(PointF(-1, 0), PointF(w * 0.62f + 1, 0), Color(190, 9, 7, 20), Color(0, 9, 7, 20));  // the name reads on it
+            dark.SetWrapMode(WrapModeTileFlipXY);
+            g.FillRectangle(&dark, 0.f, 0.f, w * 0.62f, h);
+            LinearGradientBrush foot(PointF(0, h * 0.55f), PointF(0, h + 1), Color(0, 9, 7, 20), Color(190, 9, 7, 20));
+            g.FillRectangle(&foot, 0.f, h * 0.56f, w, h * 0.44f);
+        }
+        glow(g, w * 0.08f, h * 0.1f, w * 0.46f, h * 1.25f, j.c1, has ? 0.22f : 0.44f);
+        glow(g, w * 0.95f, h * 0.0f, w * 0.50f, h * 1.35f, j.c2, has ? 0.12f : 0.52f);
         LinearGradientBrush edge(PointF(-1, 0), PointF(w + 1, 0), col(j.c1, 0.9f), col(j.c2, 0.9f));
         g.FillRectangle(&edge, 0.f, h - std::max(1.f, h * 0.016f), w, std::max(1.f, h * 0.016f));
         g.ResetClip();
@@ -146,9 +165,14 @@ bool paint(const Job& j) {
     case Selection: {
         GraphicsPath p;
         roundPath(p, 0.5f, 0.5f, w - 1.f, h - 1.f, r, 15);
-        LinearGradientBrush b(PointF(-1, 0), PointF(w + 1, 0), col(j.c1, 0.46f), col(j.c2, 0.16f));
+        LinearGradientBrush b(PointF(-1, 0), PointF(w + 1, 0), col(j.c1, 0.62f), col(j.c2, 0.26f));
         g.FillPath(&b, &p);
-        LinearGradientBrush e(PointF(-1, 0), PointF(w + 1, 0), col(j.c1, 0.85f), col(j.c2, 0.22f));
+        LinearGradientBrush e(PointF(-1, 0), PointF(w + 1, 0), col(j.c1, 0.95f), col(j.c2, 0.45f));
+        LinearGradientBrush shine(PointF(0, -1), PointF(0, h * 0.55f), Color(46, 255, 255, 255), Color(0, 255, 255, 255));
+        shine.SetWrapMode(WrapModeTileFlipXY);
+        g.SetClip(&p);
+        g.FillRectangle(&shine, 0.f, 0.f, w, h * 0.54f);
+        g.ResetClip();
         Pen pen(&e, 1.f);
         g.DrawPath(&pen, &p);
         GraphicsPath bar;
@@ -173,6 +197,43 @@ bool paint(const Job& j) {
         g.ScaleTransform(w / 24.f, h / 24.f);
         paintIcon(g, j.r, j.c1);
         break;
+    case Tile: {  // a page's icon, white on a tile of its own colour
+        GraphicsPath p;
+        roundPath(p, 0.5f, 0.5f, w - 1.f, h - 1.f, w * 0.29f, 15);
+        LinearGradientBrush b(PointF(0, -1), PointF(w * 0.35f, h + 1), col(j.c1), col(j.c2));
+        b.SetWrapMode(WrapModeTileFlipXY);
+        g.FillPath(&b, &p);
+        LinearGradientBrush e(PointF(0, -1), PointF(0, h + 1), Color(120, 255, 255, 255), Color(20, 255, 255, 255));
+        Pen pen(&e, 1.f);
+        g.DrawPath(&pen, &p);
+        g.TranslateTransform(w * 0.18f, h * 0.18f);
+        g.ScaleTransform(w * 0.64f / 24.f, h * 0.64f / 24.f);
+        paintIcon(g, j.r, 0xFFFFFFFF);
+        break;
+    }
+    case Shadow:  // a soft dark halo, stretched behind the whole menu
+        for (int i = 0; i < 22; ++i) {
+            GraphicsPath p;
+            const float in = w * 0.0085f * float(i);
+            roundPath(p, in, in, w - in * 2.f, h - in * 2.f, w * 0.2f - in * 0.5f, 15);
+            SolidBrush b(col(j.c1, 0.040f));
+            g.FillPath(&b, &p);
+        }
+        break;
+    case Sheen: {  // the accents' light falling from the header onto the page
+        LinearGradientBrush b(PointF(-1, 0), PointF(w + 1, 0), col(j.c1), col(j.c2));
+        g.FillRectangle(&b, 0.f, 0.f, w, h);
+        BitmapData d;
+        Rect all(0, 0, j.w, j.h);
+        if (bmp.LockBits(&all, ImageLockModeRead | ImageLockModeWrite, PixelFormat32bppARGB, &d) == Ok) {
+            for (int y = 0; y < j.h; ++y) {
+                const float k = 1.f - float(y) / float(std::max(1, j.h - 1));
+                for (int x = 0; x < j.w; ++x) reinterpret_cast<BYTE*>(d.Scan0)[y * d.Stride + x * 4 + 3] = BYTE(255.f * k * k);
+            }
+            bmp.UnlockBits(&d);
+        }
+        break;
+    }
     }
     static const CLSID kPng = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
     const std::wstring path = util::dataDir() + L"ui_cache\\" + util::toWide(j.file), part = path + L".part";
