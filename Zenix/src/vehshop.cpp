@@ -725,6 +725,13 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
     if (g_cur.v == v && g_cur.slot == slot) g_cur.at = 0;  // the page reads it again
 }
 
+bool fitItem(const Vehicle& v, uint32_t item) {
+    if (!game::exists(v)) return false;
+    const uint32_t slot = game::nativeOk(kItemSlot) ? vh::invoke<uint32_t>(kItemSlot, uint64_t(item)) : 0;
+    if (slot && slot != item) { fit(v, slot, item, true); return true; }
+    return gameAdd(v, item);
+}
+
 int buildMenu() {
     if (g_root >= 0) return g_root;
     g_root = ui::create("Mod Shop", "vehicle_shop");

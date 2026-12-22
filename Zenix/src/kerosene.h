@@ -255,6 +255,7 @@ int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
 // counted together ("Full Upgrade: 9 of 9 parts on").
 void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
+bool fitItem(const Vehicle& v, uint32_t item);  // the same, in the slot the game names for the item (worker or UI fiber)
 void beginBatch(const std::string& what);
 void endBatch();
 void forgetCar();  // read the car's mod component again (after a preset changed its kit)

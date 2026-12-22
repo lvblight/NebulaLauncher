@@ -1,5 +1,9 @@
 # Notes de version
 
+## 1.32.1 — la vraie Sanchez 2 temps
+
+- Apparition > Motocross > Sanchez 2 temps : celle du jeu (mission Child's Play), avec son propre moteur et son propre bruit. Pas encore essayée en jeu.
+
 ## 1.32.0 — vraies interventions, labo où l'on marche, assistant vocal
 
 - Crash du 16 et du 22 décembre : la lecture qui faisait tomber le jeu est maintenant interceptée.

@@ -1,5 +1,9 @@
 # Kerosene changelog
 
+## 1.32.1 (2026-12-22)
+
+- Motocross: the game's real Two-Stroke Sanchez (engine part 0x56776C55; credit Jxnesy-27 and undercoverboss/135). Not tried in the game yet.
+
 ## 1.32.0 (2026-12-22)
 
 - Crash guard for the game's own null read at +0x62569D (crashes of 16 and 22 December).
