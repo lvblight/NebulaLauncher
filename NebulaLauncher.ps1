@@ -58,7 +58,7 @@ $script:VodkaPictureKeys = [ordered]@{
     dark_edges=$script:VodkaSwitch; heat_haze=$script:VodkaSwitch; draw_scale=$script:VodkaDrawScale; crowd_density=$script:VodkaDensityScale; traffic_density=$script:VodkaDensityScale
     motion_blur=$script:VodkaSwitch; display_mode=@('borderless','windowed')
     first_person_fov=@(70..120 | ForEach-Object { [string]$_ }); panel_scale=@('75%','100%','125%','150%','200%')
-    neural_rendering=$script:VodkaSwitch; neural_rendering_scale=@('100%','75%','50%','25%'); frame_warp=$script:VodkaSwitch; frame_warp_reach=@('1.0','1.5','1.9','2.5','3.0','4.0'); rain_fix=$script:VodkaSwitch
+    neural_rendering=$script:VodkaSwitch; neural_rendering_scale=@('100%','75%','50%','25%'); neural_rendering_style=@('natural','standard','cinematic'); neural_rendering_strength=@('100%','80%','60%','40%','20%'); neural_rendering_detail=@('100%','75%','50%','25%','0%'); neural_rendering_local_tone=@('0%','25%','50%','75%','100%'); frame_warp=$script:VodkaSwitch; frame_warp_reach=@('1.0','1.5','1.9','2.5','3.0','4.0'); rain_fix=$script:VodkaSwitch
     scaling_mode=@('1/1','1/2','2/3','3/4','4/5','5/6','7/8','9/10','11/12','14/15','29/30'); taa=@('0','1','2')
     motion_blur_limit=@('4','8','12','16','24','32'); motion_blur_scale=@('0.25','0.5','0.75','1','1.5','2')
     gamma=@(0..30 | ForEach-Object { [string]$_ }); sync_interval=@('1','2','3','4')
@@ -3408,7 +3408,27 @@ function Test-EngineFeature([string]$Variable) {
 }
 
 function Test-EngineNrTuning {
-    return (Test-EngineFeature 'LARP_NR_LOCAL_TONE')
+    return ((Test-EngineFeature 'LARP_NR_LOCAL_TONE') -or (Test-EngineFeature 'neural_rendering_style'))
+}
+
+# Engine 0.9+ reads the look of DLSS 5 from settings.ini and no longer reads LARP_NR_LOCAL_TONE; its own default
+# (« natural », local tone 0) is the most discreet one. These are the lines for each look of Nebula.
+function Get-Dlss5LookLines([string]$Look) {
+    switch ($Look) {
+        'vivid'    { return [ordered]@{ neural_rendering_style='cinematic'; neural_rendering_strength='100%'; neural_rendering_detail='100%'; neural_rendering_local_tone='100%' } }
+        'balanced' { return [ordered]@{ neural_rendering_style='standard'; neural_rendering_strength='100%'; neural_rendering_detail='100%'; neural_rendering_local_tone='50%' } }
+        'discreet' { return [ordered]@{ neural_rendering_style='natural'; neural_rendering_strength='100%'; neural_rendering_detail='100%'; neural_rendering_local_tone='0%' } }
+        default    { return [ordered]@{ neural_rendering_style='standard'; neural_rendering_strength='100%'; neural_rendering_detail='100%'; neural_rendering_local_tone='100%' } }
+    }
+}
+
+# DLSS 5 with DLSS Frame Generation: on an RTX 40, engine 0.9+ keeps both at 2x when MFG-Unlocker is not loaded.
+# 3x to 6x need MFG-Unlocker, and the engine then pauses DLSS 5 (known GPU hang): that guard is never bypassed.
+function Test-Dlss5WithFrameGen([string]$Factor,[bool]$Unlocker) {
+    if ($script:HardwareProfile.IsRtx50) { return $true }
+    if ($Unlocker) { return $false }
+    if ($Factor -notmatch '^[2-4]x$') { return $true }
+    return [bool]($Factor -eq '2x' -and $script:HardwareProfile.IsRtx40 -and (Test-EngineFeature 'neural_rendering_style'))
 }
 
 function Set-Dlss5Scale([string]$Scale) {
@@ -3437,6 +3457,27 @@ function Apply-Dlss5VisibleProfile {
     if ($null -ne $script:Dlss5Ui) { Show-Pulse $script:Dlss5Ui.State }
 }
 
+# One click for the RTX 4060 family (8 GB): the game at 720p for 1440p, the DLSS 5 model at 50 %, the strongest look and
+# NVIDIA's own 2x. Logs of an RTX 4060: this model with the game at 720p ran at about 37 real frames a second (median),
+# against 19 with the full model. The engine still pauses DLSS 5 when the card runs out of memory.
+function Apply-Rtx4060Profile {
+    if (-not ($script:Controls.ContainsKey('neural_rendering') -and $script:Controls.neural_rendering.IsEnabled)) { Apply-Dlss5TrialProfile; return }
+    Apply-Dlss5TrialProfile
+    $set = { param($k,$v) if ($script:Controls.ContainsKey($k) -and $script:Controls[$k] -is [System.Windows.Controls.ComboBox] -and $script:Controls[$k].IsEnabled) { Select-Combo $script:Controls[$k] $v } }
+    & $set 'upscaler_mode' 'performance'
+    & $set 'neural_rendering_scale' '50%'
+    & $set 'nrLook' 'vivid'
+    $fgText = 'Frame Generation coupée'
+    if ([bool]$script:HardwareProfile.HasStreamline -and (Test-Dlss5WithFrameGen '2x' $false)) {
+        & $set 'frame_generator' 'dlss'
+        & $set 'frame_generation' '2x'
+        $fgText = 'Frame Generation NVIDIA en 2×'
+    }
+    Update-VramGuard
+    if ($script:Controls.ContainsKey('presetStatus')) { $script:Controls.presetStatus.Text = 'Mode RTX 4060 sélectionné : DLSS 5 à 50 % avec le rendu « Très visible », DLSS Performance, ' + $fgText + ', MFG-Unlocker coupé (avec 3× à 6×, le moteur met DLSS 5 en pause), textures 1 niveau en moins pour la mémoire vidéo, flous coupés. Rien n''est écrit avant « Appliquer ».' }
+    if ($null -ne $script:Dlss5Ui) { Show-Pulse $script:Dlss5Ui.State }
+}
+
 function Update-Dlss5Card {
     if ($null -eq $script:Dlss5Ui -or $script:CurrentPage -ne 'graphics') { return }
     $ui = $script:Dlss5Ui
@@ -3452,7 +3493,7 @@ function Update-Dlss5Card {
     }
     $fg = Get-UiValue 'frame_generation' ([string]$script:Ini['frame_generation'])
     $mfgOn = $script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked
-    $clash = $on -and -not $script:HardwareProfile.IsRtx50 -and ($fg -match '^[2-4]x$' -or $mfgOn)
+    $clash = $on -and -not (Test-Dlss5WithFrameGen $fg $mfgOn)
     $ui.Warn.Text = $(if ($clash) { 'Attention : Frame Generation ' + $(if ($mfgOn) { 'ou MFG-Unlocker ' } else { '' }) + 'activé en même temps. Sur RTX 20/30/40, Nebula Engine met alors DLSS 5 en pause : l''effet ne se verra pas. Le profil « DLSS 5 visible » les coupe.' } else { '' })
     $ui.Warn.Visibility = $(if ($clash) { 'Visible' } else { 'Collapsed' })
 }
@@ -3502,7 +3543,7 @@ function New-Dlss5Panel {
     $engineTunes = Test-EngineNrTuning
     $lookHint = 'Force du « ton local » du modèle DLSS 5 : c''est elle qui retouche la lumière et les contrastes par zone. Nebula Engine 0.9.1 utilise 1, la valeur par défaut du kit NVIDIA (l''ancien moteur mettait 0, effet discret). Plus haut = effet DLSS 5 plus visible, image plus éloignée de l''étalonnage d''origine du jeu.'
     if (-not $engineTunes) { $lookHint = 'Le moteur utilisé ne lit pas encore ce réglage (il faut le moteur Nebula avec réglage DLSS 5) : il est enregistré mais sans effet pour l''instant. ' + $lookHint }
-    [void]$body.Children.Add((ComboRow 'nrLook' 'Rendu DLSS 5' $lookHint @(@('Visible (valeur NVIDIA, par défaut)','nvidia'),@('Équilibré (ton local 0,5)','balanced'),@('Discret (ancien rendu)','discreet'))))
+    [void]$body.Children.Add((ComboRow 'nrLook' 'Rendu DLSS 5' $lookHint @(@('Très visible (cinéma)','vivid'),@('Visible (valeur NVIDIA, par défaut)','nvidia'),@('Équilibré (ton local 0,5)','balanced'),@('Discret (ancien rendu)','discreet'))))
     $warn = Txt '' 11 '#F87171' 'SemiBold'; $warn.Margin = [System.Windows.Thickness]::new(0,0,0,8); [void]$body.Children.Add($warn)
     $actions = New-Object System.Windows.Controls.WrapPanel
     if ($hw.IsNvidiaRtx -and [int]$hw.VramGb -gt 0 -and [int]$hw.VramGb -lt 16) {
@@ -3647,6 +3688,7 @@ function Page-Graphics {
     $specialCap = Txt 'PROFILS SPÉCIAUX' 10 '#A8968A' 'Bold'; $specialCap.Margin=[System.Windows.Thickness]::new(0,6,0,8); [void]$quickBody.Children.Add($specialCap)
     $quickButtons=New-Object System.Windows.Controls.WrapPanel
     if ($hwP.IsNvidiaRtx -and $smallP) { [void]$quickButtons.Children.Add((New-PresetCard ('NET + FLUIDE ' + $vramP + ' GO') 'DLSS Qualité, netteté RCAS, Reflex activé, réserve VRAM de 1 Go, Frame Generation limitée à 2×, sans DLSS 5 ni Ray Reconstruction.' 'FPS ▲▲   IMAGE ▲▲▲' { Apply-SharpFluidProfile } 'RECOMMANDÉ POUR TA CARTE')) }
+    if ([string]$hwP.GpuName -match '(?i)RTX\s*4060') { [void]$quickButtons.Children.Add((New-PresetCard 'MODE RTX 4060' 'DLSS 5 bien visible à 50 %, DLSS Performance et Frame Generation NVIDIA 2× ensemble, réglés pour 8 Go.' 'DLSS 5 ▲▲▲   FLUIDITÉ ▲▲' { Apply-Rtx4060Profile } 'NOUVEAU' '#78E0D3')) }
     if ($hwP.IsNvidiaRtx -and $vramP -gt 0 -and $vramP -lt 16) { [void]$quickButtons.Children.Add((New-PresetCard 'DLSS 5 VISIBLE (50 %)' 'Le vrai DLSS 5 de Nebula Engine avec un modèle de 4 fois plus de pixels que l''essai à 25 %. Frame Generation et MFG-Unlocker coupés.' 'EFFET ▲▲▲   FPS ▼' { Apply-Dlss5VisibleProfile } 'NOUVEAU' '#FB923C')) }
     if ($hwP.IsNvidiaRtx -and $vramP -gt 0 -and $vramP -lt 16) { [void]$quickButtons.Children.Add((New-PresetCard ('ESSAI DLSS 5 (25 %)') 'DLSS 5 avec le plus petit modèle : effet léger, le réglage qui a tenu sur 8 Go.' 'EFFET ▲   FPS ▼' { Apply-Dlss5TrialProfile })) }
     if ($hwP.IsNvidiaRtx) { [void]$quickButtons.Children.Add((New-PresetCard 'DLSS 5 + FPS' 'Un clic : installe DLSS 5 s''il manque puis règle tout. Sous 16 Go, Nebula te propose une image nette sans DLSS 5.' 'AUTOMATIQUE' { Start-Dlss5Graphics })) }
@@ -3923,7 +3965,13 @@ function Save-CurrentSettings {
         if(Test-Path $script:SettingsPath){Copy-Item -LiteralPath $script:SettingsPath -Destination (Join-Path $script:ConfigBackupPath "settings-$stamp.ini")}
         $prevMfgMultiplier=[string]$script:Config.launch.mfgMultiplier
         if($script:Controls.ContainsKey('mfgMultiplier')){ $script:Config.launch.mfgMultiplier=(Get-ComboValue $script:Controls.mfgMultiplier) }
+        $lookBefore=[string]$script:Config.launch.nrLook
         if($script:Controls.ContainsKey('nrLook')){ $script:Config.launch.nrLook=(Get-ComboValue $script:Controls.nrLook) }
+        # Written only with DLSS 5 on, and only when the look changes or the file has none: F10 changes are kept.
+        if([string]$ini.neural_rendering -eq 'on' -and (Test-EngineFeature 'neural_rendering_style') -and ($lookBefore -ne [string]$script:Config.launch.nrLook -or -not $script:Ini.ContainsKey('neural_rendering_style'))){
+            $lookLines=Get-Dlss5LookLines ([string]$script:Config.launch.nrLook)
+            foreach($lookKey in $lookLines.Keys){ $ini[$lookKey]=$lookLines[$lookKey] }
+        }
         if($script:Controls.ContainsKey('anisotropy')){ $script:Config.launch.anisotropy=(Get-ComboValue $script:Controls.anisotropy) }
         $script:Config.launch.console=(Get-ComboValue $script:Controls.console)
         $script:Config.launch.resolution=(Get-ComboValue $script:Controls.resolution)
@@ -4238,7 +4286,7 @@ function Start-GameDirect {
         Select-Combo $script:Controls.frame_generation '2x'
         Message 'Le mode multi-images choisi nécessite le MFG-Unlocker compatible ou une RTX 50 native. Nebula limite ce PC à 2×.' 'Frame Generation limitée' 'Warning'
     }
-    if ($script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on' -and -not $script:HardwareProfile.IsRtx50 -and ((Get-ComboValue $script:Controls.frame_generation) -ne 'off' -or $mfgEnabled)) {
+    if ($script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on' -and -not (Test-Dlss5WithFrameGen (Get-ComboValue $script:Controls.frame_generation) $mfgEnabled)) {
         $fgAnswer = [System.Windows.MessageBox]::Show($script:Window,('DLSS 5 est activé, mais la Frame Generation (' + (Get-ComboValue $script:Controls.frame_generation) + ')' + $(if ($mfgEnabled) { ' et le MFG-Unlocker sont' } else { ' est' }) + ' aussi activés. Sur ta carte, Nebula Engine 0.7.7 met alors DLSS 5 en pause pour toute la partie (« paused for openNR with DLSS FG and MFG Unlocker ») : tu n''aurais pas DLSS 5.' + [Environment]::NewLine + [Environment]::NewLine + 'Oui : couper Frame Generation et MFG-Unlocker pour avoir DLSS 5.' + [Environment]::NewLine + 'Non : lancer quand même (sans DLSS 5).' + [Environment]::NewLine + 'Annuler : ne pas lancer.'),'DLSS 5 et Frame Generation',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Warning)
         if ($fgAnswer -eq [System.Windows.MessageBoxResult]::Cancel) { return }
         if ($fgAnswer -eq [System.Windows.MessageBoxResult]::Yes) {

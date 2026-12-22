@@ -1,5 +1,12 @@
 # Notes de version
 
+## 1.27.0 — mode RTX 4060 et DLSS 5 visible
+
+- Nouveau profil « MODE RTX 4060 » (GRAPHIQUES > profils spéciaux) : DLSS 5 à 50 %, DLSS Performance et Frame Generation NVIDIA 2× ensemble.
+- Le rendu DLSS 5 choisi dans Nebula fonctionne avec le moteur 0.9 : ce moteur ne lisait plus l'ancien réglage et prenait son style le plus discret.
+- Nouveau rendu « Très visible (cinéma) ». Les réglages DLSS 5 changés en jeu avec F10 sont gardés.
+- Sur RTX 40, DLSS 5 et la Frame Generation 2× sans MFG-Unlocker ne sont plus signalés comme incompatibles. De 3× à 6×, le moteur met toujours DLSS 5 en pause.
+
 ## 1.26.1 — le bon multiplicateur d'images
 
 - Le multiplicateur choisi dans Nebula (2x à 6x) est maintenant écrit dans le fichier que MFG-Unlocker lit vraiment, à côté du moteur. Avant, il partait dans le dossier du jeu et restait sans effet.
