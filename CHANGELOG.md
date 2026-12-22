@@ -1,5 +1,15 @@
 # Notes de version
 
+## 1.31.0.1 — stabilité, et le choc des mondes
+
+- Moteur 0.21.1 : la compression des données de ray tracing est coupée sur les RTX 20, 30 et 40. C'est la dernière action notée avant la perte d'une RTX 4060, et elle avait déjà causé des pertes de carte sur RTX 50. La cause n'est pas prouvée.
+- RTX 20 et 30 : le profil conseillé est allégé en 1440p (DLSS Équilibré ou Performance selon la carte), et le générateur d'images non officiel n'est plus activé d'office sur RTX 20. Tes réglages déjà enregistrés ne changent pas.
+- Aster, L1 + R2 : il s'envole avec une aura noire, deux planètes apparaissent (L1 et R1 pour les changer), R2 les fait se percuter.
+- Aster, L1 + Carré : trou noir. L1 + Triangle : pluie de météores.
+- L'armure (à installer à part, elle n'est pas dans la mise à jour) existe pour Lucia, et elle est assez légère pour que le jeu ne la réduise plus.
+- Les effets s'allègent seuls quand le jeu ralentit, et les explosions ne partent plus toutes dans la même image.
+- Pas encore essayé en jeu.
+
 ## 1.31.0 — Aster, le combattant d'énergie
 
 - Zenix, page Aster : un héros original en armure 3D, avec trois formes (Calme, Nova, Éclipse) de plus en plus fortes.

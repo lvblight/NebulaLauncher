@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory=$true)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
+    [Parameter(Mandatory=$true)][ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?$')][string]$Version,
     [Parameter(Mandatory=$true)][ValidatePattern('^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')][string]$Repository,
     [Parameter(Mandatory=$true)][string]$ViceHookPath,
     # Local builds only: allow packaging a Zenix whose version.h is older than -Version.
@@ -7,6 +7,8 @@ param(
     [switch]$AllowZenixVersionLag
 )
 $ErrorActionPreference = 'Stop'
+# Windows wants four numbers: 1.31.0 is 1.31.0.0, 1.31.0.1 stays as it is.
+$fullVersion = if ($Version.Split('.').Count -eq 4) { $Version } else { "$Version.0" }
 $root = $PSScriptRoot
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
@@ -22,11 +24,11 @@ if (-not (Test-Path -LiteralPath $ViceHookPath -PathType Leaf)) { throw "ViceHoo
 # Zenix compares its own version with the latest Nebula release tag and shows "update available"
 # when it is lower. Keep the source version, the binary and the Nebula release in step.
 $versionHeader = Get-Content -LiteralPath (Join-Path $root 'Zenix\src\version.h') -Raw
-$versionMatch = [regex]::Match($versionHeader, 'KEROSENE_VERSION_STRING\s+"([0-9]+\.[0-9]+\.[0-9]+)"')
+$versionMatch = [regex]::Match($versionHeader, 'KEROSENE_VERSION_STRING\s+"([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)"')
 if (-not $versionMatch.Success) { throw 'KEROSENE_VERSION_STRING introuvable dans Zenix\src\version.h.' }
 $zenixVersion = $versionMatch.Groups[1].Value
 $asiText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($asiSource))
-$asiMarker = [regex]::Match($asiText, 'KEROSENE-VERSION:([0-9]+\.[0-9]+\.[0-9]+):')
+$asiMarker = [regex]::Match($asiText, 'KEROSENE-VERSION:([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?):')
 if (-not $asiMarker.Success) { throw "Zenix.asi ne contient pas de marqueur KEROSENE-VERSION : $asiSource" }
 if ($asiMarker.Groups[1].Value -ne $zenixVersion) { throw ("Zenix.asi annonce {0} mais version.h vaut {1} : recompile Zenix." -f $asiMarker.Groups[1].Value, $zenixVersion) }
 if ([version]$zenixVersion -gt [version]$Version) { throw "Zenix $zenixVersion est plus récent que Nebula $Version." }
@@ -62,7 +64,7 @@ $asiHash = (Get-FileHash -LiteralPath (Join-Path $modsDir 'Zenix.asi') -Algorith
 $viceHookHash = (Get-FileHash -LiteralPath (Join-Path $modsDir 'ViceHook.dll') -Algorithm SHA256).Hash.ToLowerInvariant()
 
 $hostText = Get-Content -LiteralPath (Join-Path $root 'NebulaLauncherHost.cs') -Raw
-$hostText = $hostText.Replace('__VERSION__', $Version).Replace('__MANIFEST_URL__', "https://github.com/$Repository/releases/latest/download/NebulaUpdate.json").Replace('__ZENIX_PACKAGE_SHA256__', $packageHash)
+$hostText = $hostText.Replace('__VERSION__.0', $fullVersion).Replace('__VERSION__', $Version).Replace('__MANIFEST_URL__', "https://github.com/$Repository/releases/latest/download/NebulaUpdate.json").Replace('__ZENIX_PACKAGE_SHA256__', $packageHash)
 $hostPath = Join-Path $dist 'NebulaLauncherHost.build.cs'
 Set-Content -LiteralPath $hostPath -Value $hostText -Encoding UTF8
 
@@ -145,7 +147,7 @@ if ($compilerIsDotnet) {
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exe)) { throw 'Échec de compilation du lanceur.' }
 
 $manifest = [ordered]@{
-    version = "$Version.0"
+    version = $fullVersion
     exeUrl = "https://github.com/$Repository/releases/latest/download/NebulaLauncher.exe"
     sha256 = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
 }

@@ -903,6 +903,8 @@ function Get-HardwareProfile {
     $useMfgUnlocker = $mfgUnlockerAvailable
     # Keep third-party MFG opt-in on RTX 30 generally; enable 2x only for the verified 3070 target profile.
     if ($isRtx30) { $useMfgUnlocker = [bool]($target3070Profile -and $mfgUnlockerAvailable) }
+    # Same rule on RTX 20: an unofficial frame generator is never on unless the player asks for it.
+    if ($isRtx20) { $useMfgUnlocker = $false }
     $hasStreamline = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'streamline')
     $hasFsr = Test-Path -LiteralPath (Join-Path $script:CoreRoot 'fsr')
     $hasXeSsfG = (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'xess\libxess_fg.dll')) -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'xess\libxell.dll'))
@@ -915,6 +917,12 @@ function Get-HardwareProfile {
     elseif ($vramGb -ge 8 -and $displayWidth -ge 2560 -and $displayHeight -ge 1440) { $resolution = '2560x1440' }
     else { $resolution = '1920x1080' }
     $upscalerMode = if ($resolution -eq '3840x2160') { 'performance' } else { 'quality' }
+    # RTX 20 and 30 in 1440p: Quality draws 1707x960, too much for these cards with ray tracing. The entry cards
+    # (2050 to 2070, 3050, 3060) draw 1280x720 and the others 1485x835; DLSS still outputs 1440p. 1080p keeps Quality.
+    if (($isRtx20 -or $isRtx30) -and $resolution -eq '2560x1440' -and -not $target3070Profile) {
+        $entryCard = $gpuName -match '(?i)RTX\s*(2050|2060|2070(?!\s*Super)|3050|3060(?!\s*Ti))'
+        if ($entryCard) { $upscalerMode = 'performance' } elseif ($vramGb -le 12) { $upscalerMode = 'balanced' }
+    }
     $threads = [int]$logicalProcessors; if ($threads -le 0) { $threads = [Environment]::ProcessorCount }
     if ($threads -ge 16) { $workers = 8 } elseif ($threads -ge 14) { $workers = 7 } else { $workers = 6 }
     $textureDetail = if ($vramGb -eq 0 -or $vramGb -le 8) { '1 level down' } else { 'default' }
@@ -931,6 +939,7 @@ function Get-HardwareProfile {
     if ($nativeMfg -and $hasStreamline) { $featureNote = 'RTX 50 : DLSS natif; 2× conseillé par défaut. Les multiplicateurs supérieurs augmentent les images générées, pas le rythme de rendu réel.' }
     elseif ($isRtx30 -and $useMfgUnlocker -and $hasStreamline) { $featureNote = 'RTX 30 : DLSS SR; Frame Generation 2× via Unlocker uniquement avec XeMFG vérifié. Le modèle K reste le choix léger; le profil RTX 3070 vise 60 FPS natifs et FG 2×, soit 120 affichés au mieux si 60 natifs sont tenus, pas 120 FPS calculés.' }
     elseif ($isRtx30) { $featureNote = 'RTX 30 : DLSS SR; M/L peuvent coûter davantage sans FP8. Le modèle K offre un bon équilibre; FG tierce reste désactivée par défaut.' }
+    elseif ($isRtx20) { $featureNote = 'RTX 20 : DLSS modèle K, le plus léger pour cette carte. La Frame Generation tierce reste désactivée par défaut; tu peux l''activer toi-même.' }
     elseif ($isRtx40 -and $useMfgUnlocker -and $hasStreamline) { $featureNote = 'RTX 40 : DLSS SR et FG 2×; les options Unlocker sont limitées aux runtimes vérifiés.' }
     elseif ($isRtx40 -and $hasStreamline) { $featureNote = 'RTX 40 : DLSS SR et FG 2×. Auto laisse Nebula Engine et le pilote choisir selon le mode de rendu.' }
     elseif ($isNvidiaRtx -and ($hasFsr -or $hasXeSsfG)) { $featureNote = 'RTX : FSR/XeSS Frame Generation 2× est disponible en option avec les runtimes; le profil laisse cette génération désactivée par défaut.' }
@@ -4556,7 +4565,7 @@ function Get-ZenixAsiVersion([string]$Path) {
             $buffer = New-Object byte[] 1048576; $tail = ''
             while (($read = $stream.Read($buffer,0,$buffer.Length)) -gt 0) {
                 $chunk = $tail + [Text.Encoding]::ASCII.GetString($buffer,0,$read)
-                $m = [regex]::Match($chunk,'KEROSENE-VERSION:([0-9]+\.[0-9]+\.[0-9]+):')
+                $m = [regex]::Match($chunk,'KEROSENE-VERSION:([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?):')
                 if ($m.Success) { $found = $m.Groups[1].Value; break }
                 $tail = $chunk.Substring([Math]::Max(0,$chunk.Length - 48))
             }

@@ -5,7 +5,7 @@ import bpy,sys,os,math,json,struct,tempfile
 import numpy as np, openvdb
 from mathutils import Vector as V
 from mathutils.kdtree import KDTree
-BASE,FORM,OUT=sys.argv[sys.argv.index('--')+1:]
+BASE,FORM,OUT,*LUCIA=sys.argv[sys.argv.index('--')+1:]   # a fourth file: Lucia's skeleton, the armour refitted to her
 HERE=os.path.dirname(os.path.abspath(__file__))
 bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=BASE)
 arm=next(o for o in bpy.data.objects if o.type=='ARMATURE'); body=bpy.data.objects['char1']
@@ -128,7 +128,7 @@ def sculpt(name,fn,lo,hi,h,k,ratio=.35,bone=None,ao=None,face=False,fn_smooth=60
     ax=[np.arange(l,u+h,h,dtype=np.float32) for l,u in zip(lo,hi)]; P=np.stack(np.meshgrid(*ax,indexing='ij'),-1); d=fn(P).astype(np.float32)
     g=openvdb.FloatGrid(background=float(h*4)); g.copyFromArray(np.clip(d,-h*4,h*4)); pts,quads=g.convertToQuads(0.0); vs=pts*h+L(*lo); fs=[tuple(int(x) for x in q[::-1]) for q in quads]
     me=bpy.data.meshes.new('t'); me.from_pydata([tuple(map(float,v)) for v in vs],[],fs); o=bpy.data.objects.new('t',me); bpy.context.scene.collection.objects.link(o); bpy.context.view_layer.objects.active=o
-    m=o.modifiers.new('d','DECIMATE'); m.ratio=ratio; bpy.ops.object.modifier_apply(modifier='d'); me=o.data; n=len(me.vertices); vs=np.empty(n*3,np.float32); me.vertices.foreach_get('co',vs); vs=vs.reshape(-1,3); fs=[tuple(p.vertices) for p in me.polygons]; bpy.data.objects.remove(o)
+    m=o.modifiers.new('d','DECIMATE'); m.ratio=ratio*.27; bpy.ops.object.modifier_apply(modifier='d'); me=o.data; n=len(me.vertices); vs=np.empty(n*3,np.float32); me.vertices.foreach_get('co',vs); vs=vs.reshape(-1,3); fs=[tuple(p.vertices) for p in me.polygons]; bpy.data.objects.remove(o)
     e=.002; G=np.stack([fn(vs+L(*(e if i==j else 0 for j in range(3))))-fn(vs-L(*(e if i==j else 0 for j in range(3)))) for i in range(3)],-1); G/=np.maximum(np.linalg.norm(G,axis=1,keepdims=True),1e-9)
     # volume outward?
     A=vs[np.array([q[0] for q in fs])]; B=vs[np.array([q[1] for q in fs])]; C=vs[np.array([q[2] for q in fs])]
@@ -149,7 +149,7 @@ def sculpt(name,fn,lo,hi,h,k,ratio=.35,bone=None,ao=None,face=False,fn_smooth=60
             else: nf.append(q)
         vs,uv,fs=np.array(nv),np.array(nu),nf
     print('PART',name,len(vs),len(fs)); return finish(name,vs,fs,uv,bone,fn_smooth)
-def lock(root,mid,tip,w,flat=.62,n=9,s=10):
+def lock(root,mid,tip,w,flat=.62,n=7,s=6):
     a,b,c=map(lambda q:L(*q),(root,mid,tip)); vs=[];uv=[];pr=None
     for i in range(n):
         t=i/(n-1); q=(1-t)**2*a+2*t*(1-t)*b+t*t*c; d=2*(1-t)*(b-a)+2*t*(c-b); d/=np.linalg.norm(d)+1e-9; out=q-L(0,.01,1.70); out-=d*(out@d); out/=np.linalg.norm(out)+1e-9; sd=np.cross(d,out); r=w*(1-t**1.55)*(1 if t>.02 else .92)
@@ -187,5 +187,27 @@ bpy.ops.object.select_all(action='DESELECT')
 for o in parts: o.data.materials.clear(); o.data.materials.append(mt); o.select_set(True)
 bpy.context.view_layer.objects.active=parts[0]; bpy.ops.object.join(); o=bpy.context.active_object; o.name='char1'
 o.parent=arm; o.matrix_parent_inverse=arm.matrix_world.inverted(); q=o.modifiers.new('Armature','ARMATURE'); q.object=arm
+if LUCIA:                                  # each bone's piece is moved, turned, stretched to her bone and slimmed, then blended
+    from mathutils import Matrix
+    J={b.name:arm.matrix_world@b.head_local for b in arm.data.bones}; seen=set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=LUCIA[0]); new=[x for x in bpy.data.objects if x not in seen]; her=next(x for x in new if x.type=='ARMATURE')
+    for x in new:
+        if x.type=='MESH': bpy.data.objects.remove(x)
+    H={b.name:her.matrix_world@b.head_local for b in her.data.bones}; F={}
+    CH={'Spine02':('Spine01',.84),'Spine01':('Spine',.84),'Spine':('neck',.84),'neck':('Head',.80)}
+    for sd in ('Left','Right'): CH.update({sd+'Shoulder':(sd+'Arm',.80),sd+'Arm':(sd+'ForeArm',.76),sd+'ForeArm':(sd+'Hand',.78),sd+'UpLeg':(sd+'Leg',.88),sd+'Leg':(sd+'Foot',.86),sd+'Foot':(sd+'ToeBase',.88)})
+    for n in J:
+        c,k=CH.get(n,(None,{'Hips':.90,'Head':.90}.get(n,.86))); R=Matrix.Identity(3); u=None; q=1.
+        ref=n if c else n.replace('Hand','ForeArm').replace('ToeBase','Foot')
+        if ref in CH:
+            c2=CH[ref][0]; dj=J[c2]-J[ref]; dh=H[c2]-H[ref]; R=dj.rotation_difference(dh).to_matrix(); u=dj.normalized(); q=dh.length/dj.length if c else k
+        F[n]=(J[n],H[n],R,u,k,q)
+    gn=[g.name for g in o.vertex_groups]
+    for v in o.data.vertices:
+        r=V((0,0,0)); tw=0
+        for g in v.groups:
+            a,b,R,u,k,q=F[gn[g.group]]; d=v.co-a; d=d*k if u is None else (d-u*d.dot(u))*k+u*d.dot(u)*q; r+=(b+R@d)*g.weight; tw+=g.weight
+        v.co=r/tw
+    o.modifiers.clear(); bpy.data.objects.remove(arm); arm=her; o.parent=arm; o.matrix_parent_inverse=arm.matrix_world.inverted(); q=o.modifiers.new('Armature','ARMATURE'); q.object=arm
 o.data.calc_loop_triangles(); print('TRIS',len(o.data.loop_triangles),'VERTS',len(o.data.vertices))
 bpy.ops.export_scene.gltf(filepath=OUT,export_format='GLB',export_skins=True,export_yup=True,export_image_format='JPEG',export_jpeg_quality=92,export_animations=False); print('OK',os.path.getsize(OUT))

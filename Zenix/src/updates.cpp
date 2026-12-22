@@ -43,7 +43,7 @@ State g_state = State::Unknown;
 
 // ---- versions -------------------------------------------------------------------------------------------------------
 struct Version {
-    int major = 0, minor = 0, patch = 0;
+    int major = 0, minor = 0, patch = 0, fix = 0;  // fix: the fourth number of 1.31.0.1
     std::string pre;  // "alpha", "beta.2", "" for a release
 };
 
@@ -57,9 +57,9 @@ bool parse(const std::string& in, Version* v) {
     const size_t dash = s.find('-');
     const std::string core = s.substr(0, dash);
     v->pre = dash == std::string::npos ? std::string() : s.substr(dash + 1);
-    int parts[3] = {0, 0, 0}, n = 0;
+    int parts[4] = {0, 0, 0, 0}, n = 0;
     size_t i = 0;
-    while (i < core.size() && n < 3) {
+    while (i < core.size() && n < 4) {
         if (!std::isdigit((unsigned char)core[i])) return false;
         long x = 0;
         while (i < core.size() && std::isdigit((unsigned char)core[i])) {
@@ -78,6 +78,7 @@ bool parse(const std::string& in, Version* v) {
     v->major = parts[0];
     v->minor = parts[1];
     v->patch = parts[2];
+    v->fix = parts[3];
     return true;
 }
 
@@ -87,6 +88,7 @@ int compare(const Version& a, const Version& b) {
     if (a.major != b.major) return a.major < b.major ? -1 : 1;
     if (a.minor != b.minor) return a.minor < b.minor ? -1 : 1;
     if (a.patch != b.patch) return a.patch < b.patch ? -1 : 1;
+    if (a.fix != b.fix) return a.fix < b.fix ? -1 : 1;
     if (a.pre == b.pre) return 0;
     if (a.pre.empty()) return 1;
     if (b.pre.empty()) return -1;

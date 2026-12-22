@@ -1,5 +1,11 @@
 # Kerosene changelog
 
+## 1.31.0.1 (2026-12-22)
+
+- Aster: Colliding Worlds, Black Hole, Meteor Shower, Black Aura, and the armour for Lucia (46,000 triangles, so the game no longer simplifies it).
+- The effects thin out by themselves when the game is slow; explosions are spread over time.
+- Not tried in the game yet.
+
 ## 1.31.0 (2026-12-22)
 
 - Aster: an original armoured energy fighter with three forms, seven powers on the pad, glow effects, lights and synthesised sounds.

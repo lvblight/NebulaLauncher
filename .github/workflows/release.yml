@@ -40,7 +40,7 @@ jobs:
           INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
           $version = if ($env:INPUT_VERSION) { $env:INPUT_VERSION } else { $env:GITHUB_REF_NAME.Substring(1) }
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid version: $version" }
+          if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "Invalid version: $version" }
           ./Build-Release.ps1 -Version $version -Repository $env:GITHUB_REPOSITORY -ViceHookPath (Resolve-Path 'Zenix\build\ViceHook.dll').Path
       - name: Create GitHub release
         shell: pwsh
