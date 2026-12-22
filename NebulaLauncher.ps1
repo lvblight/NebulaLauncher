@@ -4386,6 +4386,9 @@ function Start-GameDirect {
         LARP_DS_LIGHTBAR=$(if(-not [string]::IsNullOrWhiteSpace([string]$launch.dsLightbar) -and [string]$launch.dsLightbar -ne 'dynamic'){[string]$launch.dsLightbar}else{$null})
         LARP_KEPT_MIPS_MB=$(if($launch.keptMipsMb -as [long]){[string]$launch.keptMipsMb}else{$null})
         LARP_DSTORAGE_CACHE_GB=$(if($null -ne $launch.dstorageCacheGb -and ($launch.dstorageCacheGb -as [long]) -ne $null){[string]$launch.dstorageCacheGb}else{$null})
+        # Trial (1.32.0): with a file named essai-vram.txt beside runtime-config.json, the R11G11B10 targets share memory again,
+        # about 200 MB less on the card (the log's « laid out » line says so). One blank: an empty list; unset, the engine isolates them.
+        LARP_ALIAS_OWN=$(if(Test-Path -LiteralPath (Join-Path $script:AppDataPath 'essai-vram.txt') -PathType Leaf){' '}else{$null})
         LARP_OVERLAY_THEME=(Get-OverlayThemeEnv)
     }
     foreach($key in $playOnly.Keys){ $environment[$key]=$playOnly[$key] }
