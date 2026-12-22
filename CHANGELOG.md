@@ -2,6 +2,7 @@
 
 ## 1.32.1 — la vraie Sanchez 2 temps
 
+- Tenues 3D : le jeu ne plante plus quand la tenue se pose pendant que le personnage se charge. Pas encore essayé en jeu.
 - Apparition > Motocross > Sanchez 2 temps : celle du jeu (mission Child's Play), avec son propre moteur et son propre bruit. Pas encore essayée en jeu.
 
 ## 1.32.0 — vraies interventions, labo où l'on marche, assistant vocal

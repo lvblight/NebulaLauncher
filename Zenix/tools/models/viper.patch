@@ -1,0 +1,199 @@
+--- a/crates/viper/src/native_mesh.rs
++++ b/crates/viper/src/native_mesh.rs
+@@ -38,6 +38,15 @@
+     core::ptr::write_unaligned(addr as *mut T, val);
+ }
+ 
++/// Zenix: how many outfit parts the render data `r` lists, 0 while its table is not there (the game drops it
++/// while it streams the character: reading it then crashed the game at a null address).
++fn comp_count_ready(r: usize) -> u32 {
++    let n = rd_chk::<u32>(r + nm::RD_COMP_COUNT).unwrap_or(0);
++    let t = rd_chk::<usize>(r + nm::RD_COMP_ENTRIES).unwrap_or(0);
++    let len = (n as usize).min(MAX_PED_COMPONENTS).max(1) * nm::COMP_ENTRY_STRIDE;
++    if plausible(t) && crate::native_vehicle::is_readable(t, len) { n } else { 0 }
++}
++
+ /// 32-bit Jenkins one-at-a-time (JOAAT) hash of `s`, ASCII-lowercased first.
+ pub const fn joaat_lower(s: &str) -> u32 {
+     let bytes = s.as_bytes();
+@@ -209,7 +218,7 @@
+         unsafe {
+             let hidden_mask = rd::<[u32; 2]>(rd_ptr + nm::RD_HIDDEN_MASK);
+             let low_lod_count = rd::<i32>(rd_ptr + nm::RD_LOW_LOD_COUNT);
+-            let comp_count = (rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) as usize).min(MAX_PED_COMPONENTS);
++            let comp_count = (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+             let entries_ptr = rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES);
+ 
+             let mut entry_flags = Vec::new();
+@@ -253,7 +262,7 @@
+         unsafe {
+             let hidden_mask = rd::<[u32; 2]>(rd_ptr + nm::RD_HIDDEN_MASK);
+             let low_lod_count = rd::<i32>(rd_ptr + nm::RD_LOW_LOD_COUNT);
+-            let comp_count = (rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) as usize).min(MAX_PED_COMPONENTS);
++            let comp_count = (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+             let entries_ptr = rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES);
+             let mut entry_flags = Vec::new();
+             let mut mask = hidden_mask;
+@@ -581,7 +590,7 @@
+ 
+     for rd_ptr in render_data_ptrs(dh) {
+         let comp_count =
+-            (unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++            (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+         let entries_ptr = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
+         if comp_count == 0 || !plausible(entries_ptr) {
+             continue;
+@@ -2568,7 +2577,7 @@
+     binds: &[Option<[f32; 3]>],
+ ) -> Option<(usize, usize, usize, usize, Vec<usize>, Vec<u16>)> {
+     let rd_ptr = *render_data_ptrs(dh).first()?;
+-    let comp_count = (unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++    let comp_count = (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+     let entries_ptr = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
+     if comp_count == 0 || !plausible(entries_ptr) {
+         return None;
+@@ -2658,7 +2667,7 @@
+ fn find_best_host_component(dh: usize) -> Option<(usize, usize, usize, usize, Vec<usize>)> {
+     let rds = render_data_ptrs(dh);
+     let rd_ptr = *rds.first()?;
+-    let comp_count = (unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++    let comp_count = (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+     let entries_ptr = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
+     if comp_count == 0 || !plausible(entries_ptr) {
+         return None;
+@@ -3019,7 +3028,7 @@
+         let mut saved_lods = Vec::new();
+         for rd_ptr in if minimal { Vec::new() } else { render_data_ptrs(dh) } {
+             let comp_count =
+-                (unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++                (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+             let entries_ptr = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
+             if host_comp_idx < comp_count && plausible(entries_ptr) {
+                 let entry_addr = entries_ptr + host_comp_idx * nm::COMP_ENTRY_STRIDE;
+@@ -3325,7 +3334,7 @@
+         }
+         let comp_slot = NATIVE_COMP_SLOT.load(core::sync::atomic::Ordering::Relaxed);
+         let rd_ptr = *render_data_ptrs(dh).first()?;
+-        let comp_count = (unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++        let comp_count = (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+         let entries_ptr = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
+         let mut cands: Vec<Cand> = Vec::new();
+         for i in 0..comp_count {
+@@ -3845,7 +3854,7 @@
+         let mut saved_lods = Vec::new();
+         if comp_slot == nm::COMP_DRW_HD && !NATIVE_MINIMAL.load(core::sync::atomic::Ordering::Relaxed) {
+             for rdp in render_data_ptrs(dh) {
+-                let cc = (unsafe { rd::<u32>(rdp + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++                let cc = (comp_count_ready(rdp) as usize).min(MAX_PED_COMPONENTS);
+                 let ep = unsafe { rd::<usize>(rdp + nm::RD_COMP_ENTRIES) };
+                 if !plausible(ep) {
+                     continue;
+@@ -4224,7 +4233,7 @@
+ #[allow(dead_code)]
+ fn log_component_quantization(dh: usize) {
+     let Some(&rd_ptr) = render_data_ptrs(dh).first() else { return };
+-    let comp_count = (unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++    let comp_count = (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+     let entries = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
+     if !plausible(entries) {
+         return;
+@@ -4317,7 +4326,7 @@
+ fn log_vertex_vs_bone(dh: usize, skel: usize) {
+     let binds = crate::bone_rig::bind_object_positions(skel);
+     let Some(&rd_ptr) = render_data_ptrs(dh).first() else { return };
+-    let comp_count = (unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++    let comp_count = (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+     let entries = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
+     if !plausible(entries) {
+         return;
+@@ -4468,7 +4477,7 @@
+         let dh = ped_draw_handler(ped);
+         let Some(&rd_ptr) = render_data_ptrs(dh).first() else { return };
+         let entries = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
+-        let cc = (unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++        let cc = (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+         let mut best = (0usize, 0usize);
+         for i in 0..cc {
+             let drw = unsafe { rd::<usize>(entries + i * nm::COMP_ENTRY_STRIDE + nm::COMP_DRW_HD) };
+@@ -4493,7 +4502,7 @@
+     let dh = ped_draw_handler(ped);
+     let Some(&rd_ptr) = render_data_ptrs(dh).first() else { return };
+     let entries = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
+-    let comp_count = (unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++    let comp_count = (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+     let mut best: Option<(usize, usize, GeometryDesc, usize)> = None;
+     for i in 0..comp_count {
+         let drw = unsafe { rd::<usize>(entries + i * nm::COMP_ENTRY_STRIDE + nm::COMP_DRW_HD) };
+@@ -4697,7 +4706,7 @@
+     }
+     let dh = ped_draw_handler(ped);
+     let Some(&rd_ptr) = render_data_ptrs(dh).first() else { return };
+-    let comp_count = (unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++    let comp_count = (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+     let entries = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
+     if !plausible(entries) {
+         return;
+@@ -5114,7 +5123,7 @@
+ }
+ 
+ fn probe_render_data(tag: &str, rd_ptr: usize, inspect_drawables: bool) {
+-    let comp_count = unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) };
++    let comp_count = comp_count_ready(rd_ptr);
+     let entries_ptr = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
+     let low_lod_count = unsafe { rd::<i32>(rd_ptr + nm::RD_LOW_LOD_COUNT) };
+     let hidden_mask = unsafe { rd::<[u32; 2]>(rd_ptr + nm::RD_HIDDEN_MASK) };
+@@ -5509,6 +5518,18 @@
+     }
+ 
+     #[test]
++    fn missing_parts_table_counts_as_no_parts() {
++        let parts = alloc::vec![0u64; 8 * nm::COMP_ENTRY_STRIDE / 8];
++        let mut data = alloc::vec![0u64; 0x80];
++        let r = data.as_mut_ptr() as usize;
++        unsafe { wr::<u32>(r + nm::RD_COMP_COUNT, 3) };
++        assert_eq!(comp_count_ready(r), 0); // the crash of 22 December: three parts listed, no table
++        unsafe { wr::<usize>(r + nm::RD_COMP_ENTRIES, parts.as_ptr() as usize) };
++        assert_eq!(comp_count_ready(r), 3);
++        assert_eq!(comp_count_ready(0), 0);
++    }
++
++    #[test]
+     fn plausible_pointer_validation() {
+         assert!(!plausible(0));
+         assert!(!plausible(0xFFFF));
+@@ -5724,7 +5745,7 @@
+ pub fn ped_component_drawables_at(ped: &Ped<'_>, slot: usize) -> Vec<usize> {
+     let dh = ped_draw_handler(ped);
+     let Some(&rd_ptr) = render_data_ptrs(dh).first() else { return Vec::new() };
+-    let comp_count = (unsafe { rd::<u32>(rd_ptr + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++    let comp_count = (comp_count_ready(rd_ptr) as usize).min(MAX_PED_COMPONENTS);
+     let entries = unsafe { rd::<usize>(rd_ptr + nm::RD_COMP_ENTRIES) };
+     if !plausible(entries) || !crate::native_vehicle::is_readable(entries, comp_count.max(1) * nm::COMP_ENTRY_STRIDE) {
+         return Vec::new();
+@@ -5747,7 +5768,7 @@
+     let rds = render_data_ptrs(dh);
+     let comps: Vec<(u32, usize)> = rds
+         .iter()
+-        .map(|&r| (unsafe { rd::<u32>(r + nm::RD_COMP_COUNT) }, unsafe { rd::<usize>(r + nm::RD_COMP_ENTRIES) }))
++        .map(|&r| (comp_count_ready(r), unsafe { rd::<usize>(r + nm::RD_COMP_ENTRIES) }))
+         .collect();
+     let dverts = if plausible(direct) { crate::native_vehicle::drawable_lod0_verts(direct) } else { 0 };
+     let dok = plausible(direct) && crate::native_vehicle::looks_like_drawable(direct);
+@@ -5781,7 +5802,7 @@
+             let _ = core::fmt::Write::write_fmt(&mut line, format_args!("+{o:#x}={v:#x}{tag}({}) ", crate::native_vehicle::drawable_lod0_verts(v)));
+         }
+     }
+-    let cnt = (unsafe { rd::<u32>(r + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++    let cnt = (comp_count_ready(r) as usize).min(MAX_PED_COMPONENTS);
+     let entries = unsafe { rd::<usize>(r + nm::RD_COMP_ENTRIES) };
+     let _ = core::fmt::Write::write_fmt(&mut line, format_args!("| count={cnt} entries={entries:#x}: "));
+     if plausible(entries) {
+@@ -5802,7 +5823,7 @@
+ pub fn ped_component_lod_verts(ped: &Ped<'_>) -> Vec<(u32, u32, u32)> {
+     let dh = ped_draw_handler(ped);
+     let Some(&r) = render_data_ptrs(dh).first() else { return Vec::new() };
+-    let cnt = (unsafe { rd::<u32>(r + nm::RD_COMP_COUNT) } as usize).min(MAX_PED_COMPONENTS);
++    let cnt = (comp_count_ready(r) as usize).min(MAX_PED_COMPONENTS);
+     let entries = unsafe { rd::<usize>(r + nm::RD_COMP_ENTRIES) };
+     if !plausible(entries) || !crate::native_vehicle::is_readable(entries, cnt.max(1) * nm::COMP_ENTRY_STRIDE) {
+         return Vec::new();

@@ -2,6 +2,7 @@
 
 ## 1.32.1 (2026-12-22)
 
+- 3D outfits: the model loader waits for the character's parts instead of reading a missing table (crash of 2026-12-22 21:52, viper_model_replacement.dll+0xF0081). Not tried in the game yet.
 - Motocross: the game's real Two-Stroke Sanchez (engine part 0x56776C55; credit Jxnesy-27 and undercoverboss/135). Not tried in the game yet.
 
 ## 1.32.0 (2026-12-22)
