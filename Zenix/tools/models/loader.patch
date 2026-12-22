@@ -129,7 +129,7 @@ index 0000000..f13ad5d
 +    }
 +}
 diff --git a/src/lib.rs b/src/lib.rs
-index 2a4432f..7c4e7c8 100644
+index 2a4432f..be5b604 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -43,6 +43,7 @@ use viper::schedule::Flow;
@@ -148,7 +148,15 @@ index 2a4432f..7c4e7c8 100644
          let live: Vec<usize> = self.swaps.iter().filter(|s| s.is_live()).map(|s| s.drawable()).collect();
          let mut restored_bufs = Vec::new();
          for &drw in &live {
-@@ -526,6 +528,12 @@ struct VehicleTest {
+@@ -457,6 +459,7 @@ struct VehicleTest {
+     /// `go_to = "x,y,z"`: where the next `go_base` goes instead of the base.
+     go_to: Option<Vec3>,
+     go_retry: f32,
++    waiting: &'static str,
+     /// Teleport attempts so far for the current `go_base` / `go_to`.
+     go_tries: u32,
+     invincible: bool,
+@@ -526,6 +529,12 @@ struct VehicleTest {
      hidden: Vec<(usize, [u32; 4])>,
      hide_paths: Vec<(usize, usize)>,
      silenced: Vec<(usize, u64)>,
@@ -161,7 +169,7 @@ index 2a4432f..7c4e7c8 100644
  }
  
  /// Consecutive settled in-game frames required before auto-applying external `.glb` / `.vrm`
-@@ -930,12 +938,13 @@ impl FrontendState {
+@@ -930,12 +939,13 @@ impl FrontendState {
                  if v.body_drawables.contains(&d) || viper::native_vehicle::drawable_bone_count(d) != v.base_bones {
                      continue;
                  }
@@ -176,7 +184,7 @@ index 2a4432f..7c4e7c8 100644
                      ..Default::default()
                  };
                  if !v.effects_logged {
-@@ -1009,6 +1018,16 @@ impl FrontendState {
+@@ -1009,6 +1019,16 @@ impl FrontendState {
          if !v.probe_pending && v.glb.is_none() && v.swaps.is_empty() {
              return;
          }
@@ -193,7 +201,15 @@ index 2a4432f..7c4e7c8 100644
          if v.lazer_models.is_empty() {
              for m in g.vehicle_models() {
                  let l = m.label().to_ascii_lowercase();
-@@ -1047,7 +1066,9 @@ impl FrontendState {
+@@ -1038,6 +1058,7 @@ impl FrontendState {
+             }
+         }
+         let Some((dist, lazer)) = best else {
++            zenix_waiting(v, "no vehicle of the chosen model within 400 m");
+             if v.probe_pending || v.glb.is_some() {
+                 viper::dlog!("model-replacement: no lazer within 400 m");
+             }
+@@ -1047,11 +1068,16 @@ impl FrontendState {
              v.lazer_pos = Some((p, b));
          }
          let Some(lv) = lazer.as_vehicle() else { return };
@@ -204,7 +220,15 @@ index 2a4432f..7c4e7c8 100644
          if let Some((r, gg, b)) = v.tint {
              let _ = lv.set_tint(r, gg, b);
          }
-@@ -1176,7 +1197,7 @@ impl FrontendState {
+-        let Some(lp) = viper::native_vehicle::vehicle_ptr(&lv) else { return };
++        let Some(lp) = viper::native_vehicle::vehicle_ptr(&lv) else {
++            zenix_waiting(v, "the vehicle has no address yet");
++            return;
++        };
+         if !v.hide_paths.is_empty() {
+             let paths = core::mem::take(&mut v.hide_paths);
+             for (a, b) in paths {
+@@ -1176,7 +1202,7 @@ impl FrontendState {
              }
          }
          if let Some(path) = v.glb.clone() {
@@ -213,7 +237,7 @@ index 2a4432f..7c4e7c8 100644
                  return;
              }
              if v.extra_paths.is_empty()
-@@ -1194,7 +1215,12 @@ impl FrontendState {
+@@ -1194,7 +1220,12 @@ impl FrontendState {
                  }
              }
              v.restore_all();
@@ -227,7 +251,7 @@ index 2a4432f..7c4e7c8 100644
              let Ok(bytes) = model_file::read(&full, "vehicle glb") else {
                  v.glb = None;
                  return;
-@@ -1216,7 +1242,7 @@ impl FrontendState {
+@@ -1216,7 +1247,7 @@ impl FrontendState {
                  let tw: Vec<u16> = tp.encode_utf16().collect();
                  viper_rt::sys::file_attributes(&viper_rt::sys::WidePath::join(&[&tw], "")).is_some()
              };
@@ -236,7 +260,7 @@ index 2a4432f..7c4e7c8 100644
              v.swaps = if !v.abs_drawables.is_empty() {
                  let mut out = Vec::new();
                  v.body_drawables.clear();
-@@ -1269,7 +1295,31 @@ impl FrontendState {
+@@ -1269,7 +1300,31 @@ impl FrontendState {
                  }
                  out
              };
@@ -268,7 +292,7 @@ index 2a4432f..7c4e7c8 100644
              let mut vbufs = Vec::new();
              for &drw in &v.body_drawables {
                  sga_flush::collect_drawable_buffers(drw, &mut vbufs);
-@@ -1281,6 +1331,12 @@ impl FrontendState {
+@@ -1281,6 +1336,12 @@ impl FrontendState {
                  v.hide_alt_of(ft);
              }
              v.asset = Some(asset);
@@ -281,7 +305,15 @@ index 2a4432f..7c4e7c8 100644
              // Near the camera the vehicle draws a high-detail fragment instead; watch the draws.
              draw_spy::WATCH.store(0, core::sync::atomic::Ordering::Relaxed);
              match draw_spy::install() {
-@@ -4662,6 +4718,21 @@ fn apply_live_toml(s: &mut FrontendState, g: &Game<'_>, text: &str) {
+@@ -2247,6 +2308,7 @@ pub fn register(m: &mut Mod) {
+                     if h != s.last_toml_hash {
+                         s.last_toml_hash = h;
+                         if let Ok(text) = core::str::from_utf8(&bytes) {
++                            viper::log!("zenix-settings: read ({} bytes)", bytes.len());
+                             apply_live_toml(&mut s, g, text);
+                             if s.first_toml_poll {
+                                 if let Some(saved) = s.saved.clone() {
+@@ -4662,6 +4724,21 @@ fn apply_live_toml(s: &mut FrontendState, g: &Game<'_>, text: &str) {
              s.veh.alias = viper::native_vehicle::AliasScan::new(a);
          }
      }
@@ -303,3 +335,15 @@ index 2a4432f..7c4e7c8 100644
      if let Some(v) = get("vehicle_glb") {
          let v = v.trim().trim_matches('"');
          let new = (!v.is_empty() && v != "off").then(|| alloc::string::String::from(v.trim_start_matches("glb:")));
+@@ -6815,3 +6892,11 @@ mod tests {
+         assert!(gate.tick(true, false, true, true));
+     }
+ }
++
++/// Says why the vehicle mesh isn't there yet: once for each new reason.
++fn zenix_waiting(v: &mut VehicleTest, why: &'static str) {
++    if v.waiting != why {
++        v.waiting = why;
++        viper::log!("zenix-mesh: waiting: {why}");
++    }
++}

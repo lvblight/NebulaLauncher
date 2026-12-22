@@ -337,10 +337,11 @@ void tick(double now);
 // Police Siren (siren.cpp, 0.11.0, from Gamen0ut's #70; Vehicle > Vehicle Modifications): the four parts every police
 // car's siren comes with, put on any car or motorbike with the game's own add routine; the horn then runs it, as in a
 // police car. Build 1.0.2.1 only.
-// The bundled model loader's settings (yacht.cpp, 1.25.0): keys of mods\viper_model_replacement.toml, read again live.
+// The bundled model loader's settings (yacht.cpp, 1.25.0): keys of viper\mods\Zenix\viper_model_replacement.toml, read again live.
 namespace meshhost {
 bool ready(const std::vector<std::wstring>& models);  // the loader and these files of mods\models are installed
 bool set(const std::vector<std::pair<std::string, std::string>>& keys);  // key, TOML value ("" removes it)
+std::vector<std::string> settings();
 std::string status();
 size_t statusCount();
 }  // namespace meshhost

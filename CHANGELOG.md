@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.25.1 — les modèles 3D s'affichent vraiment
+
+- Correction : Zenix écrivait les réglages des tenues 3D et du yacht dans un dossier que le chargeur ne lit pas. Aucune tenue 3D ne pouvait apparaître.
+- Correction : les mesures du sol du yacht ne touchaient rien ; un sol de secours est prévu.
+
 ## 1.25.0 — un yacht et deux tenues 3D
 
 - Zenix, Spawner > Yacht (expérimental) : un yacht de 72 m modélisé pour Zenix. Cinq ponts reliés par des escaliers, salon, cabine, bar, passerelle, deux hélipads, piscine ouverte sur la mer, bandes LED de six couleurs. Tu peux monter à bord et prendre la barre.

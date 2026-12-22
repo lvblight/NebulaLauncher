@@ -22,13 +22,16 @@
 // ============================================================================================
 namespace meshhost {
 namespace {
-std::wstring configPath() { return util::moduleDir() + L"viper_model_replacement.toml"; }
 std::wstring engineDir() {
     std::wstring e = util::moduleDir();
     while (!e.empty() && (e.back() == L'\\' || e.back() == L'/')) e.pop_back();
     const size_t slash = e.find_last_of(L"\\/");
     return slash == std::wstring::npos ? std::wstring() : e.substr(0, slash);
 }
+// VODKA-VIper gives its mods <engine>\\viper as the game folder: the loader's settings are beside its DLL and its models in
+// viper\\mods\\models. (1.25.0 wrote both under mods\\, where nothing reads them.)
+std::wstring configPath() { return engineDir() + L"\\viper\\mods\\Zenix\\viper_model_replacement.toml"; }
+std::wstring modelsDir() { return engineDir() + L"\\viper\\mods\\models\\"; }
 }  // namespace
 
 bool ready(const std::vector<std::wstring>& models) {
@@ -37,12 +40,14 @@ bool ready(const std::vector<std::wstring>& models) {
               util::fileExists(engine + L"\\viper\\mods\\Zenix\\viper_model_replacement.dll");
     if (!ok) util::log("meshhost: the model loader isn't installed");
     for (const std::wstring& m : models)
-        if (!util::fileExists(util::moduleDir() + L"models\\" + m)) {
+        if (!util::fileExists(modelsDir() + m)) {
             util::log("meshhost: model missing: %s", util::toUtf8(m).c_str());
             ok = false;
         }
     return ok;
 }
+
+std::vector<std::string> settings() { return util::readLines(configPath()); }
 
 // Sets keys of the [mod] section; every other line stays as it is. An empty value removes the key.
 bool set(const std::vector<std::pair<std::string, std::string>>& keys) {
@@ -241,14 +246,14 @@ void place(Tile& t, float x, float y, float z) {
     t.x = x; t.y = y; t.z = z; t.placed = true;
 }
 bool probe(Vector3 from, float down, float* z) {
-    alignas(16) float hit[4] = {}, at[4] = {}, normal[4] = {}, ent[4] = {};
+    alignas(16) uint64_t hit[2] = {}, normal[2] = {}, ent[2] = {};
+    alignas(16) float at[4] = {};
     const Vector3 to = game::vec(from.x, from.y, from.z - down);
-    const int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(from, to, 2, Entity{}, 7);
-    if (!h) return false;
-    SHAPETEST::GET_SHAPE_TEST_RESULT(h, reinterpret_cast<Any>(hit), reinterpret_cast<Any>(at), reinterpret_cast<Any>(normal), reinterpret_cast<Any>(ent), FALSE);
-    int yes = 0;
-    std::memcpy(&yes, hit, 4);
-    if (!yes || !std::isfinite(at[2]) || at[2] > from.z + 0.1f || at[2] < to.z - 0.1f) return false;
+    const int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(from, to, -1, game::me(), 7);
+    const uint32_t st = vh::invoke<uint32_t>(0xAEF704E212175383ull, h, hit, at, normal, ent, FALSE);  // as weapons.cpp's
+    static int s_said = 0;
+    if (s_said < 3) { ++s_said; util::log("yacht: probe handle %d, status %u, hit %u, at %.1f %.1f %.1f", h, st, unsigned(hit[0] & 0xFF), at[0], at[1], at[2]); }
+    if (st != 2 || !(hit[0] & 0xFF) || !std::isfinite(at[2]) || at[2] > from.z + 0.1f || at[2] < to.z - 0.1f) return false;
     *z = at[2];
     return true;
 }
@@ -328,6 +333,16 @@ void makeTiles() {  // worker fiber
         g_foot.v = keep;
     } else {
         makeHidden(g_flat.model.c_str(), at, h, &g_foot.v);
+    }
+    if (!g_flat.known) {  // the probes say nothing here: the flatdeck by its own dimensions
+        const uint64_t key = util::modelKey("flatdeck");
+        alignas(16) float mn[8] = {}, mx[8] = {};
+        vh::invoke<void>(0x2FAB58182347222Aull, key, reinterpret_cast<Any>(mn), reinterpret_cast<Any>(mx));
+        const float w = mx[0] - mn[0], l = mx[1] - mn[1];
+        if (w > 1.5f && w < 15.f && l > 2.f && l < 40.f && makeHidden("flatdeck", at, h, &g_foot.v)) {
+            g_flat = Flat{true, (mn[0] + mx[0]) * 0.5f, (mn[1] + mx[1]) * 0.5f, w * 0.42f, l * 0.42f, mx[2], "flatdeck"};
+            util::log("yacht: floor by dimensions: flatdeck %.1f x %.1f m, top %.2f", w, l, mx[2]);
+        }
     }
     if (!g_flat.known) {
         util::log("yacht: no flat vehicle found: the decks can't be walked on in this game");
@@ -538,7 +553,7 @@ void tick(double now) {
     static bool s_cleaned = false;
     if (!s_cleaned) {  // a session that ended with the yacht out left its keys: the next boat of that model would wear it
         s_cleaned = true;
-        for (const std::string& l : util::readLines(util::moduleDir() + L"viper_model_replacement.toml"))
+        for (const std::string& l : meshhost::settings())
             if (util::trim(l).rfind("vehicle_glb", 0) == 0) {
                 meshhost::set({{"vehicle_glb", ""}, {"vehicle_model", ""}, {"vehicle_offset", ""}, {"vehicle_dims", ""}});
                 break;
