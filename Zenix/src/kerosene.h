@@ -264,6 +264,7 @@ void forgetCar();  // read the car's mod component again (after a preset changed
 namespace vsaved {
 int buildMenu();
 std::string usedText();  // "3 / 10"
+void saveCurrent();      // the vehicle you're in, into the first free slot (asks its name)
 }  // namespace vsaved
 // Vehicle presets (vehpresets.cpp, 0.9.2): a police / taxi / news car is the plain model with one of the game's
 // police (taxi, news) presets applied, which puts it on that kit with its parts and livery.
@@ -386,6 +387,7 @@ std::string placementProbe(const std::string& model);  // lab vplace: model dime
 // Spawns a model as the Spawner does (its rules: Despawn Previous, Spawn Inside, No Trackers...), its version (setup:
 // vehicles.txt's 4th column) on, then `then` on the new vehicle, on the worker fiber (Saved Vehicles, 0.11.1).
 void spawnWith(uint64_t key, const std::string& label, const std::string& setup, std::function<void(const Vehicle&)> then);
+void cyclePreset(int dir);  // Next / Previous Preset on the vehicle you're in
 bool powerHeld();  // Vehicle > Engine Power is above x1 and holds the multiplier itself
 uint32_t presetOf(const Vehicle& v);  // the preset Kerosene put on a vehicle (0: none it knows of)
 float baseHeight(const Entity& v);  // its origin's height above its wheels' base (the model's own size; 1 m when unknown)

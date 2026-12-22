@@ -846,6 +846,8 @@ uint32_t presetOf(const Vehicle& v) {
     return 0;
 }
 
+void cyclePreset(int dir) { cycleVersion(dir); }
+
 std::string placementProbe(const std::string& model) {
     const std::string name = util::trim(model).empty() ? "cheetah2" : util::trim(model);
     const bool hex = name.size() > 2 && name[0] == '0' && (name[1] == 'x' || name[1] == 'X');

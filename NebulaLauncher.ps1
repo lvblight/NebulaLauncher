@@ -1298,7 +1298,7 @@ function Get-LastSessionReport {
 
 $script:HitchCauseText = @{
     present_ms   = @('Affichage','l''image attend son tour pour l''écran (V-Sync, Frame Generation, rythme de l''écran)','Une limite de FPS un peu sous la fréquence de l''écran ou G-Sync aide; ce n''est pas une question de VRAM.')
-    thin_wait_ms = @('Chargement du monde','Nebula Engine attend que le jeu ait fini de préparer la ville (textures et objets qui arrivent)','Souvent lié à une VRAM pleine : textures un niveau plus bas, ou garde-fou VRAM.')
+    thin_wait_ms = @('Commandes de dessin','le processeur traduit les commandes du jeu pour la carte, et l''image les attend','Plus il y a d''objets, plus c''est long : foule et trafic plus bas, et pas de programme lourd ouvert pendant le jeu.')
     prep_ms      = @('Processeur','le processeur a mis trop longtemps à préparer l''image (scripts, trafic, piétons)','Foule et trafic plus bas, et pas de programme lourd ouvert pendant le jeu.')
     gpu_wait_ms  = @('Carte graphique','la carte graphique était encore occupée sur l''image d''avant','DLSS en Équilibré, reflets ou ombres un cran plus bas.')
     reflex_ms    = @('Reflex','NVIDIA Reflex a retenu l''image pour garder une latence basse','Normal en petit nombre; si c''est fréquent, Reflex « on » au lieu de « boost ».')
@@ -1359,6 +1359,7 @@ function Read-LastSessionReport($log) {
     $causeKeys = @('present_ms','thin_wait_ms','prep_ms','gpu_wait_ms','reflex_ms','pso_wait_ms','copies_ms','heapfeed_ms')
     $causeCount = @{}; $causeMs = @{}; foreach ($k in $causeKeys + @('other')) { $causeCount[$k] = 0; $causeMs[$k] = 0.0 }
     $estGb = 0.0
+    $slowLists = 0; $slowWork = 0.0; $slowQueue = 0.0; $slowIdle = 0.0
     $logLines = New-Object 'System.Collections.Generic.List[string]'
     $fs = [IO.FileStream]::new($log.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
     try { $sr = [IO.StreamReader]::new($fs); while ($null -ne ($l0 = $sr.ReadLine())) { $logLines.Add($l0) } } finally { $fs.Dispose() }
@@ -1373,6 +1374,10 @@ function Read-LastSessionReport($log) {
             foreach ($k in $causeKeys) { if ($line -match (' ' + $k + '=([0-9.]+)')) { $v = [double]::Parse($Matches[1],$inv); if ($v -gt $topMs) { $top = $k; $topMs = $v } } }
             $causeCount[$top]++
             if ($line -match 'dt_ms=([0-9.]+)') { $causeMs[$top] += [double]::Parse($Matches[1],$inv) }
+        }
+        elseif ($line -match 'translate_overlap_us=(\d+) .*uncovered_us=(\d+) queue_overlap_us=(\d+)') {
+            # Nebula Engine 0.20: what the image really waited for in its slowest command list.
+            $slowLists++; $slowWork += [double]$Matches[1]; $slowQueue += [double]$Matches[3]; $slowIdle += [math]::Max(0.0,[double]$Matches[2] - [double]$Matches[3])
         }
         elseif ($line -match 'config_fit=\w+ est_gb=([0-9.]+)') { $estGb = [double]::Parse($Matches[1],$inv) }
         elseif ($line -match 'card_mb=(\d+) budget_mb=(\d+)') { $c=[int]$Matches[1]; if ($c -gt $cardMb) { $cardMb=$c; $budgetMb=[int]$Matches[2] } }
@@ -1403,6 +1408,13 @@ function Read-LastSessionReport($log) {
     if ($nrDropped) { [void]$tips.Insert(0,'DLSS 5 N''A PAS TOURNÉ : Nebula Engine l''a coupé pour toute la partie, « mémoire vidéo insuffisante ». Sur 8 Go, le modèle de DLSS 5 ne tient pas avec le jeu. Reviens à tes réglages d''avant ou utilise le profil Qualité.') }
     elseif ($nrOn -and $nrPaused) { [void]$tips.Insert(0,'DLSS 5 N''A PAS TOURNÉ : Nebula Engine l''a mis en pause (« ' + $nrPaused + ' ») sans le reprendre. ' + $(if ($nrPaused -match 'FG|MFG') { 'Coupe la Frame Generation et le MFG-Unlocker pour l''avoir (le profil « Essai DLSS 5 » le fait).' } else { 'Libère de la VRAM (textures 1 niveau en moins).' }) + ' Les FPS de cette partie sont sans DLSS 5.') }
     elseif ($nrOn) { [void]$tips.Insert(0,'DLSS 5 A TENU toute la partie' + $(if ($nrModel) { ' (modèle ' + $nrModel + ')' } else { '' }) + ' : ' + [Math]::Round($avg,1) + ' vraies images par seconde en moyenne. En dessous de 30, reviens au profil « Net + fluide ».') }
+    if ($slowLists -ge 3) {
+        $all = [math]::Max(1.0,$slowWork + $slowQueue + $slowIdle)
+        $part = { param($v) [math]::Round(100 * $v / $all) }
+        $most = [math]::Max($slowWork,[math]::Max($slowQueue,$slowIdle))
+        $why = if ($most -eq $slowWork) { 'le travail lui-même est long : foule et trafic plus bas' } elseif ($most -eq $slowQueue) { 'le travail attendait un cœur libre : ferme les programmes lourds' } else { 'le jeu n''avait pas fini de donner son travail : ça vient de lui' }
+        [void]$tips.Add(('{0} images ont attendu le processeur plus de 25 ms : {1} % de calcul, {2} % de file d''attente, {3} % à attendre le jeu. {4}.' -f $slowLists,(& $part $slowWork),(& $part $slowQueue),(& $part $slowIdle),($why.Substring(0,1).ToUpper() + $why.Substring(1))))
+    }
     if ($rtOff) { [void]$tips.Insert(0,'RAY TRACING COUPÉ pendant cette partie : Nebula Engine prévient que ça casse l''éclairage des intérieurs (zones noires avec des points blancs, objets qui brillent, bloom). Bouton « Remettre le ray tracing » juste en dessous.') }
     if ($lowRamMb -gt 0) { [void]$tips.Add("Mémoire du PC presque pleine (il restait $lowRamMb Mo) : Nebula Engine a ralenti la préparation des pipelines. Ferme le navigateur, Discord et les autres programmes lourds avant de jouer.") }
     if ($maxGenerated -ge 3) { [void]$tips.Add("Frame Generation à $($maxGenerated + 1)× : la carte calcule $maxGenerated fausses images pour une vraie, ce qui lui prend du temps et fait baisser les vraies images. Sur RTX 40, 2× ou 3× donne un jeu plus réactif.") }
@@ -1615,6 +1627,7 @@ function Update-LauncherState {
     $w = $script:Window
     if ($null -eq $w -or $w.WindowState -eq [System.Windows.WindowState]::Minimized) { return }
     $running = @(Get-GameProcess | Where-Object { $_.ProcessName -ne 'vodka-launcher' }).Count -gt 0
+    try { Set-NebulaCardUse $running } catch { }
     $state = if ($running) { 'jeu en cours' } else { 'prêt à jouer' }
     $w.FindName('HeaderState').Text = 'Nebula Engine ' + $script:VodkaVersion + '  ·  ' + $state
     $w.FindName('SideState').Text = $(if ($running) { 'Jeu en cours' } else { 'Jeu fermé' })
@@ -4406,6 +4419,7 @@ function Start-GameDirect {
         Write-NebulaLog ("Lancement Nebula Engine PID {0} console={1} rt={2} priorité={3} upscaler={4} mode={5} fg={6}" -f $process.Id,[string]$launch.console,$environment.LARP_RT,$priority,[string]$ini.upscaler,[string]$ini.upscaler_mode,[string]$ini.frame_generation)
         if($priorityNote){ Write-NebulaLog ($priorityNote.Trim()) }
         if($launch.fpsCounter){ try { Start-FpsCounter $process $errLog } catch { Write-NebulaLog ('Compteur FPS non démarré : ' + $_.Exception.Message) } }
+        try { Set-NebulaCardUse $true } catch { }
         try { Compress-NebulaMemory } catch { }
         if($launch.autoMinimize){$script:Window.WindowState='Minimized'}
         else { Message ("Nebula a démarré le jeu directement avec le cœur Nebula Engine. PID " + $process.Id + $priorityNote + [Environment]::NewLine + "Journaux : " + $script:LogPath) 'Lancement direct' 'Information' }
@@ -4512,6 +4526,13 @@ function Get-ModSummary {
 }
 
 $script:ZenixVersionCache = @{}
+# While the game runs, Nebula's window is drawn by the processor: its share of the card goes back to the game.
+function Set-NebulaCardUse([bool]$Release) {
+    $handle = [Windows.Interop.WindowInteropHelper]::new($script:Window).Handle
+    $source = if($handle -ne [IntPtr]::Zero){ [Windows.Interop.HwndSource]::FromHwnd($handle) }
+    if($null -eq $source -or $null -eq $source.CompositionTarget){ return }
+    $source.CompositionTarget.RenderMode = $(if($Release){[Windows.Interop.RenderMode]::SoftwareOnly}else{[Windows.Interop.RenderMode]::Default})
+}
 function Compress-NebulaMemory {
     if (-not ('NebulaMemory' -as [type])) {
         Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class NebulaMemory { [DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr h); }'

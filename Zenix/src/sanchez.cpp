@@ -1,4 +1,6 @@
-// Sanchez two-stroke (Spawner > Two-Stroke Sanchez, 1.26.0): the game's own Sanchez with a two-stroke's sound and pull.
+// Motocross (Spawner > Motocross, 1.29.0; Two-Stroke Sanchez since 1.26.0): the game's three off-road bikes in every
+// version the game files hold (the one a mission lends you is one of them), to look through on the bike and save. The
+// made-up two-stroke sound of 1.26.0 is an option, off unless asked for.
 //
 //   - The sound is made here (twostroke.h), played by soundmod.cpp. The game has no known way to silence one vehicle's
 //     engine from a script, so its own four-stroke stays faintly underneath.
@@ -12,7 +14,7 @@
 
 namespace sanchez {
 namespace {
-bool g_every = false, g_band = true;
+bool g_every = false, g_band = true, g_sound = false;
 int g_kick = 1;
 constexpr float kKick[] = {1.4f, 1.8f, 2.4f};
 Vehicle g_bike, g_powered;
@@ -39,7 +41,7 @@ void tick(double now) {
     }
     const float gas = PAD::GET_CONTROL_NORMAL(0, 71);
     g_engine.step(ENTITY::GET_ENTITY_SPEED(v) * 3.6f, gas, ENTITY::IS_ENTITY_IN_AIR(v), now, dt);
-    soundmod::twoStroke(VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v) > 0.f, g_engine.rpm, g_engine.throttle);
+    soundmod::twoStroke(g_sound && VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v) > 0.f, g_engine.rpm, g_engine.throttle);
     if (g_powered.valid() && g_powered != v) stock();
     if (g_band && !vehicles::powerHeld()) {
         VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, twostroke::power(g_engine.rpm, gas, kKick[g_kick]));
@@ -48,9 +50,26 @@ void tick(double now) {
 }
 
 int buildMenu() {
-    const int id = ui::create("Two-Stroke Sanchez", "two_stroke_sanchez");
-    ui::get(id).rebuild = [](ui::Menu& m) {
-        m.action("Spawn the Two-Stroke Sanchez", "The game's Sanchez with a two-stroke engine: its ring-ding, and little power low down, then all of it at once.", [] {
+    const int extra = ui::create("Two-Stroke Extra", "two_stroke_sanchez");
+    const int id = ui::create("Motocross", "motocross");
+    ui::get(id).rebuild = [extra](ui::Menu& m) {
+        struct Bike { const char* model; const char* name; };
+        for (const Bike b : {Bike{"sanchez", "Sanchez"}, Bike{"manchez", "Manchez"}, Bike{"enduro", "Enduro (1972)"}}) {
+            int versions = 0;
+            for (const vshop::Kit& k : vshop::kitsOf(b.model)) versions += int(k.presets.size());
+            m.action(b.name, "The game's own bike, with its own engine and sound.", [b] {
+                vehicles::spawnWith(util::modelKey(b.model), b.name, "", [](const Vehicle&) {});
+            }).val([versions] { return util::fmt(i18n::tr("%d versions").c_str(), versions); }).markNew("1.29.0");
+        }
+        m.action("Next Version", "Sit on the bike: the next version the game holds for it, with its paint, plates and parts.",
+                 [] { vehicles::cyclePreset(+1); }).markNew("1.29.0");
+        m.action("Previous Version", "The one before.", [] { vehicles::cyclePreset(-1); }).markNew("1.29.0");
+        m.action("Save This Bike", "Keeps the bike you're on, exactly as it is, in Vehicle > Saved Vehicles. Works on the one a mission lends you too.",
+                 [] { vsaved::saveCurrent(); }).markNew("1.29.0");
+        m.link("Two-Stroke Extra", extra, "A two-stroke's kick for the bike you ride, and Zenix's own made-up sound if you want it.");
+    };
+    ui::get(extra).rebuild = [](ui::Menu& m) {
+        m.action("Spawn the Two-Stroke Sanchez", "The game's Sanchez with a two-stroke's pull: little power low down, then all of it at once.", [] {
             vehicles::spawnWith(key(), "Sanchez 2T", "", [](const Vehicle& v) { g_bike = v; g_engine.reset(); });
         }).exp().markNew("1.26.0");
         m.action("Convert the Bike You Ride", "Makes the motorcycle you're on the two-stroke instead.", [] {
@@ -63,6 +82,7 @@ int buildMenu() {
         }).exp();
         m.toggle("Every Sanchez", &g_every, "Every Sanchez you ride is a two-stroke, not only the one from this page.").saveAs("Two-Stroke Every Sanchez");
         m.toggle("Power Band", &g_band, "The kick when the engine comes on the pipe. Off: the game's own power, with the sound only. Vehicle > Engine Power wins over it.").saveAs("Two-Stroke Power Band");
+        m.toggle("Made-Up Sound", &g_sound, "A two-stroke made by Zenix over the game's own engine. Off: only the game's sound.").saveAs("Two-Stroke Made-Up Sound").markNew("1.29.0");
         m.list("Kick", &g_kick, {"Soft", "Strong", "Brutal"}, "How much power arrives on the pipe.").saveAs("Two-Stroke Kick");
         m.integer("Two-Stroke Volume", &soundmod::twoStrokeVolume(), 0, 100, 5, "%d%%", "The volume of the two-stroke. The game's own engine stays faintly underneath.").saveAs("Two-Stroke Volume");
         m.info("Engine", "Estimated from the speed: the game doesn't give the real figure.", [] {

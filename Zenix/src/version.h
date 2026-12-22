@@ -3,10 +3,10 @@
 
 #define KEROSENE_NAME           "Zenix"
 #define KEROSENE_VERSION_MAJOR  1
-#define KEROSENE_VERSION_MINOR  28
+#define KEROSENE_VERSION_MINOR  29
 #define KEROSENE_VERSION_PATCH  0
 #define KEROSENE_VERSION_TAG    ""               // "alpha", "beta", "rc1", "" for a release
-#define KEROSENE_VERSION_STRING "1.28.0"
+#define KEROSENE_VERSION_STRING "1.29.0"
 
 // The one game build every address-free native id in this plugin was checked against.
 #define KEROSENE_GAME_BUILD     1794606036u      // Xbox Series 1.0.2.1 (game_scarlett_master.exe PE timestamp)

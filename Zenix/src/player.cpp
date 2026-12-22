@@ -418,6 +418,75 @@ void cashChange(bool absolute) {
     if (r == wallet::Result::Ok) noteCashChanged();
 }
 
+// ---- More money (1.29.0) ---------------------------------------------------------------------------------------------
+bool g_payday = false, g_driveCash = false;
+int g_paydayIdx = 1, g_paydayMinutes = 5, g_perKm = 500;
+constexpr int64_t kPayday[] = {1000, 10000, 100000, 1000000};
+double g_nextPayday = 0, g_nextDrive = 0, g_driven = 0;
+
+bool bank(int64_t amount, bool quiet = false) {
+    int64_t before = 0, after = 0;
+    const wallet::Result r = wallet::add(amount, &before, &after, wallet::Bucket::Bank);
+    if (r == wallet::Result::Ok) {
+        if (g_lockBuck) g_lockedBuck = std::max(g_lockedBuck, after);
+        if (!quiet) util::notify("BuckMe %s -> %s", money(before).c_str(), money(after).c_str());
+        return true;
+    }
+    if (!quiet) util::notify("BuckMe not changed: %s", i18n::tr(wallet::text(r)).c_str());
+    return false;
+}
+void customAmount() {
+    ui::textInput(i18n::tr("Amount for BuckMe ($):"), "250000", [](const std::string& typed) {
+        std::string digits;
+        for (char c : typed) if (c >= '0' && c <= '9') digits += c;
+        const int64_t amount = digits.empty() || digits.size() > 12 ? 0 : std::min<int64_t>(strtoll(digits.c_str(), nullptr, 10), wallet::kBuckMeCap);
+        if (amount < 1) return util::notify("Type an amount in numbers");
+        bank(amount);
+    });
+}
+void fillWallet() {
+    if (!wallet::creditSupported()) return util::notify("Not available on this game build");
+    const Ped who = game::me();
+    jobs::post("Filling the wallet", [who] {
+        int64_t before = 0, after = 0;
+        const wallet::Result r = wallet::credit(who, wallet::kWalletCap, &before, &after);
+        if (r == wallet::Result::Ok) { noteCashChanged(); util::notify("Cash %s -> %s", money(before).c_str(), money(after).c_str()); }
+        else if (r == wallet::Result::AtLimit) util::notify("The wallet is already at %s, the most it holds", money(wallet::kWalletCap).c_str());
+        else util::notify("Cash not changed: %s", i18n::tr(wallet::text(r)).c_str());
+    });
+}
+// Cash to BuckMe. $1 stays: the game removes an emptied cash item. BuckMe is paid first, and taken back if the wallet
+// then refuses, so the money is never lost.
+void deposit() {
+    const int64_t have = walletNow();
+    if (game::transformed()) return util::notify("Only as your story character");
+    if (have < 2) return util::notify("No cash to deposit");
+    if (!bank(have - 1, true)) return util::notify("The deposit was refused");
+    const wallet::Result r = wallet::set(1);
+    if (r != wallet::Result::Ok) {
+        int64_t bankNow = 0;
+        if (wallet::readBucket(wallet::Bucket::Bank, &bankNow) == wallet::Result::Ok && bankNow > have) wallet::set(bankNow - (have - 1), nullptr, nullptr, wallet::Bucket::Bank);
+        return util::notify("The deposit was refused");
+    }
+    noteCashChanged();
+    util::notify("%s moved to BuckMe", money(have - 1).c_str());
+}
+void moreMoneyTick(double now) {
+    if (g_payday && now >= g_nextPayday) {
+        if (g_nextPayday > 0 && bank(kPayday[std::max(0, std::min(g_paydayIdx, 3))], true))
+            util::notify("Payday: %s on BuckMe", money(kPayday[std::max(0, std::min(g_paydayIdx, 3))]).c_str());
+        g_nextPayday = now + 60.0 * g_paydayMinutes;
+    } else if (!g_payday) g_nextPayday = 0;
+    if (!g_driveCash || now < g_nextDrive) return;
+    const double dt = std::min(1.0, now - g_nextDrive + 0.5);
+    g_nextDrive = now + 0.5;
+    if (!game::driverSeat()) return;
+    g_driven += ENTITY::GET_ENTITY_SPEED(game::vehicle()) * dt;
+    if (g_driven < 1000.0) return;
+    g_driven -= 1000.0;
+    if (bank(g_perKm, true)) util::notify("1 km driven: %s", money(g_perKm).c_str());
+}
+
 // Lock Cash / Lock BuckMe (0.10.1, Gamen0ut, pull request #58; checked in game: cash held through purchases, BuckMe back
 // after spending). Cash: your story character's wallet is set back to the locked amount every 2 s (spending and earning are
 // both undone); an emptied wallet is paid back in (Add Cash's way) while you're your story character. BuckMe: topped back up
@@ -1020,6 +1089,15 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
             util::notify("BuckMe locked on %s", money(g_lockedBuck).c_str());
         });
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
+        if (ok) ui::get(cashM)
+            .action("Any Amount...", "Type the amount to add to BuckMe.", [] { customAmount(); }).markNew("1.29.0")
+            .action("Fill the Wallet", "Cash up to $20,000, the most the game lets you carry.", [] { fillWallet(); }).markNew("1.29.0")
+            .action("Deposit My Cash", "Moves your cash to BuckMe ($1 stays in the wallet).", [] { deposit(); }).markNew("1.29.0")
+            .toggle("Payday", &g_payday, "BuckMe is paid the amount below at regular times.").markNew("1.29.0")
+            .list("Payday Amount", &g_paydayIdx, {"$1,000", "$10,000", "$100,000", "$1,000,000"}, "What each payday brings.")
+            .integer("Payday Every", &g_paydayMinutes, 1, 60, 1, "%d min", "The time between two paydays.")
+            .toggle("Paid to Drive", &g_driveCash, "Every kilometre you drive pays the amount below on BuckMe.").markNew("1.29.0")
+            .integer("Per Kilometre", &g_perKm, 100, 10000, 100, "$%d", "What a kilometre pays.");
         ui::get(cashM)
             .action("Set BuckMe", "Not available yet: setting the BuckMe balance doesn't work reliably, so it's switched off. Use Add BuckMe.", [] {})
             .na();
@@ -1032,6 +1110,7 @@ void tick(double now) {
     if (!p.valid()) return;
     wantedLockTick(p, now);
     moneyLockTick(now);
+    moreMoneyTick(now);
     S.runSpeed = std::max(1.0f, std::min(5.0f, S.runSpeed));
     const float dt = g_lastTick > 0 ? float(now - g_lastTick) : 0.f;
     g_lastTick = now;

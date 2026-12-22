@@ -11,6 +11,9 @@
 // their hands up. Police Mode actions use the game's natives already used by Zenix elsewhere.
 #include "kerosene.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace police {
 namespace {
 using engine::Handle;
@@ -54,6 +57,13 @@ std::vector<int> g_backupBlips;
 bool g_backupEngaged = false; // sent at the current robbery's armed suspect already
 int g_tickets = 0;
 
+// 1.29.0: the steps of an arrest follow each other by themselves, and an order is given again before it runs out.
+bool g_assist = true;
+bool g_orderedOut = false;    // told to leave the vehicle: hands up as soon as they stand outside
+double g_orderAt = 0;         // when the current order (hands up, stay stopped) was last given
+double g_followAt = 0;        // when the last escort, seat or booking step was tried
+int g_stationBlip = 0;        // the station to drive a suspect to
+
 constexpr float kStationRange = 60.f;
 constexpr int64_t kBookingPay = 500, kCalloutBonus = 1000, kTicketPay = 150, kPursuitBonus = 1500;
 constexpr int kPursuitStyle = 1074528293 | 256 | 512 | 2097152;  // Auto Drive's "Aggressive" style: fast, cuts through
@@ -89,6 +99,32 @@ bool alive(const Ped& p) { return game::exists(p) && !PED::IS_PED_DEAD_OR_DYING(
 bool storyMission(const Ped& p) { return ENTITY::GET_ENTITY_POPULATION_TYPE(p) == 7; }
 Vector3 myPos() { return game::coords(game::me()); }
 float distTo(const Ped& p) { return game::dist(game::coords(p), myPos()); }
+// The places in locations.txt have no height: distances to them are measured on the map.
+float flatDist(const Vector3& a, const Vector3& b) { return std::hypot(a.x - b.x, a.y - b.y); }
+
+// Where people can stand in front of a place. Its coordinates are the middle of the building and carry no height, and
+// the ground probe comes from the sky, so it finds the roof: until 1.29.0 the robbers, the hostage and the desk officer
+// were put up there. The nearest road gives the street's height; the spot is beside it, on the building's side.
+constexpr uint64_t kClosestNode = 0x34DBCCABDC3002B3ull;
+bool streetSpot(const Vector3& site, Vector3* out) {
+    if (!game::nativeOk(kClosestNode)) return false;
+    float best = 90.f;
+    Vector3 node{};
+    for (float z : {myPos().z, 5.f, 40.f}) {
+        alignas(16) float pos[8] = {};
+        alignas(16) float hdg[4] = {};
+        if (!PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(game::vec(site.x, site.y, z), reinterpret_cast<Any>(pos),
+                                                             reinterpret_cast<Any>(hdg), 1, 3.0f, FALSE)) continue;
+        if (!std::isfinite(pos[0]) || !std::isfinite(pos[1]) || !std::isfinite(pos[2])) continue;
+        const Vector3 at = game::vec(pos[0], pos[1], pos[2]);
+        const float d = flatDist(at, site);
+        if (d < best) { best = d; node = at; }
+    }
+    if (best >= 90.f) return false;
+    const float in = std::min(7.f, best * 0.5f);
+    *out = best < 1.f ? node : game::vec(node.x + (site.x - node.x) / best * in, node.y + (site.y - node.y) / best * in, node.z);
+    return true;
+}
 
 void hold(const Ped& p) {
     PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);  // fear and shock events don't cancel our task
@@ -154,6 +190,8 @@ void finishRobberyIfReady();
 
 void forgetSuspect() {
     dropBlip(g_susBlip);
+    dropBlip(g_stationBlip);
+    g_orderedOut = false;
     g_sus = Ped{};
     g_step = 0;
 }
@@ -165,7 +203,7 @@ bool nearestStation(locations::Place* out, float* metres) {
     float best = 1e9f;
     for (const char* q : {"Police", "Sheriff", "VCPD"})
         for (const locations::Place& p : locations::find(q, at, 3)) {
-            const float d = game::dist(p.pos, at);
+            const float d = flatDist(p.pos, at);
             if (d < best) { best = d; *out = p; found = true; }
         }
     if (metres) *metres = best;
@@ -185,7 +223,7 @@ void spawnDeskOfficer() {
     float d = 0.f;
     if (!nearestStation(&st, &d) || d > kStationRange)
         return util::notify("Go within 60 m of a police station before calling its desk officer");
-    if (alive(g_deskOfficer) && game::dist(game::coords(g_deskOfficer), st.pos) < 20.f)
+    if (alive(g_deskOfficer) && flatDist(game::coords(g_deskOfficer), st.pos) < 60.f)
         return util::notify("The desk officer is already at %s (blue marker)", st.name.c_str());
     if (game::exists(g_deskOfficer)) { Entity old = g_deskOfficer; game::deleteEntity(old); }
     dropBlip(g_deskBlip);
@@ -195,10 +233,9 @@ void spawnDeskOfficer() {
         game::releaseModel(model);
         return util::notify("Couldn't load the station officer model");
     }
-    Vector3 pos = game::vec(st.pos.x + 2.0f, st.pos.y + 2.0f, st.pos.z);
-    float z = 0.f;
-    if (game::groundZ(pos, &z)) pos.z = z + 0.1f;
-    else pos.z += 1.0f;
+    Vector3 pos;
+    if (streetSpot(st.pos, &pos)) pos.z += 0.3f;
+    else pos = game::offset(game::me(), 0.f, 3.f, 0.f);  // no road known here: in front of you
     Ped officer;
     const bool made = game::createPed(model, pos, 0.f, &officer);
     game::releaseModel(model);
@@ -232,6 +269,14 @@ bool needSuspect() {
     return false;
 }
 
+// Hands up, whatever they were doing: a fight or a flight is dropped first, else the order is ignored.
+void handsUp(const Ped& p, int ms) {
+    engine::ped::clearTasks(toHandle(p), false);
+    hold(p);
+    TASK::TASK_HANDS_UP(p, ms, game::me(), -1, 0);
+    g_orderAt = util::now();
+}
+
 void stopPerson() {
     const Ped p = pickTarget();
     if (!game::exists(p)) return util::notify("Nobody to stop: aim at a person within 25 m, or face them");
@@ -241,9 +286,10 @@ void stopPerson() {
     hold(p);
     if (engine::ped::inAnyVehicle(toHandle(p))) {
         engine::ped::leaveVehicle(toHandle(p));
-        util::notify("Police! Step out of the vehicle (then Stop the Person again for hands up)");
+        g_orderedOut = true;
+        util::notify("Police! Step out of the vehicle");
     } else {
-        TASK::TASK_HANDS_UP(p, 60000, game::me(), -1, 0);
+        handsUp(p, 60000);
         util::notify("Police! Hands up");
     }
     g_step = 1;
@@ -261,8 +307,7 @@ void cuff() {
     if (!needSuspect()) return;
     if (distTo(g_sus) > 4.f) return util::notify("Get closer to cuff them (4 m)");
     if (engine::ped::inAnyVehicle(toHandle(g_sus))) return util::notify("Get them out of the vehicle first");
-    hold(g_sus);
-    TASK::TASK_HANDS_UP(g_sus, 600000, game::me(), -1, 0);  // no handcuff animation in this build: hands stay up
+    handsUp(g_sus, 600000);  // no handcuff animation in this build: hands stay up
     g_step = 2;
     util::notify("Cuffed: they stay put with their hands up. Escort them or put them in your vehicle");
 }
@@ -272,7 +317,8 @@ void escort() {
     if (g_step < 2) return util::notify("Cuff them first");
     engine::ped::clearTasks(toHandle(g_sus), false);
     hold(g_sus);
-    engine::ped::follow(toHandle(g_sus), toHandle(game::me()), engine::Vec3{0.8f, -1.2f, 0.f}, 1.f);
+    engine::ped::follow(toHandle(g_sus), toHandle(game::me()), engine::Vec3{0.8f, -1.2f, 0.f}, 2.f);
+    g_followAt = util::now();
     g_step = 3;
     util::notify("Escorting: they walk behind you");
 }
@@ -293,6 +339,13 @@ void putInCar() {
         if (engine::ped::putInVehicle(toHandle(g_sus), toHandle(v), seat)) {
             hold(g_sus);
             g_step = 4;
+            g_followAt = util::now();
+            locations::Place st;
+            float d = 0;
+            if (nearestStation(&st, &d)) {
+                blipAt(st.pos, g_stationBlip, "blip_style_objective", "blip_objective");
+                return util::notify("In the vehicle. Drive to %s, %d m away (marked on the map)", st.name.c_str(), int(d));
+            }
             return util::notify("In the vehicle. Drive to a police station and Book Them");
         }
     }
@@ -312,6 +365,7 @@ void book() {
     const bool wasPursuit = booked == g_pursuit;
     Entity e = g_sus;
     dropBlip(g_susBlip);
+    dropBlip(g_stationBlip);
     if (!game::deleteEntity(e)) return util::notify("The game kept them: try again in a moment");
     g_sus = Ped{};
     g_step = 0;
@@ -373,18 +427,22 @@ void dutyChanged() {
 std::vector<locations::Place> robberyPlaces(bool bank) {
     std::vector<locations::Place> out;
     const Vector3 at = myPos();
-    const char* const bankQueries[] = {"bank"};
+    const char* const bankQueries[] = {"state bank", "brothers bank", "fleeca", "national bank", "lombank"};  // "bank" also finds Riverbank and Fairbanks
     const char* const storeQueries[] = {"convenience", "supermarket", "grocery", "market", "food mart", "general store"};
     const char* const* queries = bank ? bankQueries : storeQueries;
     const size_t queryCount = bank ? sizeof(bankQueries) / sizeof(bankQueries[0]) : sizeof(storeQueries) / sizeof(storeQueries[0]);
     for (size_t q = 0; q < queryCount; ++q) {
         for (const locations::Place& p : locations::find(queries[q], at, 40)) {
-            const float d = game::dist(p.pos, at);
-            if (d < 180.f || d > 2500.f) continue;
-            const bool dup = std::any_of(out.begin(), out.end(), [&](const locations::Place& x) { return game::dist(x.pos, p.pos) < 5.f; });
+            if (flatDist(p.pos, at) < 180.f) continue;
+            const bool dup = std::any_of(out.begin(), out.end(), [&](const locations::Place& x) { return flatDist(x.pos, p.pos) < 5.f; });
             if (!dup) out.push_back(p);
         }
     }
+    // In town: any within 2.5 km. In the country there may be none that near: the three nearest then.
+    std::sort(out.begin(), out.end(), [&](const locations::Place& a, const locations::Place& b) { return flatDist(a.pos, at) < flatDist(b.pos, at); });
+    size_t inTown = 0;
+    while (inTown < out.size() && flatDist(out[inTown].pos, at) <= 2500.f) ++inTown;
+    out.resize((std::min)(out.size(), (std::max)(inTown, size_t(3))));
     return out;
 }
 
@@ -392,7 +450,7 @@ void startRobbery(bool bank) {
     if (!g_duty) return util::notify("Go on duty before taking a callout");
     if (g_robbery) return util::notify("Finish the current robbery callout first (objective marker on the map)");
     std::vector<locations::Place> places = robberyPlaces(bank);
-    if (places.empty()) return util::notify("Dispatch: no %s between 180 m and 2.5 km. Move to another district",
+    if (places.empty()) return util::notify("Dispatch: no %s known around here",
                                              i18n::tr(bank ? "bank" : "store").c_str());
     const locations::Place& p = places[size_t(rand()) % places.size()];
     g_robbery = true;
@@ -405,7 +463,7 @@ void startRobbery(bool bank) {
     g_hostage = Ped{};
     blipAt(g_robberySite, g_callBlip, "blip_style_objective", "blip_objective");
     g_nextCallout = util::now() + 60.0 * g_calloutMinutes;
-    const int metres = int(game::dist(g_robberySite, myPos()));
+    const int metres = int(flatDist(g_robberySite, myPos()));
     util::notify("Dispatch: %s robbery at %s, %d m away. Get there and secure the scene (pink objective)",
                  i18n::tr(bank ? "bank" : "store").c_str(), p.name.c_str(), metres);
 }
@@ -429,13 +487,16 @@ bool createRobberyPed(std::initializer_list<const char*> models, Vector3 pos, Pe
 
 void spawnRobberyScene() {
     if (!g_robbery || !g_sceneSpawning) return;
-    auto ground = [&](float dx, float dy) {
-        Vector3 p = game::vec(g_robberySite.x + dx, g_robberySite.y + dy, g_robberySite.z);
-        float z = 0.f;
-        if (game::groundZ(p, &z)) p.z = z + 0.1f;
-        else p.z += 1.f;
-        return p;
-    };
+    Vector3 street;
+    if (!streetSpot(g_robberySite, &street)) {
+        util::log("police: no road within 90 m of %s", g_robberyName.c_str());
+        return clearRobbery(true, "no way to reach that place by road");
+    }
+    util::log("police: robbery scene on the street at (%.1f, %.1f, %.1f), %.0f m from the middle of the building", street.x, street.y,
+              street.z, flatDist(street, g_robberySite));
+    g_robberySite = street;
+    blipAt(g_robberySite, g_callBlip, "blip_style_objective", "blip_objective");
+    auto ground = [&](float dx, float dy) { return game::vec(street.x + dx, street.y + dy, street.z + 0.3f); };
     Ped a, b, h;
     const bool madeA = createRobberyPed({"a_m_x_aa_criminalcitycrime_casual_mixed_mid_00",
                                          "a_m_x_aa_criminalcity_casual_mixed_mid_00"}, ground(-3.f, 2.f), &a);
@@ -562,6 +623,8 @@ void trafficStop() {
     TASK::TASK_VEHICLE_TEMP_ACTION(driver, v, 27, 30000);  // brake and stay stopped for 30 s
     VEHICLE::BRING_VEHICLE_TO_HALT(v, 6.f, 30, FALSE, FALSE);
     g_step = 1;
+    g_orderedOut = false;
+    g_orderAt = util::now();
     blipOn(driver, g_susBlip, "blip_style_heat_vehicle");
     util::notify("Traffic stop: the vehicle pulls over. Stop the Person orders the driver out; Give a Ticket ends the stop");
 }
@@ -591,9 +654,11 @@ void orderOut() {
     hold(g_sus);
     if (engine::ped::inAnyVehicle(toHandle(g_sus))) {
         engine::ped::leaveVehicle(toHandle(g_sus));
-        util::notify("Step out of the vehicle! Use this again once they're out: hands up");
+        g_orderedOut = true;
+        g_orderAt = util::now();
+        util::notify("Step out of the vehicle!");
     } else {
-        TASK::TASK_HANDS_UP(g_sus, 60000, game::me(), -1, 0);
+        handsUp(g_sus, 60000);
         util::notify("Police! Hands up");
     }
     if (g_step < 1) g_step = 1;
@@ -733,6 +798,68 @@ void callout() {
     startRobbery(r == 0);  // also when no car is around for a pursuit
 }
 
+// ---- 1.29.0: one row (or one key: Settings > Key Bindings) for the whole arrest --------------------------------------
+
+bool nearStation() {
+    locations::Place st;
+    float d = 0;
+    return nearestStation(&st, &d) && d <= kStationRange;
+}
+const char* nextText() {
+    if (!g_duty) return "Go on duty";
+    if (!alive(g_sus)) return "Stop someone";
+    if (g_step <= 1) return engine::ped::inAnyVehicle(toHandle(g_sus)) ? "Order out" : "Cuff";
+    if (g_step == 2) return "Escort";
+    if (g_step == 3) return nearStation() ? "Book" : "Put in the vehicle";
+    return nearStation() ? "Book" : "Drive to the station";
+}
+void nextStep() {
+    if (!g_duty) { g_duty = true; return dutyChanged(); }
+    if (!alive(g_sus)) {
+        const Ped p = pickTarget();
+        if (alive(p) && !engine::ped::inAnyVehicle(toHandle(p))) return stopPerson();
+        if (game::exists(stopTargetVehicle())) return trafficStop();
+        return util::notify("Nobody to stop: aim at a person within 25 m, or drive behind a vehicle");
+    }
+    if (g_step <= 1) return engine::ped::inAnyVehicle(toHandle(g_sus)) ? orderOut() : cuff();
+    if (g_step == 2) return escort();
+    if (nearStation()) return book();
+    if (g_step == 3) return putInCar();
+    locations::Place st;
+    float d = 0;
+    if (nearestStation(&st, &d)) util::notify("Drive to %s, %d m away (marked on the map)", st.name.c_str(), int(d));
+}
+
+// Every half second, for the person you're dealing with.
+void suspectTick(double now) {
+    const bool seated = engine::ped::inAnyVehicle(toHandle(g_sus));
+    const Handle me = toHandle(game::me());
+    if (g_step == 1 && seated && !g_orderedOut && now - g_orderAt > 20.0) {  // the stop order lasts 30 s
+        const Handle v = engine::ped::vehicleUsing(toHandle(g_sus));
+        if (v.valid()) TASK::TASK_VEHICLE_TEMP_ACTION(g_sus, toEntity(v), 27, 30000);
+        g_orderAt = now;
+    } else if (g_step == 1 && seated && g_orderedOut && now - g_orderAt > 5.0) {  // still inside: say it again
+        engine::ped::leaveVehicle(toHandle(g_sus));
+        g_orderAt = now;
+    } else if (g_step == 1 && !seated && (g_orderedOut || now - g_orderAt > 50.0)) {
+        g_orderedOut = false;
+        handsUp(g_sus, 60000);
+    } else if (g_step == 2 && now - g_orderAt > 500.0) {
+        handsUp(g_sus, 600000);
+    } else if (g_step == 3 && g_assist && now - g_followAt > 3.0 && engine::ped::inAnyVehicle(me) && distTo(g_sus) <= 15.f) {
+        g_followAt = now;  // no free seat: asked again in 3 s, not twice a second
+        putInCar();
+    } else if (g_step == 3 && distTo(g_sus) > 12.f && now - g_followAt > 5.0) {  // left behind (a door, a fence)
+        engine::ped::follow(toHandle(g_sus), me, engine::Vec3{0.8f, -1.2f, 0.f}, 2.f);
+        g_followAt = now;
+    } else if (g_step == 4 && !seated && now - g_followAt > 4.0 && distTo(g_sus) <= 25.f) {
+        escort();  // out of the vehicle (you stopped and got out, or a crash): back behind you
+    } else if (g_step == 4 && g_assist && now - g_followAt > 4.0 && nearStation() && ENTITY::GET_ENTITY_SPEED(game::me()) < 1.5f) {
+        g_followAt = now;
+        book();
+    }
+}
+
 int buildStations() {
     const int id = ui::create("Police Stations", "police_stations");
     ui::get(id).rebuild = [](ui::Menu& m) {
@@ -745,13 +872,13 @@ int buildStations() {
                 if (!dup) all.push_back(p);
             }
         std::sort(all.begin(), all.end(), [&](const locations::Place& a, const locations::Place& b) {
-            return game::dist(a.pos, at) < game::dist(b.pos, at);
+            return flatDist(a.pos, at) < flatDist(b.pos, at);
         });
         if (all.empty()) { m.action("No police station in locations.txt", "", {}).na(); return; }
         for (const locations::Place& p : all) {
             const std::string name = p.name;
             const Vector3 pos = p.pos;
-            m.action(util::fmt("%s  (%.1f km)", name.c_str(), game::dist(pos, at) / 1000.f),
+            m.action(util::fmt("%s  (%.1f km)", name.c_str(), flatDist(pos, at) / 1000.f),
                      "Teleport to this station. Its locker (uniform, weapons, vehicles) works within 60 m.", [name, pos] {
                          teleport::Request r;
                          r.to = pos;
@@ -860,6 +987,12 @@ int buildMenu() {
     ui::get(id)
         .toggle("On Duty", &g_duty, "You're a police officer: the police ignore you and your wanted level stays at 0. Off "
                                     "puts Police Ignore You back as it was.", [] { dutyChanged(); }).noSave()
+        .action("Next Step", "The one row to know: it does what comes next. On duty, stop the person you aim at or the vehicle "
+                             "ahead, order out, cuff, escort, put in your vehicle, book. Give it a key in Settings > Key Bindings.",
+                [] { nextStep(); }).markNew("1.29.0")
+        .val([] { return i18n::tr(nextText()); })
+        .toggle("Arrest Assist", &g_assist, "An escorted suspect gets in when you do, and is booked when you stop at a station.")
+        .markNew("1.29.0")
         .link("Police Stations", stations, "Every police and sheriff station, nearest first: teleport there.")
         .link("Station Locker", locker, "Call a real desk officer at the station, talk to them, and use the uniform, weapons and vehicle locker.")
         .link("Dispatch Calls", dispatch, "Bank and store robberies with two suspects and a hostage, and vehicle pursuits.")
@@ -914,7 +1047,7 @@ void tick(double now) {
         } else if (g_step == 1 && distTo(g_sus) > 120.f) {
             util::notify("They got away");
             forgetSuspect();
-        }
+        } else suspectTick(now);
     }
     if (g_robbery) {
         if (g_sceneSpawned) {
@@ -931,11 +1064,11 @@ void tick(double now) {
                 dropBlip(g_hostageBlip);
             }
             finishRobberyIfReady();
-        } else if (!g_sceneSpawning && game::dist(myPos(), g_robberySite) <= 90.f) {
+        } else if (!g_sceneSpawning && flatDist(myPos(), g_robberySite) <= 90.f) {
             g_sceneSpawning = true;
             if (!jobs::post("Robbery scene", [] { spawnRobberyScene(); })) g_sceneSpawning = false;
         }
-        if (g_sceneSpawned && game::dist(myPos(), g_robberySite) > 450.f) {
+        if (g_sceneSpawned && flatDist(myPos(), g_robberySite) > 450.f) {
             clearRobbery(true, "abandoned");
         }
     }
@@ -956,7 +1089,7 @@ void tick(double now) {
     }
     if (!g_robbery) g_backupEngaged = false;
     else if (g_sceneSpawned && !g_backupEngaged && backupAlive() > 0 && alive(g_call) &&
-             game::dist(myPos(), g_robberySite) < 100.f) {
+             flatDist(myPos(), g_robberySite) < 100.f) {
         g_backupEngaged = true;  // once per scene: the backup goes after the armed robber by itself
         backupEngage();
     }
@@ -975,6 +1108,8 @@ void reset() {
     g_duty = false;
     g_callouts = false;
     g_lockerAnywhere = false;
+    dropBlip(g_stationBlip);
+    g_orderedOut = false;
     if (game::exists(g_sus)) {
         engine::ped::clearTasks(toHandle(g_sus), false);
         PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(g_sus, FALSE);

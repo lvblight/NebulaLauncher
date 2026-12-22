@@ -1,5 +1,14 @@
 # Notes de version
 
+## 1.29.0 — police réparée, vraies motos cross, argent
+
+- Zenix, mode police : les braqueurs, l'otage et l'agent d'accueil apparaissaient sur les toits. Ils sont maintenant dans la rue, devant le bâtiment. Hors des villes, la centrale propose les trois banques ou magasins les plus proches.
+- Une seule ligne, « Étape suivante », fait toute l'arrestation. Les ordres sont répétés avant d'expirer, un suspect armé pose vraiment les mains en l'air, et l'arrestation assistée le fait monter avec toi puis le met en cellule.
+- Zenix, Apparition > Motocross : les vraies motos tout-terrain du jeu (Sanchez, Manchez, Enduro) dans leurs 93 versions, à essayer et à enregistrer. Le son deux-temps fabriqué est coupé d'office.
+- Argent : montant au choix, remplir le portefeuille, déposer son liquide, paie automatique, payé au kilomètre.
+- Lanceur : l'analyse de la dernière partie dit enfin juste que ces attentes viennent du processeur, et de quoi. Pendant le jeu, Nebula rend sa part de mémoire de la carte.
+- Pas encore essayé en jeu.
+
 ## 1.28.0 — téléphone en troisième personne et boutique
 
 - Zenix : la caméra reste derrière le personnage quand le téléphone est sorti. Réglage : Joueur > Première personne > Téléphone en troisième personne, activé d'office.

@@ -305,6 +305,7 @@ void buildPicker(ui::Menu& m, int kind) {
 }
 }  // namespace
 
+void saveCurrent() { saveInto(0, true); }
 std::string usedText() {
     const int n = used();
     return n ? util::fmt("%d / %d", n, slots()) : std::string();

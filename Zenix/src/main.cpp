@@ -137,7 +137,7 @@ void buildMenus() {
         .link("Vehicle Spawner", vspawner, "Every vehicle in the game by category, police, coast guard, military and taxi versions, "
               "no trackers, spawn inside, despawn previous, placement.")
         .link("Yacht", yacht::buildMenu(), "Zenix's own 72 m yacht: walk its decks, land a helicopter, swim in its pool, take the helm.")
-        .link("Two-Stroke Sanchez", sanchez::buildMenu(), "The Sanchez with a two-stroke engine: its own sound and a power band that kicks.")
+        .link("Motocross", sanchez::buildMenu(), "The game's off-road bikes in all their versions: try them and save the one you want.")
         .link("Market", market::buildMenu(), "Buy cars and homes with your story money, and trade made-up coins.")
         .link("Ped Spawner", peds::spawnerMenu(), "Any ped in front of you: story characters, police, gangs, animals, by "
               "category or by name, and dressed as you like.")
