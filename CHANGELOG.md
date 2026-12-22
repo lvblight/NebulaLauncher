@@ -1,5 +1,24 @@
 # Notes de version
 
+## 1.31.0 — Aster, le combattant d'énergie
+
+- Zenix, page Aster : un héros original en armure 3D, avec trois formes (Calme, Nova, Éclipse) de plus en plus fortes.
+- À la manette, menu fermé : R2 + R1 maintenus puis relâchés pour le rayon stellaire, R1 + Carré pour le poing comète, R1 + Rond pour le dard, R1 + Triangle pour l'onde de choc, R1 + Croix pour le saut éclair, R2 + Triangle pour l'étoile filante, L1 + R1 pour se transformer.
+- Les gens frappés s'envolent. Ceux que le rayon touche brûlent, perdent la tête puis disparaissent. Jamais Jason, Lucia, tes gardes du corps ou un personnage de mission.
+- Modèle, images et sons fabriqués par Zenix. L'armure est pour Jason ; les pouvoirs marchent pour tout le monde.
+- Pas encore essayé en jeu.
+
+## 1.30.0 — police : radio, sommations, menottes
+
+- Manette, sans ouvrir le menu : L2 maintenu + Droite fait l'étape suivante (sommation, menottes, escorte, voiture, cellule). L'étape est écrite en bas de l'écran.
+- Trois sommations dites à voix haute. La personne se rend, refuse ou s'enfuit ; un braqueur armé qui refuse la troisième ouvre le feu.
+- Radio : le central appelle avec ton numéro RIO (modifiable), avec les voix françaises de Windows, sans connexion. Se coupe dans Mode police > Radio et voix.
+- Les interventions arrivent toutes seules : la première 20 secondes après la prise de service, puis l'une après l'autre.
+- Braquages à l'intérieur quand le bâtiment est ouvert : deux braqueurs tiennent en joue les gens présents. Sinon la scène est devant.
+- Les menottes du jeu. S'il les refuse, la personne garde les mains en l'air et le journal le dit.
+- Corrigé : les braqueurs et les conducteurs en fuite étaient pris pour des personnages de l'histoire, donc impossibles à arrêter. Un suspect assis dans ta voiture était relâché à 450 m du braquage ; il reste maintenant assis, et il est remis à sa place s'il sort.
+- Moteur 0.21.0. Pas encore essayé en jeu.
+
 ## 1.29.0 — police réparée, vraies motos cross, argent
 
 - Zenix, mode police : les braqueurs, l'otage et l'agent d'accueil apparaissaient sur les toits. Ils sont maintenant dans la rue, devant le bâtiment. Hors des villes, la centrale propose les trois banques ou magasins les plus proches.

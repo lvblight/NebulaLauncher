@@ -1129,6 +1129,7 @@ bool reservedPad(int combo, std::string* who) {
 }
 bool captureLonePad() { return g_capturing && g_capLone; }
 bool padComboHeld(int combo) { return validCombo(combo) && (WORD(g_padNow & ~g_padSwallow) & combo) == combo; }
+bool padHeld(int buttons) { return buttons && (WORD(g_padNow & ~g_padSwallow) & buttons) == buttons; }
 bool padComboPressed(int combo) { return !textInputActive() && !g_capturing && comboPressed(combo); }
 // A hotkey's key, or its pad combo, went down this frame. A combo with a button the open menu moves with (the d-pad, A,
 // B) waits until the menu is closed, so it never moves the menu as well.

@@ -127,6 +127,7 @@ void buildMenus() {
     const int mission = world::buildMission();
     const int policeM = police::buildMenu();
     const int cartelM = cartel::buildMenu();
+    const int asterM = aster::buildMenu();
     const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
     const int quickM = quick::buildMenu();
@@ -166,6 +167,7 @@ void buildMenus() {
             .link("Creator & Freecam", creator, "Ghost Observer, detached freecam, clean recording mode.")
             .link("Mission", mission, "Force a mission fail.")
             .link("Police Mode", policeM, "Go on duty, stop and search people, escort and book suspects, answer callouts, and use a station locker.")
+            .link("Aster", asterM, "Become an armoured energy fighter: transformations, a beam, throws and shockwaves on the pad.")
             .link("Mobile Lab", cartelM, "Buy a camper, cook your own recipe in the back, grow plants, sell to buyers, hire couriers. The police can find you.");
         if (addons::known() > 0)
             m.link("Addons", addonsM, "Pages added by other plugins that use Kerosene's addon API.");
@@ -286,6 +288,7 @@ void uiMain() {
             PERF("world::tick", world::tick(now));
             PERF("police::tick", police::tick(now));
             PERF("cartel::tick", cartel::tick(now));
+            PERF("aster::tick", aster::tick(now));
             PERF("noclip::tick", noclip::tick(now, dt));
             PERF("animals::tick", animals::tick(now));
             PERF("freecam::tick", freecam::tick(now, dt));
@@ -294,11 +297,13 @@ void uiMain() {
             PERF("lab::tick", lab::tick(now));
             PERF("bodyshape::tick", bodyshape::tick(now));
             PERF("addons::tick", addons::tick(now, dt));
+            PERF("aster::draw", aster::draw());  // under the menu and the HUD lines
             PERF("npc::drawHud", npc::drawHud());
             PERF("freecam::drawHud", freecam::drawHud());
             PERF("noclip::drawHud", noclip::drawHud());
             PERF("visuals::draw", visuals::draw());
             PERF("speedometer::draw", speedometer::draw());
+            PERF("police::draw", police::draw());
             perf::frameEnd(now);
         } else soundmod::shutdown();
         WAIT(0);

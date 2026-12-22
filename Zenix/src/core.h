@@ -401,6 +401,7 @@ std::string padComboName(int combo, bool forIni = false);  // "RB + Left" in the
 int padComboFromName(const std::string& s);  // padComboName's inverse (settings.ini names); 0 unless two known buttons
 bool reservedPad(int combo, std::string* who);  // a combo another mod uses (ViceMenu: RB + d-pad right)
 bool padComboHeld(int combo);                 // both buttons down now
+bool padHeld(int buttons);                   // all these buttons (XInput bits, kPadLT, kPadRT) down now
 bool padComboPressed(int combo);              // ... and the second went down this frame (not while typing or picking a key)
 bool hotkeyPressed(Hotkey h);                 // its key or its pad combo went down this frame (not while typing or picking a key)
 bool captureLonePad();                        // picking a key: a single pad button was pressed and let go (hold it, press another)

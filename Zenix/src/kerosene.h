@@ -483,7 +483,14 @@ namespace npc       { int buildMenu(); void tick(double now); void drawHud(); vo
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now); }
 namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
-namespace police    { int buildMenu(); void tick(double now); void reset(); }
+namespace police    { int buildMenu(); void tick(double now); void draw(); void reset(); }
+namespace aster     { int buildMenu(); void tick(double now); void draw(); }  // the energy fighter (aster.cpp, 1.31.0)
+// Lines spoken with the voices Windows has installed, on a thread of its own (voice.cpp, 1.30.0).
+namespace voice {
+enum class Who { Dispatch, Officer };              // the radio; the player's character
+void say(Who who, const std::string& text, int volume);  // text in the menu's language; volume 0 to 100
+void hush();
+}
 namespace cartel    { int buildMenu(); void tick(double now); void reset(); }  // Mobile Lab (cartel.cpp, 1.15.0)
 namespace freecam {
 int buildMenu();
@@ -530,7 +537,7 @@ std::vector<std::string> ids(const std::string& category);  // every id, or thos
 // whether you landed and stayed on top. Worker fiber only. Returns the summary line.
 std::string check(const std::string& category, int first, int count);
 // Places whose name or area contains `query` (all when empty), nearest `from` first, at most `max` (Auto Drive).
-struct Place { std::string name; Vector3 pos; };
+struct Place { std::string name; Vector3 pos; bool inside = false; };  // inside: open, with an interior you can walk into
 std::vector<Place> find(const std::string& query, const Vector3& from, size_t max);
 }  // namespace locations
 namespace bookmarks {

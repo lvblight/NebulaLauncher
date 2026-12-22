@@ -303,7 +303,10 @@ std::vector<Place> find(const std::string& query, const Vector3& from, size_t ma
     const size_t n = std::min(max, hits.size());  // only the nearest are needed: no full sort of 1,400
     std::partial_sort(hits.begin(), hits.begin() + n, hits.end());
     std::vector<Place> out;
-    for (size_t k = 0; k < n; ++k) out.push_back({displayName(g_locs[hits[k].second]), target(g_locs[hits[k].second])});
+    for (size_t k = 0; k < n; ++k) {
+        const Loc& l = g_locs[hits[k].second];
+        out.push_back({displayName(l), target(l), hasFlag(l, "enterable") && !hasFlag(l, "closed")});
+    }
     return out;
 }
 

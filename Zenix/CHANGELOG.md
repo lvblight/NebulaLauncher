@@ -1,5 +1,20 @@
 # Kerosene changelog
 
+## 1.31.0 (2026-12-22)
+
+- Aster: an original armoured energy fighter with three forms, seven powers on the pad, glow effects, lights and synthesised sounds.
+- The armour is a 3D model for Jason (tools/models/aster.py); the powers work for anyone.
+- Not tried in the game yet.
+
+## 1.30.0 (2026-12-22)
+
+- Police Mode without the menu: hold L2 (LT) and press Right for the next step; what it will do is on screen.
+- Three spoken warnings, a radio that calls you by your officer number (RIO), with the voices installed in Windows.
+- Callouts come in by themselves. Robberies take place inside enterable buildings, the people there held at gunpoint; in the street where no inside is found.
+- The game's own handcuffs, checked after half a second; hands up where they don't take.
+- Fixed: robbers and pursuit drivers counted as story characters and couldn't be arrested. A suspect in your car was let go 450 m from the robbery.
+- Not tried in the game yet.
+
 ## 1.29.0 (2026-12-22)
 
 - Police Mode: robbers, hostages and the desk officer stood on roofs, because the listed places have no height; they are now placed on the street beside the building. New **Next Step** and **Arrest Assist**; orders are repeated before they run out.
