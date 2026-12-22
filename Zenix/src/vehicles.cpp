@@ -869,6 +869,7 @@ std::string placementProbe(const std::string& model) {
     return out;
 }
 
+bool powerHeld() { return g_power > 0; }
 float baseHeight(const Entity& v) { return footprint(game::modelOf(v)).bottom; }
 
 int buildSpawner() {

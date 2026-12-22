@@ -351,6 +351,11 @@ int buildMenu();
 void tick(double now);
 bool isTile(const Entity& e);
 }  // namespace yacht
+// Two-stroke Sanchez (sanchez.cpp, 1.26.0): its sound and its power band. UI fiber.
+namespace sanchez {
+int buildMenu();
+void tick(double now);
+}  // namespace sanchez
 namespace siren {
 bool supported();
 void add(const Vehicle& v);  // posts a worker job: finds the parts once a session, adds the missing ones, tells you
@@ -374,6 +379,7 @@ std::string placementProbe(const std::string& model);  // lab vplace: model dime
 // Spawns a model as the Spawner does (its rules: Despawn Previous, Spawn Inside, No Trackers...), its version (setup:
 // vehicles.txt's 4th column) on, then `then` on the new vehicle, on the worker fiber (Saved Vehicles, 0.11.1).
 void spawnWith(uint64_t key, const std::string& label, const std::string& setup, std::function<void(const Vehicle&)> then);
+bool powerHeld();  // Vehicle > Engine Power is above x1 and holds the multiplier itself
 uint32_t presetOf(const Vehicle& v);  // the preset Kerosene put on a vehicle (0: none it knows of)
 float baseHeight(const Entity& v);  // its origin's height above its wheels' base (the model's own size; 1 m when unknown)
 }  // namespace vehicles
@@ -382,6 +388,8 @@ namespace soundmod {
 void load();
 void tick(double now);
 void weaponShot(uint32_t groupHash);
+void twoStroke(bool on, float rpm, float throttle);  // each frame, from sanchez.cpp
+int& twoStrokeVolume();
 bool& weaponsEnabled();
 int& weaponsVolume();
 bool weaponsReady();

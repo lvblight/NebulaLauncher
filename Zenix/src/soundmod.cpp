@@ -1,5 +1,6 @@
 // Original Nebula turbo sound overlay. No vehicle recordings or game audio banks are used.
 #include "kerosene.h"
+#include "twostroke.h"
 
 #include <mmsystem.h>
 
@@ -40,6 +41,10 @@ struct OutputBlock {
     bool prepared = false;
 };
 
+twostroke::Synth g_two;
+bool g_twoOn = false;
+int g_twoVolume = 80;
+float g_twoRpm = twostroke::kIdle, g_twoGas = 0.0f, g_twoGain = 0.0f;
 bool g_enabled = false;
 int g_volume = 72;
 bool g_weaponEnabled = true;
@@ -217,6 +222,9 @@ void render(OutputBlock& block) {
     const float engineGain = loaded * (0.34f + throttle * 0.22f);
     const float turboGain = g_boost * 0.14f;
 
+    const float twoTarget = g_twoOn ? float(std::clamp(g_twoVolume, 0, 100)) / 100.0f * 0.60f : 0.0f;
+    const bool twoAudible = twoTarget > 0.0f || g_twoGain > 0.0005f;
+
     for (size_t frame = 0; frame < kBlockFrames; ++frame) {
         g_smoothedGain += (g_targetGain - g_smoothedGain) * 0.0025f;
         const float shiftDuck = g_shift.cursor < g_shift.frames
@@ -236,6 +244,12 @@ void render(OutputBlock& block) {
         }
         left *= g_smoothedGain * master;
         right *= g_smoothedGain * master;
+        if (twoAudible) {
+            g_twoGain += (twoTarget - g_twoGain) * 0.0015f;
+            const float two = g_two.next(g_twoRpm, g_twoGas) * g_twoGain;
+            left += two;
+            right += two;
+        }
         for (GunVoice& voice : g_weaponVoices) {
             if (!voice.active || voice.sample >= g_weaponSamples.size()) continue;
             const OneShot& sample = g_weaponSamples[voice.sample];
@@ -274,7 +288,7 @@ bool writeBlock(OutputBlock& block) {
 
 bool openDevice() {
     if (g_device) return true;
-    if (g_openFailed || (!g_ready && !g_weaponsReady)) return false;
+    if (g_openFailed || (!g_ready && !g_weaponsReady && !g_twoOn)) return false;
     WAVEFORMATEX format{};
     format.wFormatTag = WAVE_FORMAT_PCM;
     format.nChannels = kChannels;
@@ -406,11 +420,11 @@ void tick(double now) {
         }
     }
 
-    const bool carAudible = inDriverSeat && g_enabled && g_ready && g_volume > 0;
+    const bool carAudible = inDriverSeat && !g_twoOn && g_enabled && g_ready && g_volume > 0;
     const bool gunVoicesActive = std::any_of(g_weaponVoices.begin(), g_weaponVoices.end(), [](const GunVoice& voice) { return voice.active; });
     const bool gunsAudible = g_weaponEnabled && g_weaponsReady && g_weaponVolume > 0 &&
                              (gunVoicesActive || now - g_lastWeaponShot < 0.12);
-    const bool audible = carAudible || gunsAudible;
+    const bool audible = carAudible || gunsAudible || (g_twoOn && g_twoVolume > 0);
     g_playing = carAudible;
     g_targetGain = carAudible ? 1.0f : 0.0f;
     if (inDriverSeat) {
@@ -421,8 +435,8 @@ void tick(double now) {
         const float rpmBoost = std::clamp((g_rpm - 1550.0f) / 3900.0f, 0.0f, 1.0f);
         const float requestedBoost = rpmBoost * std::clamp((g_throttle - 0.16f) / 0.84f, 0.0f, 1.0f);
         g_boost += (requestedBoost - g_boost) * 0.10f;
-        if (audible && shifted) g_shift.cursor = 0;
-        if (audible && now - g_lastOverrun > 1.2 && g_previousThrottle > 0.58f && throttle < 0.06f && g_rpm > 3200.0f && speedKmh > 24.0f) {
+        if (carAudible && shifted) g_shift.cursor = 0;
+        if (carAudible && now - g_lastOverrun > 1.2 && g_previousThrottle > 0.58f && throttle < 0.06f && g_rpm > 3200.0f && speedKmh > 24.0f) {
             g_crackle.cursor = 0;
             g_lastOverrun = now;
         }
@@ -444,6 +458,18 @@ void tick(double now) {
     if (g_device && !audible && g_lastAudibleTime >= 0.0 && now - g_lastAudibleTime > 0.75) closeDevice();
 }
 
+void twoStroke(bool on, float rpm, float throttle) {
+    if (on && !g_twoOn) {
+        g_two.reset();
+        g_twoGain = 0.0f;
+    }
+    g_twoOn = on;
+    if (on) {
+        g_twoRpm = rpm;
+        g_twoGas = throttle;
+    }
+}
+int& twoStrokeVolume() { return g_twoVolume; }
 void shutdown() { closeDevice(); }
 bool& enabled() { return g_enabled; }
 int& volume() { return g_volume; }

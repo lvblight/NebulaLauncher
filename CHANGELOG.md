@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.26.0 — la Sanchez deux temps
+
+- Spawner > Two-Stroke Sanchez : la Sanchez du jeu avec un moteur deux temps. Le son est fabriqué par Zenix (aucun enregistrement), la puissance arrive d'un coup à haut régime, et trois forces sont au choix.
+- Convert the Bike You Ride : le même moteur sur la moto que tu conduis.
+
 ## 1.25.1 — les modèles 3D s'affichent vraiment
 
 - Correction : Zenix écrivait les réglages des tenues 3D et du yacht dans un dossier que le chargeur ne lit pas. Aucune tenue 3D ne pouvait apparaître.
