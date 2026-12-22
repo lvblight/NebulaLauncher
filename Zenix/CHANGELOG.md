@@ -1,5 +1,12 @@
 # Kerosene changelog
 
+## 1.29.0 (2026-12-22)
+
+- Police Mode: robbers, hostages and the desk officer stood on roofs, because the listed places have no height; they are now placed on the street beside the building. New **Next Step** and **Arrest Assist**; orders are repeated before they run out.
+- Motocross page: the game's own Sanchez, Manchez and Enduro in every version, with Save This Bike. The made-up two-stroke sound is off unless asked for.
+- Money: Any Amount, Fill the Wallet, Deposit My Cash, Payday, Paid to Drive.
+- Not tried in the game yet.
+
 ## 1.23.0 (2026-12-21)
 
 - No Zenix code change: version aligned with Nebula Launcher 1.23.0.
