@@ -1,5 +1,19 @@
 # Notes de version
 
+## 1.25.0 — un yacht et deux tenues 3D
+
+- Zenix, Spawner > Yacht (expérimental) : un yacht de 72 m modélisé pour Zenix. Cinq ponts reliés par des escaliers, salon, cabine, bar, passerelle, deux hélipads, piscine ouverte sur la mer, bandes LED de six couleurs. Tu peux monter à bord et prendre la barre.
+- Zenix, Garde-robe > tenues tactiques (expérimental) : deux tenues 3D pour Jason seulement. « Quay Guard » (bonnet, cache-cou, blason V) et « Forest Recon » (casque, vision nocturne, micro, lunettes, cagoule, bâtons lumineux).
+- « Take the 3D Outfit Off » rend à Jason et Lucia leur propre corps.
+- Chargeur de modèles modifié (LGPL-2.1, source fournie) : il peut poser un modèle 3D sur le bateau de ton choix.
+- Limites : les murs et les rambardes du yacht n'arrêtent pas le joueur. Pas encore essayé en jeu.
+
+## 1.24.0 — l'accueil en plein écran et le moteur en image
+
+- Accueil : l'illustration occupe toute la largeur, jusque derrière la barre de titre, et se fond dans la page. Les chiffres de ta dernière partie sont posés dessus.
+- Moteur : un schéma remplace les cartes. La planète Nebula est au centre, et chaque moteur repris est placé autour avec ce qu'il apporte.
+- Un seul bouton « Jouer » par page.
+
 ## 1.23.0 — plus chic, et une alerte quand un programme ralentit le PC
 
 - Nouveau style : fond presque noir, grands titres fins, boutons ivoire, cartes sobres. Le violet ne sert plus que de touche.

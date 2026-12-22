@@ -1,0 +1,305 @@
+diff --git a/src/big_bounds.rs b/src/big_bounds.rs
+new file mode 100644
+index 0000000..f13ad5d
+--- /dev/null
++++ b/src/big_bounds.rs
+@@ -0,0 +1,124 @@
++//! Zenix: a mesh far larger than its host vehicle must not be culled with the host's small bounds.
++//! Widens the drawable's sphere and box and the archetype's box and sphere, each found by value
++//! (never by a guessed offset alone), and puts them back before the model goes away.
++
++use alloc::vec::Vec;
++
++#[derive(Default)]
++pub struct BigBounds {
++    saved: Vec<(usize, u32, u32)>,
++}
++
++fn rf(p: usize) -> Option<f32> {
++    if !viper::native_vehicle::is_readable(p, 4) {
++        return None;
++    }
++    // SAFETY: checked readable.
++    let v = unsafe { core::ptr::read_unaligned(p as *const f32) };
++    v.is_finite().then_some(v)
++}
++
++fn r3(p: usize) -> Option<[f32; 3]> {
++    Some([rf(p)?, rf(p + 4)?, rf(p + 8)?])
++}
++
++fn near(a: [f32; 3], b: [f32; 3], e: f32) -> bool {
++    (0..3).all(|i| (a[i] - b[i]).abs() <= e)
++}
++
++impl BigBounds {
++    fn put(&mut self, p: usize, v: f32) -> bool {
++        if !viper::native_vehicle::is_writable(p, 4) {
++            return false;
++        }
++        // SAFETY: checked writable (and readable with it).
++        unsafe {
++            let old = core::ptr::read_unaligned(p as *const u32);
++            core::ptr::write_unaligned(p as *mut f32, v);
++            self.saved.push((p, old, v.to_bits()));
++        }
++        true
++    }
++
++    fn put3(&mut self, p: usize, v: [f32; 3]) -> bool {
++        (0..3).all(|i| self.put(p + i * 4, v[i]))
++    }
++
++    /// `lo`..`hi`: the new mesh in vehicle space. `dims`: the model's own box, as the game gives it.
++    /// Returns (drawable widened, archetype widened).
++    pub fn widen(&mut self, drw: usize, arch: usize, lo: [f32; 3], hi: [f32; 3], dims: Option<([f32; 3], [f32; 3])>) -> (bool, bool) {
++        let mid = |a: [f32; 3], b: [f32; 3]| [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])];
++        // An upper bound of the half diagonal, without a square root.
++        let half = 0.5 * ((hi[0] - lo[0]) + (hi[1] - lo[1]) + (hi[2] - lo[2]));
++        let c = mid(lo, hi);
++        let mut ok = (false, false);
++        // rmcDrawable: sphere centre +0x20, radius +0x2C, box +0x30 / +0x40.
++        if let (Some(sc), Some(r), Some(a), Some(b)) = (r3(drw + 0x20), rf(drw + 0x2C), r3(drw + 0x30), r3(drw + 0x40)) {
++            let sane = r > 0.3 && r < 200.0 && (0..3).all(|i| a[i] < b[i] && sc[i] >= a[i] - 0.5 && sc[i] <= b[i] + 0.5 && b[i] - a[i] <= 2.2 * r + 0.5);
++            if sane {
++                ok.0 = self.put3(drw + 0x20, c) && self.put(drw + 0x2C, half) && self.put3(drw + 0x30, lo) && self.put3(drw + 0x40, hi);
++            }
++        }
++        let Some((dl, dh)) = dims else { return ok };
++        if arch < 0x1_0000 {
++            return ok;
++        }
++        let dc = mid(dl, dh);
++        for o in (0x20..0x200usize).step_by(4) {
++            if r3(arch + o).is_some_and(|v| near(v, dl, 0.002)) {
++                for g in [12usize, 16] {
++                    if r3(arch + o + g).is_some_and(|v| near(v, dh, 0.002)) {
++                        ok.1 = self.put3(arch + o, lo) && self.put3(arch + o + g, hi);
++                    }
++                }
++                break;
++            }
++        }
++        if ok.1 {
++            for o in (0x20..0x200usize).step_by(4) {
++                let (Some(v), Some(r)) = (r3(arch + o), rf(arch + o + 12)) else { continue };
++                let longest = (dh[0] - dl[0]).max(dh[1] - dl[1]).max(dh[2] - dl[2]);
++                if near(v, dc, 0.1) && r > 0.4 * longest && r < 1.2 * longest {
++                    let _ = self.put3(arch + o, c) && self.put(arch + o + 12, half);
++                    break;
++                }
++            }
++        }
++        ok
++    }
++
++    /// Puts every value back where ours is still in place.
++    pub fn restore(&mut self) {
++        for (p, old, ours) in self.saved.drain(..).rev() {
++            if viper::native_vehicle::is_writable(p, 4) {
++                // SAFETY: checked writable; only our own value is replaced.
++                unsafe {
++                    if core::ptr::read_unaligned(p as *const u32) == ours {
++                        core::ptr::write_unaligned(p as *mut u32, old);
++                    }
++                }
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod zenix_files {
++    use viper::glb::{CoordSystem, GlbAsset};
++    #[test]
++    fn zenix_models_load() {
++        let Ok(dir) = std::env::var("ZENIX_MODELS") else { return };
++        for f in ["zenix-yacht-0", "zenix-yacht-1", "zenix-yacht-2", "zenix-quai-jason", "zenix-foret-jason"] {
++            let b = std::fs::read(format!("{dir}/{f}.glb")).unwrap();
++            let a = GlbAsset::from_bytes_with_coords(&b, CoordSystem::GltfYUp).unwrap();
++            let t = std::fs::read(format!("{dir}/{f}.tex")).unwrap();
++            let (w, h) = (u32::from_le_bytes(t[..4].try_into().unwrap()), u32::from_le_bytes(t[4..8].try_into().unwrap()));
++            assert_eq!(t.len(), 8 + (w * h * 4) as usize);
++            assert_eq!(a.uvs.len(), a.positions.len());
++            assert!(a.uvs.iter().all(|u| u[0] >= -0.001 && u[0] <= 1.001 && u[1] >= -0.001 && u[1] <= 1.001), "{f}: uv outside the picture");
++            let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
++            for p in &a.positions { for k in 0..3 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]); } }
++            println!("{f}: {} verts {} tris, {} joints, {} material(s), {w}x{h}, {lo:.1?}..{hi:.1?}", a.positions.len(), a.indices.len() / 3, a.joint_names.len(), a.materials.len());
++        }
++    }
++}
+diff --git a/src/lib.rs b/src/lib.rs
+index 2a4432f..7c4e7c8 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -43,6 +43,7 @@ use viper::schedule::Flow;
+ use saved::SavedSwap;
+ use viper::{Blip, BlipType, Error, Game, Key, Mod, Model, Ped, Result, ScriptHandle, Vec3};
+ 
++mod big_bounds;
+ mod activity;
+ mod body_shape;
+ mod draw_spy;
+@@ -383,6 +384,7 @@ impl VehicleTest {
+     /// Puts back the mesh, shaders and textures, but only while the model is still resident:
+     /// a streamed-out model's memory may already be reused, and its texture slots are gone.
+     fn restore_all(&mut self) {
++        self.bounds.restore();
+         let live: Vec<usize> = self.swaps.iter().filter(|s| s.is_live()).map(|s| s.drawable()).collect();
+         let mut restored_bufs = Vec::new();
+         for &drw in &live {
+@@ -526,6 +528,12 @@ struct VehicleTest {
+     hidden: Vec<(usize, [u32; 4])>,
+     hide_paths: Vec<(usize, usize)>,
+     silenced: Vec<(usize, u64)>,
++    /// Zenix: `vehicle_model = "marquis"`: the model that carries the mesh (default: the Lazer).
++    carrier: Option<String>,
++    /// `vehicle_offset = "x,y,z"` (metres, vehicle space) and `vehicle_dims = "min x,y,z,max x,y,z"`.
++    offset: Option<[f32; 3]>,
++    dims: Option<([f32; 3], [f32; 3])>,
++    bounds: big_bounds::BigBounds,
+ }
+ 
+ /// Consecutive settled in-game frames required before auto-applying external `.glb` / `.vrm`
+@@ -930,12 +938,13 @@ impl FrontendState {
+                 if v.body_drawables.contains(&d) || viper::native_vehicle::drawable_bone_count(d) != v.base_bones {
+                     continue;
+                 }
+-                if viper::native_vehicle::drawable_lod0_verts(d) < 5000 {
++                if viper::native_vehicle::drawable_lod0_verts(d) < if v.carrier.is_some() { 500 } else { 5000 } {
+                     continue;
+                 }
+                 let opts = viper::native_vehicle::VehicleMeshOptions {
+                     collapse_lods: true,
+                     palette_uvs: !v.tex_sidecar,
++                    offset: v.offset.unwrap_or([0.0, 0.0, -1.95]),
+                     ..Default::default()
+                 };
+                 if !v.effects_logged {
+@@ -1009,6 +1018,16 @@ impl FrontendState {
+         if !v.probe_pending && v.glb.is_none() && v.swaps.is_empty() {
+             return;
+         }
++        if let (Some(name), true) = (v.carrier.as_ref(), v.lazer_models.is_empty()) {
++            match viper::native_vehicle::model_hash_from_name(name) {
++                Some(h) => v.lazer_models.push(h),
++                None => {
++                    viper::log!("zenix-mesh: FAILED model '{name}' has no hash in this game build");
++                    v.glb = None;
++                    return;
++                }
++            }
++        }
+         if v.lazer_models.is_empty() {
+             for m in g.vehicle_models() {
+                 let l = m.label().to_ascii_lowercase();
+@@ -1047,7 +1066,9 @@ impl FrontendState {
+             v.lazer_pos = Some((p, b));
+         }
+         let Some(lv) = lazer.as_vehicle() else { return };
+-        let _ = lv.set_invincible(true);
++        if v.carrier.is_none() {
++            let _ = lv.set_invincible(true);
++        }
+         if let Some((r, gg, b)) = v.tint {
+             let _ = lv.set_tint(r, gg, b);
+         }
+@@ -1176,7 +1197,7 @@ impl FrontendState {
+             }
+         }
+         if let Some(path) = v.glb.clone() {
+-            if v.installed_on == Some(lp) {
++            if v.installed_on == Some(lp) && !(v.carrier.is_some() && v.swaps.is_empty()) {
+                 return;
+             }
+             if v.extra_paths.is_empty()
+@@ -1194,7 +1215,12 @@ impl FrontendState {
+                 }
+             }
+             v.restore_all();
+-            let full = replace::resolve_glb_path(&path);
++            let levels: Vec<String> = path.split(',').map(|t| String::from(t.trim())).filter(|t| !t.is_empty()).collect();
++            let mut full = String::new();
++            let mut done = false;
++            for (li, level) in levels.iter().enumerate() {
++            let last = li + 1 == levels.len();
++            full = replace::resolve_glb_path(level);
+             let Ok(bytes) = model_file::read(&full, "vehicle glb") else {
+                 v.glb = None;
+                 return;
+@@ -1216,7 +1242,7 @@ impl FrontendState {
+                 let tw: Vec<u16> = tp.encode_utf16().collect();
+                 viper_rt::sys::file_attributes(&viper_rt::sys::WidePath::join(&[&tw], "")).is_some()
+             };
+-            let opts = viper::native_vehicle::VehicleMeshOptions { collapse_lods: true, palette_uvs: !v.tex_sidecar, ..Default::default() };
++            let opts = viper::native_vehicle::VehicleMeshOptions { collapse_lods: true, palette_uvs: !v.tex_sidecar, offset: v.offset.unwrap_or([0.0, 0.0, -1.95]), ..Default::default() };
+             v.swaps = if !v.abs_drawables.is_empty() {
+                 let mut out = Vec::new();
+                 v.body_drawables.clear();
+@@ -1269,7 +1295,31 @@ impl FrontendState {
+                 }
+                 out
+             };
++            if v.swaps.is_empty() && v.carrier.is_some() {
++                viper::log!("zenix-mesh: '{level}' does not fit '{}'", v.carrier.as_deref().unwrap_or(""));
++                if last {
++                    viper::log!("zenix-mesh: FAILED no level fits this vehicle");
++                    v.glb = None;
++                    return;
++                }
++                continue;
++            }
+             v.installed_on = Some(lp);
++            if let (Some(name), Some(&drw)) = (v.carrier.clone(), v.body_drawables.first()) {
++                let off = v.offset.unwrap_or([0.0; 3]);
++                let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
++                for p in &asset.positions {
++                    // glTF (Y up) -> vehicle space, as the installer does.
++                    let q = [-p[0] + off[0], p[2] + off[1], p[1] + off[2]];
++                    for a in 0..3 {
++                        lo[a] = lo[a].min(q[a]);
++                        hi[a] = hi[a].max(q[a]);
++                    }
++                }
++                let arch = v.lazer_models.first().map_or(0, |&h| viper_rt::engine::archetype_ptr(h));
++                let (d_ok, a_ok) = v.bounds.widen(drw, arch, lo, hi, v.dims);
++                viper::log!("zenix-mesh: INSTALLED '{level}' on '{name}' ({} hosts, {} tris, bounds {}/{})", v.swaps.first().map_or(0, |s| s.patched_ranges().len()), v.swaps.first().map_or(0, |s| s.tris), d_ok, a_ok);
++            }
+             let mut vbufs = Vec::new();
+             for &drw in &v.body_drawables {
+                 sga_flush::collect_drawable_buffers(drw, &mut vbufs);
+@@ -1281,6 +1331,12 @@ impl FrontendState {
+                 v.hide_alt_of(ft);
+             }
+             v.asset = Some(asset);
++            done = true;
++            break;
++            }
++            if !done {
++                return;
++            }
+             // Near the camera the vehicle draws a high-detail fragment instead; watch the draws.
+             draw_spy::WATCH.store(0, core::sync::atomic::Ordering::Relaxed);
+             match draw_spy::install() {
+@@ -4662,6 +4718,21 @@ fn apply_live_toml(s: &mut FrontendState, g: &Game<'_>, text: &str) {
+             s.veh.alias = viper::native_vehicle::AliasScan::new(a);
+         }
+     }
++    {
++        let floats = |t: Option<String>, n: usize| -> Option<Vec<f32>> {
++            let p: Vec<f32> = t?.trim().trim_matches('"').split(',').filter_map(|x| x.trim().parse().ok()).collect();
++            (p.len() == n).then_some(p)
++        };
++        let carrier = get("vehicle_model").map(|t| String::from(t.trim().trim_matches('"'))).filter(|t| !t.is_empty());
++        if carrier != s.veh.carrier {
++            s.veh.restore_all();
++            s.veh.lazer_models.clear();
++            s.veh.glb = None;
++            s.veh.carrier = carrier;
++        }
++        s.veh.offset = floats(get("vehicle_offset").map(String::from), 3).map(|p| [p[0], p[1], p[2]]);
++        s.veh.dims = floats(get("vehicle_dims").map(String::from), 6).map(|p| ([p[0], p[1], p[2]], [p[3], p[4], p[5]]));
++    }
+     if let Some(v) = get("vehicle_glb") {
+         let v = v.trim().trim_matches('"');
+         let new = (!v.is_empty() && v != "off").then(|| alloc::string::String::from(v.trim_start_matches("glb:")));

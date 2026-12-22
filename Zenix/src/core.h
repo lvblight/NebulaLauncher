@@ -433,6 +433,7 @@ namespace peds {
 std::string nameOf(uint64_t key);  // model name if it's in the lists, else "0x..."
 }  // namespace peds
 namespace weapons {
+void equipRatnikAk(); // the Kozlov KZ-59 loadout, for the Forest Recon outfit
 void equipDeltaM4();  // the real in-game Duke 556 loadout used with the external operator outfit
 }  // namespace weapons
 // Speedometer: the speed of the vehicle you're in, on screen (speedometer.cpp).

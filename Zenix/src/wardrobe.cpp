@@ -3025,84 +3025,40 @@ void applyTacticalPreset(size_t preset) {
     });
 }
 
-// The external 3D operator is loaded by the bundled VIper Model Replacement mod. Zenix only
-// changes that mod's documented live-reload TOML rule; it never edits GTA's archives or pretends
-// that native wardrobe items are imported meshes.
-bool applyExternalOperator() {
-    const std::wstring mods = util::moduleDir();
-    std::wstring engine = mods;
-    while (!engine.empty() && (engine.back() == L'\\' || engine.back() == L'/')) engine.pop_back();
-    const size_t slash = engine.find_last_of(L"\\/");
-    if (slash == std::wstring::npos) return util::notify("Zenix cannot find the engine folder"), false;
-    engine.resize(slash);
-    const std::wstring host = mods + L"VODKA-VIper.dll";
-    const std::wstring plugin = engine + L"\\viper\\mods\\Zenix\\viper_model_replacement.dll";
-    const std::wstring jasonAsset = mods + L"models\\zenix-operator-jason.glb";
-    const std::wstring luciaAsset = mods + L"models\\zenix-operator-lucia.glb";
-    if (!util::fileExists(host) || !util::fileExists(plugin) ||
-        !util::fileExists(jasonAsset) || !util::fileExists(luciaAsset)) {
-        util::notify("3D operator files are missing. Reinstall Zenix's external model pack.");
-        util::log("wardrobe: external operators unavailable (host=%d plugin=%d jason=%d lucia=%d)",
-                  int(util::fileExists(host)), int(util::fileExists(plugin)),
-                  int(util::fileExists(jasonAsset)), int(util::fileExists(luciaAsset)));
-        return false;
-    }
-
-    const std::wstring config = mods + L"viper_model_replacement.toml";
-    const std::vector<std::string> old = util::readLines(config);
-    std::vector<std::string> lines;
-    lines.reserve(old.size() + 8);
-    bool inMod = false, foundMod = false, rules = false, enabled = false, native = false, remember = false;
-    auto addMissing = [&] {
-        if (!rules) lines.push_back("rules = \"jason->glb:zenix-operator-jason.glb, lucia->glb:zenix-operator-lucia.glb\""), rules = true;
-        if (!enabled) lines.push_back("enabled = true"), enabled = true;
-        if (!native) lines.push_back("native_mesh = true"), native = true;
-        if (!remember) lines.push_back("remember = false"), remember = true;
+// The 3D outfits are loaded by the bundled VIper Model Replacement mod. Zenix only changes that mod's documented
+// live-reload TOML rule; it never edits GTA's archives or pretends that native wardrobe items are imported meshes.
+struct Outfit3D {
+    const char* label;
+    const char* desc;
+    const char* rules;
+    std::vector<std::wstring> files;
+    void (*weapon)();
+    const char* newIn;
+};
+const std::vector<Outfit3D>& outfits3D() {
+    static const std::vector<Outfit3D> list = {
+        {"Quay Guard (Jason, 3D)", "Jason only: grey knit beanie, neck gaiter, multicam uniform, plate carrier with the red V shield, and a tan scoped rifle slung on the chest. You also get the Duke 556 to shoot with.",
+         "\"jason->glb:zenix-quai-jason.glb\"", {L"zenix-quai-jason.glb", L"zenix-quai-jason.tex"}, &weapons::equipDeltaM4, "1.25.0"},
+        {"Forest Recon (Jason, 3D)", "Jason only: camo helmet with raised night vision, headset and mic, dark glasses, tan balaclava, tan carrier, tricolour patches, grey gloves, light sticks on the thigh, knee straps, and a black rifle slung on the chest.",
+         "\"jason->glb:zenix-foret-jason.glb\"", {L"zenix-foret-jason.glb", L"zenix-foret-jason.tex"}, &weapons::equipRatnikAk, "1.25.0"},
+        {"Zenix 3D Operators (Jason + Lucia)", "The first uniforms, for both. You also get the Duke 556, which uses GTA's own weapon pose and animation.",
+         "\"jason->glb:zenix-operator-jason.glb, lucia->glb:zenix-operator-lucia.glb\"", {L"zenix-operator-jason.glb", L"zenix-operator-lucia.glb"}, &weapons::equipDeltaM4, "1.17.10"},
     };
-    for (const std::string& line : old) {
-        const std::string trimmed = util::trim(line);
-        if (trimmed.size() >= 2 && trimmed.front() == '[' && trimmed.back() == ']') {
-            if (inMod) addMissing();
-            inMod = util::lower(trimmed.substr(1, trimmed.size() - 2)) == "mod";
-            foundMod = foundMod || inMod;
-            lines.push_back(line);
-            continue;
-        }
-        if (inMod) {
-            const size_t eq = trimmed.find('=');
-            if (eq != std::string::npos) {
-                const std::string key = util::lower(util::trim(trimmed.substr(0, eq)));
-                if (key == "rules") {
-                    lines.push_back("rules = \"jason->glb:zenix-operator-jason.glb, lucia->glb:zenix-operator-lucia.glb\"");
-                    rules = true;
-                    continue;
-                }
-                if (key == "enabled") { lines.push_back("enabled = true"); enabled = true; continue; }
-                if (key == "native_mesh") { lines.push_back("native_mesh = true"); native = true; continue; }
-                if (key == "remember") { lines.push_back("remember = false"); remember = true; continue; }
-            }
-        }
-        lines.push_back(line);
-    }
-    if (inMod) addMissing();
-    if (!foundMod) {
-        if (!lines.empty() && !lines.back().empty()) lines.emplace_back();
-        lines.push_back("[mod]");
-        inMod = true;
-        rules = enabled = native = remember = false;
-        addMissing();
-    }
-    std::string text;
-    for (const std::string& line : lines) text += line + "\r\n";
-    if (!util::writeFile(config, text)) {
-        util::notify("Could not apply the 3D operator model");
-        return false;
-    }
-    util::log("wardrobe: external 3D operators requested: %s; %s", util::toUtf8(jasonAsset).c_str(),
-              util::toUtf8(luciaAsset).c_str());
-    util::notify("Zenix 3D operators queued for Jason and Lucia. The model loader applies them live.");
-    weapons::equipDeltaM4();  // a native, animated weapon; the character GLB carries no static rifle
+    return list;
+}
+bool wear3D(const Outfit3D& o) {
+    if (!meshhost::ready(o.files)) return util::notify("3D outfit files are missing. Reinstall Zenix's 3D models."), false;
+    if (!meshhost::set({{"enabled", "true"}, {"native_mesh", "true"}, {"remember", "false"}, {"rules", o.rules}}))
+        return util::notify("Could not apply the 3D outfit"), false;
+    util::log("wardrobe: 3D outfit requested: %s, rules %s", o.label, o.rules);
+    util::notify(i18n::tr("%s: on in a few seconds").c_str(), i18n::tr(o.label).c_str());
+    if (o.weapon) o.weapon();  // a native, animated weapon: a slung rifle is part of the outfit and can't fire
     return true;
+}
+void remove3D() {
+    meshhost::set({{"enabled", "false"}});  // the rule stays: without one the loader would take every passer-by
+    util::log("wardrobe: 3D outfits off");
+    util::notify("3D outfit off");
 }
 }  // namespace
 
@@ -3202,10 +3158,9 @@ int buildMenu() {
     ui::get(g_tacticalMenu).rebuild = [](ui::Menu& m) {
         reload();
         header(m);
-        m.action("Zenix 3D Operators (Jason + Lucia)",
-                 "Load both external rigged uniforms and gear through VIper Model Replacement, then equip the Duke 556 in game so it uses GTA's proper weapon pose and animation. These are real .glb outfits, not wardrobe clothing.",
-                 [] { applyExternalOperator(); })
-            .markNew("1.17.10");
+        for (const Outfit3D& o : outfits3D())
+            m.action(o.label, o.desc, [&o] { wear3D(o); }).exp().markNew(o.newIn);
+        m.action("Take the 3D Outfit Off", "Jason and Lucia get their own body and clothes back.", [] { remove3D(); }).markNew("1.25.0");
         for (size_t i = 0; i < std::size(kTacticalPresets); ++i) {
             const size_t preset = i;
             const std::string name = kTacticalPresets[i].name;

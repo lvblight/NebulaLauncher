@@ -136,6 +136,7 @@ void buildMenus() {
     ui::get(spawnerM)
         .link("Vehicle Spawner", vspawner, "Every vehicle in the game by category, police, coast guard, military and taxi versions, "
               "no trackers, spawn inside, despawn previous, placement.")
+        .link("Yacht", yacht::buildMenu(), "Zenix's own 72 m yacht: walk its decks, land a helicopter, swim in its pool, take the helm.")
         .link("Ped Spawner", peds::spawnerMenu(), "Any ped in front of you: story characters, police, gangs, animals, by "
               "category or by name, and dressed as you like.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.");
@@ -267,6 +268,7 @@ void uiMain() {
             PERF("updates::tick", updates::tick(now));
             PERF("weapons::tick", weapons::tick(now));
             PERF("vehicles::tick", vehicles::tick(now));
+            PERF("yacht::tick", yacht::tick(now));
             PERF("soundmod::tick", soundmod::tick(now));
             PERF("wardrobe::tick", wardrobe::tick(now));
             PERF("teleport::tick", teleport::tick(now));

@@ -685,6 +685,7 @@ void onShotImpl() {
 }  // namespace
 
 void equipDeltaM4() { apply(preset(4), true); }
+void equipRatnikAk() { apply(preset(5), true); }
 
 void testImpact(int mode) {
     int keep = g_impact;
