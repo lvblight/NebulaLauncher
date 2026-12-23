@@ -823,7 +823,7 @@ function Get-EngineChoices {
             $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256 -ErrorAction Stop).Hash
             # A file that is not the one that was put there is never offered.
             if ($hash -ine [string]$about.sha256) { Write-NebulaLog ('Moteur ignoré, empreinte différente : ' + $dir.Name); continue }
-            [pscustomobject]@{ Id=$dir.Name; Name=[string]$about.name; Version=[string]$about.version; Note=[string]$about.note; Folder=$dir.FullName; Hash=$hash; Active=($hash -eq $live) }
+            [pscustomobject]@{ Id=$dir.Name; Name=[string]$about.name; Version=[string]$about.version; Note=[string]$about.note; Env=@($about.env); Folder=$dir.FullName; Hash=$hash; Active=($hash -eq $live) }
         } catch { Write-NebulaLog ('Moteur illisible : ' + $dir.Name + ' : ' + $_.Exception.Message) }
     }
     return @($found | Sort-Object Name)
@@ -856,6 +856,21 @@ function Set-ActiveEngine([string]$Id) {
         Remove-Item -LiteralPath $next -Force -ErrorAction SilentlyContinue
         Message ('Le moteur n''a pas été changé : ' + $_.Exception.Message) 'Moteur' 'Error'; return $false
     }
+}
+
+# Nebula's protections for an engine built by others: switches that engine documents, listed in its engine.json as
+# "env" and sent at launch only. An entry can be limited to RTX series ("rtx": [20,30,40]).
+function Get-EngineProtections([string]$GpuName) {
+    $out = [ordered]@{}
+    $active = @(Get-EngineChoices | Where-Object Active)[0]
+    if ($null -eq $active) { return $out }
+    $series = $(if ($GpuName -match '(?i)\bRTX\s*(20|30|40|50)\d\d') { [int]$Matches[1] } else { 0 })
+    foreach ($entry in @($active.Env)) {
+        if ($null -eq $entry -or [string]$entry.name -notmatch '^LARP_[A-Z0-9_]+$') { continue }
+        if ($null -ne $entry.rtx -and @($entry.rtx) -notcontains $series) { continue }
+        $out[[string]$entry.name] = [string]$entry.value
+    }
+    return $out
 }
 
 function New-EnginePicker {
@@ -4485,6 +4500,8 @@ function Start-GameDirect {
     foreach($key in $legacy.Environment.Keys){ $environment[$key]=[string]$legacy.Environment[$key] }
     if($legacy.Rt -eq 'off' -and [string]$launch.rt -ne 'off' -and [string]$ini.ray_tracing -eq 'off'){ $environment['LARP_RT']='off' }
     if($legacy.Notes.Count -gt 0){ Write-NebulaLog ('Conversion Nebula au lancement : ' + ($legacy.Notes -join ' | ')) }
+    $guards=Get-EngineProtections ([string]$script:HardwareProfile.GpuName)
+    foreach($key in $guards.Keys){ if($null -eq $environment[$key] -and $null -eq [Environment]::GetEnvironmentVariable($key,'Process')){ $environment[$key]=$guards[$key]; Write-NebulaLog ('Protection Nebula ajoutée au moteur : ' + $key + '=' + $guards[$key]) } }
     $oldEnvironment=@{}
     foreach($key in $environment.Keys) {
         $oldEnvironment[$key]=[Environment]::GetEnvironmentVariable($key,'Process')

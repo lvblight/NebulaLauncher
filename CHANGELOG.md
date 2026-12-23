@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.34.1 — Nebula sur la base Vodka 0.9.1
+
+- Le moteur Vodka 0.9.1 reçoit la protection de Nebula contre les pertes de carte graphique (RTX 20, 30 et 40).
+- Les protections de mémoire pour les cartes de 8 Go restent propres à Nebula Engine 0.21.2.
+- Pas encore essayé en jeu.
+
 ## 1.34.0 — choisis ton moteur
 
 - Page Moteurs : passe de Nebula Engine à Vodka 0.9.1 et retour, en un clic. Réglages, mods et sauvegardes restent les mêmes.
