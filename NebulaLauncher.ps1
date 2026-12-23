@@ -768,9 +768,9 @@ function Update-VodkaInPlace {
     $asset = @($r.assets | Where-Object name -EQ 'vodka-win64.zip' | Select-Object -First 1)[0]
     if ($tag -notmatch '^v\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$' -or -not $asset -or [string]$asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$' -or [string]$asset.browser_download_url -notmatch '^https://github\.com/lvblight/NebulaEngine/releases/download/') { Message 'La release Nebula Engine ne fournit pas d''archive Windows vérifiable; rien n''est changé.' 'Mise à jour Nebula Engine' 'Warning'; return }
     $sha = $Matches[1]
-    if ((Compare-VodkaVersion $tag $script:VodkaVersion) -le 0) { Message ('Nebula Engine ' + $script:VodkaVersion + ' est déjà la dernière version publiée.') 'Mise à jour Nebula Engine' 'Information'; return }
+    if ((Compare-VodkaVersion $tag $script:VodkaVersion) -le 0) { Message ('' + $script:EngineName + ' ' + $script:VodkaVersion + ' est déjà la dernière version publiée.') 'Mise à jour Nebula Engine' 'Information'; return }
     $root = $script:CoreRoot
-    $answer = [System.Windows.MessageBox]::Show($script:Window,('Mettre à jour Nebula Engine ' + $script:VodkaVersion + ' → ' + $tag + ' (~' + [Math]::Round([double]$asset.size / 1MB) + ' Mo) dans :' + [Environment]::NewLine + $root + [Environment]::NewLine + [Environment]::NewLine + 'Nebula vérifie le SHA-256 publié par GitHub et sauvegarde les anciens fichiers avant remplacement. Les mods, caches, sauvegardes et réglages restent en place.'),'Mise à jour Nebula Engine',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
+    $answer = [System.Windows.MessageBox]::Show($script:Window,('Mettre à jour ' + $script:EngineName + ' ' + $script:VodkaVersion + ' → ' + $tag + ' (~' + [Math]::Round([double]$asset.size / 1MB) + ' Mo) dans :' + [Environment]::NewLine + $root + [Environment]::NewLine + [Environment]::NewLine + 'Nebula vérifie le SHA-256 publié par GitHub et sauvegarde les anciens fichiers avant remplacement. Les mods, caches, sauvegardes et réglages restent en place.'),'Mise à jour Nebula Engine',[System.Windows.MessageBoxButton]::YesNo,[System.Windows.MessageBoxImage]::Question)
     if ($answer -ne [System.Windows.MessageBoxResult]::Yes) { return }
     $worker = {
         param($Url,$Sha,$Root,$Tag)
@@ -808,7 +808,81 @@ function Update-VodkaInPlace {
     Message ('Mise à jour vers Nebula Engine ' + $tag + ' lancée en arrière-plan. Ne lance pas le jeu avant la fin; Nebula te prévient.') 'Mise à jour Nebula Engine' 'Information'
 }
 
+# Engines kept side by side: <engine folder>\engines\<id>\ holds engine.json {name, version, note}, vodka.exe and the
+# shader-replace files that go with it. The one in use is always <engine folder>\vodka.exe, told by its SHA-256, so
+# paths, mods, caches and the user's settings stay the same whichever engine runs.
+function Get-EngineChoices {
+    $root = Join-Path $script:CoreRoot 'engines'
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) { return @() }
+    $live = $null; try { $live = (Get-FileHash -LiteralPath $script:CorePath -Algorithm SHA256 -ErrorAction Stop).Hash } catch { }
+    $found = foreach ($dir in Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue) {
+        $exe = Join-Path $dir.FullName 'vodka.exe'; $card = Join-Path $dir.FullName 'engine.json'
+        if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or -not (Test-Path -LiteralPath $card -PathType Leaf)) { continue }
+        try {
+            $about = Get-Content -LiteralPath $card -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256 -ErrorAction Stop).Hash
+            # A file that is not the one that was put there is never offered.
+            if ($hash -ine [string]$about.sha256) { Write-NebulaLog ('Moteur ignoré, empreinte différente : ' + $dir.Name); continue }
+            [pscustomobject]@{ Id=$dir.Name; Name=[string]$about.name; Version=[string]$about.version; Note=[string]$about.note; Folder=$dir.FullName; Hash=$hash; Active=($hash -eq $live) }
+        } catch { Write-NebulaLog ('Moteur illisible : ' + $dir.Name + ' : ' + $_.Exception.Message) }
+    }
+    return @($found | Sort-Object Name)
+}
+
+function Set-ActiveEngine([string]$Id) {
+    if ((Get-GameProcess).Count -gt 0) { Message 'Ferme le jeu avant de changer de moteur.' 'Moteur' 'Warning'; return $false }
+    $choices = @(Get-EngineChoices); $pick = $choices | Where-Object Id -EQ $Id | Select-Object -First 1
+    if ($null -eq $pick) { Message 'Ce moteur est introuvable ou son fichier a changé.' 'Moteur' 'Error'; return $false }
+    if ($pick.Active) { return $true }
+    # The engine in use must have its own copy, or it would be lost.
+    if (@($choices | Where-Object Active).Count -eq 0) { Message 'Le moteur actuel n''a pas de copie dans le dossier « engines ». Rien n''a été changé.' 'Moteur' 'Error'; return $false }
+    $next = $script:CorePath + '.next'
+    try {
+        Copy-Item -LiteralPath (Join-Path $pick.Folder 'vodka.exe') -Destination $next -Force -ErrorAction Stop
+        if ((Get-FileHash -LiteralPath $next -Algorithm SHA256 -ErrorAction Stop).Hash -ne $pick.Hash) { throw 'copie incomplète' }
+        $shaders = Join-Path $pick.Folder 'shader-replace'; $target = Join-Path $script:CoreRoot 'shader-replace'
+        if (Test-Path -LiteralPath $shaders -PathType Container) { foreach ($f in Get-ChildItem -LiteralPath $shaders -File) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $target $f.Name) -Force -ErrorAction Stop } }
+        Move-Item -LiteralPath $next -Destination $script:CorePath -Force -ErrorAction Stop
+        $before = ConvertTo-UiCase ($script:EngineName + ' ' + $script:VodkaVersion)
+        $script:VodkaVersion = Get-VodkaVersion; $script:VodkaLatest = $null
+        if ($null -ne $script:Window) {
+            $foot = $script:Window.FindName('FooterFacts')
+            if ($null -ne $foot -and $foot.Text.StartsWith($before)) { $foot.Text = (ConvertTo-UiCase ($script:EngineName + ' ' + $script:VodkaVersion)) + $foot.Text.Substring($before.Length) }
+            Update-LauncherState
+        }
+        Write-NebulaLog ('Moteur choisi : ' + $pick.Name + ' ' + $pick.Version)
+        return $true
+    } catch {
+        Remove-Item -LiteralPath $next -Force -ErrorAction SilentlyContinue
+        Message ('Le moteur n''a pas été changé : ' + $_.Exception.Message) 'Moteur' 'Error'; return $false
+    }
+}
+
+function New-EnginePicker {
+    $choices = @(Get-EngineChoices); if ($choices.Count -lt 2) { return $null }
+    $grid = New-Object System.Windows.Controls.Primitives.UniformGrid; $grid.Columns = [Math]::Min(3,$choices.Count); $grid.Margin = [System.Windows.Thickness]::new(0,20,0,0)
+    foreach ($c in $choices) {
+        $card = New-Object System.Windows.Controls.Border; $card.CornerRadius = [System.Windows.CornerRadius]::new(16); $card.Padding = [System.Windows.Thickness]::new(20,16,20,14); $card.Margin = [System.Windows.Thickness]::new(0,0,14,0)
+        $card.Background = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(150,24,22,40)); $card.BorderThickness = [System.Windows.Thickness]::new(1)
+        $card.BorderBrush = [System.Windows.Media.SolidColorBrush]::new($(if ($c.Active) { [System.Windows.Media.Color]::FromArgb(220,168,121,255) } else { [System.Windows.Media.Color]::FromArgb(40,255,255,255) }))
+        $body = New-Object System.Windows.Controls.StackPanel
+        [void]$body.Children.Add((Txt-Display ($c.Name + ' ' + $c.Version) 22))
+        $note = Txt $c.Note 12.5 '#A0ADBF'; $note.TextWrapping = 'Wrap'; $note.Margin = [System.Windows.Thickness]::new(0,4,0,6); [void]$body.Children.Add($note)
+        if ($c.Active) { $on = Txt 'Utilisé en ce moment' 13 '#C4B0FF' 'SemiBold'; $on.Margin = [System.Windows.Thickness]::new(0,14,0,8); [void]$body.Children.Add($on) }
+        else {
+            $engineId = [string]$c.Id
+            $use = Button 'Utiliser ce moteur' ({ if (Set-ActiveEngine $engineId) { Set-Page 'engines' } }.GetNewClosure())
+            [void]$body.Children.Add($use)
+        }
+        $card.Child = $body; [void]$grid.Children.Add($card)
+    }
+    return $grid
+}
+
 function Get-VodkaVersion {
+    $script:EngineName = 'Nebula Engine'
+    $active = @(Get-EngineChoices | Where-Object Active)[0]
+    if ($null -ne $active) { $script:EngineName = $active.Name; return $active.Version }
     $changelog=Join-Path $script:CoreRoot 'CHANGELOG.md'
     if(Test-Path -LiteralPath $changelog){$first=Get-Content -LiteralPath $changelog -TotalCount 8 | Where-Object {$_ -match '^##\s+\d+\.\d+\.\d+'} | Select-Object -First 1;if($first -match '^##\s+(\d+\.\d+\.\d+)') {return $Matches[1]}}
     return 'inconnue'
@@ -1501,9 +1575,9 @@ function Get-NeuralRenderingState {
         return [pscustomobject]@{ Ready=$false; Hint='RTX 50 : il manque dlss\nvngx_dlssnr.dll (signé NVIDIA) : bouton ci-dessous, empreinte vérifiée.' }
     }
     if ($version -lt [version]'0.7.3') { return [pscustomobject]@{ Ready=$false; Hint='Sur RTX 20/30/40, il faut Nebula Engine 0.7.3 ou plus récent.' } }
-    if ($driver -gt 0 -and $driver -lt 610.88) { return [pscustomobject]@{ Ready=$false; Hint=(('Pilote NVIDIA {0:0.00} : Nebula Engine ' + $script:VodkaVersion + ' demande 610.88 ou plus récent pour les RTX 20/30/40.') -f $driver) } }
-    if (Test-Path -LiteralPath $compat) { return [pscustomobject]@{ Ready=$true; Hint=('RTX 20/30/40 via le chargeur openNR de Nebula Engine ' + $script:VodkaVersion + ' (empreinte fixée par Nebula Engine). ' + $about) } }
-    return [pscustomobject]@{ Ready=$false; Hint='Ta carte et ton pilote sont compatibles (Nebula Engine ' + $script:VodkaVersion + '). Il manque dlss-nr-compat\nvngx_dlssnr.dll : bouton ci-dessous (archive de 711 Mo, empreintes fixées par Nebula Engine vérifiées).' }
+    if ($driver -gt 0 -and $driver -lt 610.88) { return [pscustomobject]@{ Ready=$false; Hint=(('Pilote NVIDIA {0:0.00} : ' + $script:EngineName + ' ' + $script:VodkaVersion + ' demande 610.88 ou plus récent pour les RTX 20/30/40.') -f $driver) } }
+    if (Test-Path -LiteralPath $compat) { return [pscustomobject]@{ Ready=$true; Hint=('RTX 20/30/40 via le chargeur openNR de ' + $script:EngineName + ' ' + $script:VodkaVersion + ' (empreinte fixée par Nebula Engine). ' + $about) } }
+    return [pscustomobject]@{ Ready=$false; Hint='Ta carte et ton pilote sont compatibles (' + $script:EngineName + ' ' + $script:VodkaVersion + '). Il manque dlss-nr-compat\nvngx_dlssnr.dll : bouton ci-dessous (archive de 711 Mo, empreintes fixées par Nebula Engine vérifiées).' }
 }
 
 # The output size sent to VODKA. With Ultrawide on, never more than the screen: VODKA still set the title to a saved
@@ -1638,7 +1712,7 @@ function Update-LauncherState {
     $running = @(Get-GameProcess | Where-Object { $_.ProcessName -ne 'vodka-launcher' }).Count -gt 0
     try { Set-NebulaCardUse $running } catch { }
     $state = if ($running) { 'jeu en cours' } else { 'prêt à jouer' }
-    $w.FindName('HeaderState').Text = 'Nebula Engine ' + $script:VodkaVersion + '  ·  ' + $state
+    $w.FindName('HeaderState').Text = '' + $script:EngineName + ' ' + $script:VodkaVersion + '  ·  ' + $state
     $w.FindName('SideState').Text = $(if ($running) { 'Jeu en cours' } else { 'Jeu fermé' })
 }
 
@@ -1646,7 +1720,7 @@ function Initialize-LauncherState {
     $w = $script:Window
     $hw = $script:HardwareProfile
     $facts = New-Object System.Collections.Generic.List[string]
-    $facts.Add('Nebula Engine ' + $script:VodkaVersion)
+    $facts.Add('' + $script:EngineName + ' ' + $script:VodkaVersion)
     if ($script:LightUi) { $facts.Add('MODE LÉGER (' + $script:LightUiReason + ')') }
     try {
         $zen = Join-Path $script:ModsRoot 'Zenix.asi'
@@ -2456,7 +2530,7 @@ function Get-VramFit([hashtable]$Override = @{}) {
     if ($nvidia -and $up -ne 'off' -and (& $get 'frame_warp' 'default') -eq 'on' -and ($fg -eq 0 -or (& $get 'frame_generator' 'default') -in @('default','dlss'))) { & $add 'frame_warp' 'Reflex 2 Frame Warp' 25 'experimental' }
     if ($dlss) { & $add 'upscaler_mode' ('Mode DLSS ' + $eff) $(switch ($eff) { 'quality' { 15 } 'ultra quality' { 30 } 'native' { 45 } default { 0 } }) 'feature' }
     # Measured: what the card really held in the last session beyond VODKA's own estimate for it (textures, the world).
-    $source = 'modèle Nebula Engine ' + $script:VodkaVersion + ' (mesure à la prochaine partie)'
+    $source = 'modèle ' + $script:EngineName + ' ' + $script:VodkaVersion + ' (mesure à la prochaine partie)'
     $m = Get-MeasuredVram
     if ($null -ne $m) {
         $tex = & $get 'texture_detail' 'default'; if ($tex -eq 'default') { $tex = 'full' }
@@ -2469,7 +2543,7 @@ function Get-VramFit([hashtable]$Override = @{}) {
         }
         $gap = [Math]::Min(250,[Math]::Max(0,$gap))
         & $add 'measured' ('Mesuré en plus (textures ' + $tex + ')') $gap 'measured'
-        $source = 'modèle Nebula Engine ' + $script:VodkaVersion + ' + ta partie du ' + $m.When.ToString('dd/MM HH:mm') + ' (' + $m.CardMb + ' Mo mesurés)'
+        $source = 'modèle ' + $script:EngineName + ' ' + $script:VodkaVersion + ' + ta partie du ' + $m.When.ToString('dd/MM HH:mm') + ' (' + $m.CardMb + ' Mo mesurés)'
     }
     $estimate = 0; foreach ($s in $segs) { $estimate += $s.Cost }
     $total = [int][Math]::Round([double]$hw.VramGb * 100)
@@ -2921,10 +2995,13 @@ function Page-Engines {
     $top=New-Object System.Windows.Controls.DockPanel; $top.Margin=[System.Windows.Thickness]::new(0,0,14,0)
     $acts=New-Object System.Windows.Controls.StackPanel; $acts.Orientation='Horizontal'; $acts.VerticalAlignment='Center'
     [void]$acts.Children.Add((Button 'Réglages' { Set-Page 'graphics' })); [System.Windows.Controls.DockPanel]::SetDock($acts,'Right'); [void]$top.Children.Add($acts)
-    $names=New-Object System.Windows.Controls.StackPanel; [void]$names.Children.Add((Txt-Display 'Nebula Engine' 44))
-    [void]$names.Children.Add((Txt ('Version ' + [string]$script:VodkaVersion + '. Un seul moteur, avec le meilleur des cinq autres dedans.') 14 '#A0ADBF'))
+    $names=New-Object System.Windows.Controls.StackPanel; [void]$names.Children.Add((Txt-Display 'Moteurs' 44))
+    [void]$names.Children.Add((Txt ('En service : ' + $script:EngineName + ' ' + [string]$script:VodkaVersion + '. Tes réglages, tes mods et tes sauvegardes restent les mêmes avec chaque moteur.') 14 '#A0ADBF'))
     if ([string]$script:VodkaVersion -like '0.8.*') { [void]$names.Children.Add((Txt 'Tu as la version stable. Le schéma montre la version 0.18, encore en essai : ne change rien si ton jeu tourne bien.' 12.5 '#A0ADBF')) }
-    [void]$top.Children.Add($names); [void]$script:Stack.Children.Add($top); [void]$script:Stack.Children.Add((New-EngineOrbit))
+    [void]$top.Children.Add($names); [void]$script:Stack.Children.Add($top)
+    $picker = New-EnginePicker; if ($null -ne $picker) { [void]$script:Stack.Children.Add($picker) }
+    $inside = Txt 'Ce que contient Nebula Engine' 15 '#E5EDF5' 'SemiBold'; $inside.Margin = [System.Windows.Thickness]::new(0,26,0,0); [void]$script:Stack.Children.Add($inside)
+    [void]$script:Stack.Children.Add((New-EngineOrbit))
 }
 
 # A thin headline (hero, page titles, large figures).
@@ -3119,7 +3196,7 @@ function Page-Home {
         $warn=Panel 18; $w=New-Object System.Windows.Controls.StackPanel
         [void]$w.Children.Add((Txt 'NEBULA CONVERTIT CE QUE Nebula Engine IGNORERAIT' 13 '#FFD18D' 'Bold'))
         if ($legacyPlan.Notes.Count -gt 0) {
-            [void]$w.Children.Add((Txt ('Ton settings.ini contient des valeurs d''une ancienne couche que Nebula Engine ' + $script:VodkaVersion + ' ne lit pas. Au lancement, Nebula leur applique déjà l''équivalent qui marche (sans modifier le fichier). « Convertir » les écrit pour de bon, avec une copie de sécurité :') 11 '#E9D8B8'))
+            [void]$w.Children.Add((Txt ('Ton settings.ini contient des valeurs d''une ancienne couche que ' + $script:EngineName + ' ' + $script:VodkaVersion + ' ne lit pas. Au lancement, Nebula leur applique déjà l''équivalent qui marche (sans modifier le fichier). « Convertir » les écrit pour de bon, avec une copie de sécurité :') 11 '#E9D8B8'))
             [void]$w.Children.Add((Txt ('• ' + ($legacyPlan.Notes -join ([Environment]::NewLine + '• '))) 11 '#F3F6FA'))
             $convert=Button 'CONVERTIR DANS LE FICHIER' { Convert-LegacyVodkaSettings } $true; $convert.Margin=[System.Windows.Thickness]::new(0,10,0,0); $convert.HorizontalAlignment='Left'; [void]$w.Children.Add($convert)
         } elseif ($homeInvalid.Count -gt 0) { [void]$w.Children.Add((Txt ('Valeurs refusées par Nebula Engine : ' + (($homeInvalid | Select-Object -First 4) -join ' • ') + '. Ouvre Réglages graphiques puis Appliquer pour les remplacer.') 11 '#E9D8B8')) }
@@ -3674,7 +3751,7 @@ function Get-EmberSwitchTemplate {
 }
 
 function Page-Graphics {
-    [void]$script:Stack.Children.Add((Header 'CONFIGURATION / PRÉSETS' 'Image & performances' ('Chaque option ci-dessous est lue par le moteur Nebula Engine ' + $script:VodkaVersion + '. Rien n''est écrit avant « Appliquer », et une copie de sécurité est faite à chaque fois.')))
+    [void]$script:Stack.Children.Add((Header 'CONFIGURATION / PRÉSETS' 'Image & performances' ('Chaque option ci-dessous est lue par le moteur ' + $script:EngineName + ' ' + $script:VodkaVersion + '. Rien n''est écrit avant « Appliquer », et une copie de sécurité est faite à chaque fois.')))
 
     # Status first: what the game really uses right now, and what it ignores.
     $invalid = Get-InvalidVodkaSettings
@@ -3686,7 +3763,7 @@ function Page-Graphics {
         if ([string]$script:Ini.upscaler -and -not (Test-VodkaValue 'upscaler' ([string]$script:Ini.upscaler))) { [void]$stateBody.Children.Add((Txt ('Avant Nebula 1.3.8, le DLSS / FSR n''était donc pas actif. Maintenant Nebula lance le jeu avec l''équivalent valide, déjà sélectionné ci-dessous (' + [string](Get-LegacyConversion $script:Ini).Edits.upscaler + ') : « Appliquer » ou « Convertir » sur l''accueil l''écrit dans le fichier.') 10 '#FFD18D' 'SemiBold')) }
     } else {
         [void]$stateBody.Children.Add((Txt 'FICHIER DE RÉGLAGES VALIDE' 12 '#6FE0C8' 'Bold'))
-        [void]$stateBody.Children.Add((Txt ('Toutes les valeurs du fichier sont acceptées par Nebula Engine ' + $script:VodkaVersion + '.') 10 '#B2BECE'))
+        [void]$stateBody.Children.Add((Txt ('Toutes les valeurs du fichier sont acceptées par ' + $script:EngineName + ' ' + $script:VodkaVersion + '.') 10 '#B2BECE'))
     }
     [void]$stateBody.Children.Add((Txt ('Fichier lu par le jeu quand Nebula le lance : ' + $script:SettingsPath) 9 '#7F8DA2'))
     if ($script:DataDirDiverges) { [void]$stateBody.Children.Add((Txt ('Attention : le launcher Nebula Engine officiel utilise un autre dossier (' + $script:VodkaLauncherDataDir + '). Voir Outils > Dossier de données.') 10 '#FFD18D' 'SemiBold')) }
@@ -3750,7 +3827,7 @@ function Page-Graphics {
     $script:Controls['vramFitUndo']=Button 'ANNULER L''AJUSTEMENT' { Undo-VramTrim }
     [void]$fitButtons.Children.Add($script:Controls['vramFitTrim']); [void]$fitButtons.Children.Add($script:Controls['vramFitUndo'])
     [void]$memoryBody.Children.Add($fitButtons)
-    [void]$memoryBody.Children.Add((Txt ('Estimation du launcher Nebula Engine ' + $script:VodkaVersion + ' : chaque réglage lourd coûte un nombre fixe de Go (base console, taille de sortie, Ray Reconstruction, DLSS 5, Frame Generation, Frame Warp, mode DLSS), comparé à 88 % de la mémoire de la carte. Le détail par facteur suit.') 10 '#8596A8'))
+    [void]$memoryBody.Children.Add((Txt ('Estimation du launcher ' + $script:EngineName + ' ' + $script:VodkaVersion + ' : chaque réglage lourd coûte un nombre fixe de Go (base console, taille de sortie, Ray Reconstruction, DLSS 5, Frame Generation, Frame Warp, mode DLSS), comparé à 88 % de la mémoire de la carte. Le détail par facteur suit.') 10 '#8596A8'))
     $script:Controls['vramGuardText']=Txt '' 12 '#F0F5F9' 'SemiBold'
     $script:Controls['vramGuardNotes']=Txt '' 10 '#B2BECE'
     [void]$memoryBody.Children.Add($script:Controls['vramGuardText'])
@@ -3874,7 +3951,7 @@ function Page-Graphics {
     [void]$advGrid.Children.Add((ComboRow 'grass_lod' 'Distance de l''herbe' 'Distance d''affichage du détail de l''herbe.' $dist))
     [void]$av.Children.Add($advGrid)
     $expander=New-Object System.Windows.Controls.Expander; $expander.Margin=[System.Windows.Thickness]::new(0,12,0,0); $expander.Foreground=Brush '#62D8C8'
-    $expander.Header=(Txt ('TOUS LES CHAMPS DU JEU EXPOSÉS PAR Nebula Engine ' + $script:VodkaVersion + ' (' + $script:VodkaUntestedKeys.Count + ') — distances de textures, eau, ombres RT, arbres, cheveux, biais de texture…') 11 '#62D8C8' 'Bold')
+    $expander.Header=(Txt ('TOUS LES CHAMPS DU JEU EXPOSÉS PAR ' + $script:EngineName + ' ' + $script:VodkaVersion + ' (' + $script:VodkaUntestedKeys.Count + ') — distances de textures, eau, ombres RT, arbres, cheveux, biais de texture…') 11 '#62D8C8' 'Bold')
     $expander.Add_Expanded({
         param($sender,$eventArgs)
         if ($null -ne $sender.Content) { return }
@@ -4821,7 +4898,7 @@ function Add-HardwareProfile {
     $disabled=Panel 18; $d=New-Object System.Windows.Controls.StackPanel
     [void]$d.Children.Add((Txt 'PROFIL MATÉRIEL DÉTECTÉ' 13 '#FFBF98' 'Bold'))
     [void]$d.Children.Add((Txt $script:HardwareProfile.FeatureNote 11 '#A8B7C7'))
-    [void]$d.Children.Add((Txt ('Détecté automatiquement • jeu : ' + [string]$script:Config.paths.gameDir + ' • Nebula Engine ' + $script:VodkaVersion + ' : ' + $script:CoreRoot + ' • mods : ' + (Get-ModSummary)) 10 '#929FB2'))
+    [void]$d.Children.Add((Txt ('Détecté automatiquement • jeu : ' + [string]$script:Config.paths.gameDir + ' • ' + $script:EngineName + ' ' + $script:VodkaVersion + ' : ' + $script:CoreRoot + ' • mods : ' + (Get-ModSummary)) 10 '#929FB2'))
     $disabled.Child=$d; [void]$script:Stack.Children.Add($disabled)
     $limit=Panel 18; $limitBody=New-Object System.Windows.Controls.StackPanel
     [void]$limitBody.Children.Add((Txt ('PROFIL DISPONIBLE • ' + $script:HardwareProfile.Resolution + ' • FG ' + $script:HardwareProfile.FrameGeneration) 13 '#F0F5F9' 'SemiBold'))
@@ -4865,7 +4942,7 @@ function Page-Tools {
     $themePanel.Child=$tp; [void]$script:Stack.Children.Add($themePanel)
     $rtPanel=Panel 20; $rt=New-Object System.Windows.Controls.StackPanel
     [void]$rt.Children.Add((Txt 'RUNTIMES : TOUS LES DLSS, FSR, XESS ET LE RESTE' 15 '#F0F5F9' 'SemiBold'))
-    [void]$rt.Children.Add((Txt ('Contrôlés avec les empreintes SHA-256 fixées par Nebula Engine ' + $script:VodkaVersion + '. « Autre version » : fichier gardé tel quel, Nebula ne le remplace jamais.') 10 '#A8B7C6'))
+    [void]$rt.Children.Add((Txt ('Contrôlés avec les empreintes SHA-256 fixées par ' + $script:EngineName + ' ' + $script:VodkaVersion + '. « Autre version » : fichier gardé tel quel, Nebula ne le remplace jamais.') 10 '#A8B7C6'))
     foreach ($row in @(Get-RuntimeOverview)) {
         $color = switch ($row.State) { 'vérifié' { '#78E0D3' } 'autre version' { '#FFD18D' } default { if ($row.Wanted) { '#EA7694' } else { '#7C91A6' } } }
         $tail = if ($row.State -eq 'absent' -and -not $row.Wanted) { 'inutile pour ta carte' } else { $row.State }

@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.34.0 — choisis ton moteur
+
+- Page Moteurs : passe de Nebula Engine à Vodka 0.9.1 et retour, en un clic. Réglages, mods et sauvegardes restent les mêmes.
+- Image : route sans anneaux sous les phares et ombres sans carrés noirs (corrections de Vodka 0.9.1), avec les deux moteurs.
+- Pas encore essayé en jeu.
+
 ## 1.33.1 — l'équipe arrive tout de suite
 
 - Police : l'équipe et les suspects sont armés en un instant. La 1.33.0 perdait environ 8 secondes par personne.
