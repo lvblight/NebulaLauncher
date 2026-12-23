@@ -59,6 +59,9 @@ $script:VodkaPictureKeys = [ordered]@{
     motion_blur=$script:VodkaSwitch; display_mode=@('borderless','windowed')
     first_person_fov=@(70..120 | ForEach-Object { [string]$_ }); panel_scale=@('75%','100%','125%','150%','200%')
     neural_rendering=$script:VodkaSwitch; neural_rendering_scale=@('100%','75%','50%','25%'); neural_rendering_style=@('natural','standard','cinematic'); neural_rendering_strength=@('100%','80%','60%','40%','20%'); neural_rendering_detail=@('100%','75%','50%','25%','0%'); neural_rendering_local_tone=@('0%','25%','50%','75%','100%'); frame_warp=$script:VodkaSwitch; frame_warp_reach=@('1.0','1.5','1.9','2.5','3.0','4.0'); rain_fix=$script:VodkaSwitch
+    neural_rendering_passes=@('1x','2x','3x'); neural_rendering_preset=@('auto','A','B'); neural_rendering_skin_detail=@('auto','0%','25%','50%','75%','100%'); neural_rendering_auto_mask=$script:VodkaSwitch
+    raw_reflections=$script:VodkaSwitch; full_reflections=$script:VodkaSwitch; anisotropic_filtering=$script:VodkaSwitch
+    texture_sharpness=@('sharp','soft','off'); color_filter=@('0%','25%','50%','75%','100%')
     scaling_mode=@('1/1','1/2','2/3','3/4','4/5','5/6','7/8','9/10','11/12','14/15','29/30'); taa=@('0','1','2')
     motion_blur_limit=@('4','8','12','16','24','32'); motion_blur_scale=@('0.25','0.5','0.75','1','1.5','2')
     gamma=@(0..30 | ForEach-Object { [string]$_ }); sync_interval=@('1','2','3','4')
@@ -2495,7 +2498,7 @@ function Apply-Dlss5TrialProfile {
     & $set 'neural_rendering_scale' '25%'
     & $set 'ray_reconstruction' 'off'
     & $set 'rt' 'hardware'  # RT off breaks indoor lighting (VODKA CHANGELOG 0.4.5)
-    & $set 'frame_generation' 'off'
+    & $set 'frame_generation' $(if ($script:HardwareProfile.IsRtx40 -and [bool]$script:HardwareProfile.HasStreamline -and (Test-Dlss5WithFrameGen '2x' $false)) { '2x' } else { 'off' })
     & $set 'mfgMultiplier' 'auto'
     if ($script:Controls.ContainsKey('useMfgUnlocker') -and $script:Controls.useMfgUnlocker.IsEnabled) { $script:Controls.useMfgUnlocker.IsChecked = $false }
     & $set 'texture_detail' '1 level down'
@@ -3584,6 +3587,28 @@ function Test-Dlss5WithFrameGen([string]$Factor,[bool]$Unlocker) {
     return [bool]($Factor -eq '2x' -and $script:HardwareProfile.IsRtx40 -and (Test-EngineFeature 'neural_rendering_style'))
 }
 
+# DLSS 5 on a card of 8 GB or less. Logs of 2026-12-23 (RTX 4060): with the 100 % model the engine turned DLSS 5 off for lack
+# of card memory within half a second, and the player saw nothing. Returns only what has to change, for the launch.
+function Get-Dlss5Fit([hashtable]$Now,[int]$VramGb) {
+    $change = [ordered]@{}
+    if ([string]$Now.neural_rendering -ne 'on' -or $VramGb -le 0 -or $VramGb -gt 8) { return $change }
+    if ([string]$Now.neural_rendering_scale -notin @('25%','50%','0.25','0.5')) { $change.neural_rendering_scale = '50%' }
+    if ([string]$Now.neural_rendering_passes -in @('2x','3x')) { $change.neural_rendering_passes = '1x' }
+    if ([string]$Now.neural_rendering_preset -in @('','auto','default')) { $change.neural_rendering_preset = 'B' }
+    if ([string]$Now.texture_detail -in @('','full','default')) { $change.texture_detail = '1 level down' }
+    return $change
+}
+
+# The engine loads NVIDIA's frame generation only at the start; without it F10 can only answer « Restart required ».
+# Returns what to do with MFG-Unlocker for this launch: 'keep', 'drop' (DLSS 5 on an RTX 40: native 2x, both work) or
+# 'load' (frame generation off: the unlocker is what makes the engine load the module anyway).
+function Get-FrameGenLoad([bool]$Dlss5,[string]$Factor,[string]$Generator,[bool]$Unlocker,[bool]$UnlockerFile,$Hardware) {
+    if (-not $Hardware.IsNvidiaRtx -or $Hardware.IsRtx50 -or $Generator -ne 'dlss') { return 'keep' }
+    if ($Dlss5) { return $(if ($Hardware.IsRtx40 -and $Unlocker) { 'drop' } else { 'keep' }) }
+    if ($Factor -eq 'off' -and -not $Unlocker -and $UnlockerFile) { return 'load' }
+    return 'keep'
+}
+
 function Set-Dlss5Scale([string]$Scale) {
     if (-not ($script:Controls.ContainsKey('neural_rendering') -and $script:Controls.neural_rendering.IsEnabled)) { Message (Get-NeuralRenderingState).Hint 'DLSS 5' 'Information'; return }
     Select-Combo $script:Controls.neural_rendering 'on'
@@ -3902,7 +3927,7 @@ function Page-Graphics {
     [void]$l.Children.Add((ComboRow 'mipBias' 'Netteté des textures sous DLSS / FSR' 'LARP_MIP_BIAS de Nebula Engine. Auto applique la formule NVIDIA log2(rendu/sortie) − 1 : les textures restent aussi fines qu''en natif malgré le rendu interne réduit. Auto doux : log2(rendu/sortie). Sans upscaler, aucun effet. Peut ajouter un léger scintillement sur les grilles fines.' @(@('Défaut Nebula Engine','default'),@('Auto — formule NVIDIA (plus net)','auto'),@('Auto doux','auto-soft'),@('Désactivé (0)','0'))))
     $afHint = 'Rend nets les sols, routes et murs vus de biais (au loin) : le moteur passe à 16× les filtres de textures répétées du jeu. Les ombres, filtres « pixel » et shaders de remplacement gardent les leurs. Coût en FPS très faible sur les cartes récentes. À la première partie en 16×, les pipelines concernés sont recompilés une fois (quelques saccades), puis gardés en cache. Repris d''une proposition open source (#4136) non encore intégrée au moteur d''origine.'
     if (-not (Test-EngineFeature 'LARP_ANISOTROPY')) { $afHint = 'Le moteur utilisé ne lit pas encore ce réglage (il faut le moteur Nebula avec filtrage 16×) : enregistré mais sans effet pour l''instant. ' + $afHint }
-    [void]$l.Children.Add((ComboRow 'anisotropy' 'Filtrage des textures' $afHint @(@('16× anisotrope (par défaut)','auto'),@('Filtres d''origine du jeu','off'))))
+    if (-not (Test-EngineFeature 'anisotropic_filtering')) { [void]$l.Children.Add((ComboRow 'anisotropy' 'Filtrage des textures' $afHint @(@('16× anisotrope (par défaut)','auto'),@('Filtres d''origine du jeu','off')))) }
     $rrHint = if (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlssd.dll')) { 'DLSS Ray Reconstruction remplace les débruiteurs du jeu pour les reflets et ombres RT : plus de détails, coût GPU en plus. Utile seulement avec le ray tracing matériel.' } else { 'nvngx_dlssd.dll absent du dossier dlss : Ray Reconstruction indisponible.' }
     [void]$l.Children.Add((ComboRow 'ray_reconstruction' 'Ray Reconstruction (DLSS-RR)' $rrHint @(@('Défaut','default'),@('Activé','on'),@('Désactivé','off'))))
     if (-not ($script:HardwareProfile.IsNvidiaRtx -and (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlssd.dll')))) { $script:Controls['ray_reconstruction'].IsEnabled = $false }
@@ -3973,6 +3998,38 @@ function Page-Graphics {
     [void]$script:Stack.Children.Add($grid)
     [void]$script:Stack.Children.Add((New-MfgPanel))
     [void]$script:Stack.Children.Add((New-Dlss5Panel))
+
+    # Options of engine 0.9.1 that Nebula did not show; a row appears only if the chosen engine has the setting.
+    $more=Panel 20; $mo=New-Object System.Windows.Controls.StackPanel
+    [void]$mo.Children.Add((Section 'MOTEUR : IMAGE ET DLSS 5' 'Réglages du moteur, aussi dans F10. « En direct » : change pendant la partie. « Au lancement » : pris en compte au prochain démarrage du jeu.'))
+    $moreGrid=New-Object System.Windows.Controls.Primitives.UniformGrid; $moreGrid.Columns=2
+    $onOff=@(@('Défaut','default'),@('Activé','on'),@('Désactivé','off'))
+    $pct=@(@('Défaut','default'),@('Auto','auto'),@('100 %','100%'),@('80 %','80%'),@('75 %','75%'),@('60 %','60%'),@('50 %','50%'),@('40 %','40%'),@('25 %','25%'),@('20 %','20%'),@('0 %','0%'))
+    foreach($entry in @(
+        @('texture_sharpness','Netteté des textures','Au lancement. Nette : toute la finesse voulue par le jeu avec DLSS. Douce : si des grilles ou tissus scintillent.',@(@('Défaut (nette)','default'),@('Nette','sharp'),@('Douce','soft'),@('Désactivée (floue)','off'))),
+        @('anisotropic_filtering','Filtrage 16x des sols','Au lancement. Routes, sols et murs nets vus de biais.',@(@('Défaut (activé)','default'),@('Activé','on'),@('Désactivé','off'))),
+        @('full_reflections','Reflets en pleine finesse','Au lancement. Reflets plus nets dans l''eau et le verre, coûte quelques FPS.',$onOff),
+        @('raw_reflections','Reflets bruts DLSS','Au lancement, avec Ray Reconstruction. Reflets plus riches, surtout sur l''eau la nuit; environ 200 Mo de mémoire vidéo en plus.',$onOff),
+        @('color_filter','Filtre du voile jaune','En direct. Réduit la teinte jaune de l''image : 0 % n''y touche pas, 100 % corrige le plus.',@(@('Défaut','default'),@('0 %','0%'),@('25 %','25%'),@('50 %','50%'),@('75 %','75%'),@('100 %','100%'))),
+        @('neural_rendering_preset','DLSS 5 : modèle','A : le principal. B : plus léger et plus rapide, choisi par Nebula sur 8 Go.',@(@('Auto','auto'),@('A — principal','A'),@('B — plus léger','B'))),
+        @('neural_rendering_passes','DLSS 5 : passes','Une carte de 8 Go reste à 1 passe, même si tu en choisis plus.',@(@('Défaut','default'),@('1','1x'),@('2','2x'),@('3','3x'))),
+        @('neural_rendering_style','DLSS 5 : style','Naturel garde les couleurs du jeu. Standard et Cinéma ajoutent du contraste.',@(@('Défaut','default'),@('Naturel','natural'),@('Standard','standard'),@('Cinéma','cinematic'))),
+        @('neural_rendering_strength','DLSS 5 : force','En direct. Mélange avec l''image du jeu : plus haut = effet plus visible.',$pct),
+        @('neural_rendering_detail','DLSS 5 : détails','En direct. Finesse ajoutée aux matières.',$pct),
+        @('neural_rendering_local_tone','DLSS 5 : éclairage','En direct. Force du nouvel éclairage : c''est ce qui se voit le plus.',$pct),
+        @('neural_rendering_skin_detail','DLSS 5 : peau','En direct. Détail de la peau des personnages.',$pct),
+        @('neural_rendering_auto_mask','DLSS 5 : masque auto','En direct. Traite à part les personnages et le premier plan.',$onOff)
+    )) {
+        if (-not (Test-EngineFeature $entry[0])) { continue }
+        $allowed=@($script:VodkaPictureKeys[$entry[0]]); if ($allowed.Count -eq 0) { continue }
+        $options=@($entry[3] | Where-Object { $_[1] -eq 'default' -or $_[1] -in $allowed })
+        $has=[string]$script:Ini[$entry[0]]
+        if ($has -and $has -in $allowed -and @($options | Where-Object { $_[1] -eq $has }).Count -eq 0) { $options += ,@($has,$has) }
+        if (@($options | Where-Object { $_[1] -eq 'default' }).Count -eq 0 -and -not $has) { $options = @(,@('Défaut','default')) + $options }
+        [void]$moreGrid.Children.Add((ComboRow $entry[0] $entry[1] $entry[2] $options))
+    }
+    if (-not $nrReady) { foreach($key in @('neural_rendering_preset','neural_rendering_passes','neural_rendering_style','neural_rendering_strength','neural_rendering_detail','neural_rendering_local_tone','neural_rendering_skin_detail','neural_rendering_auto_mask')) { if($script:Controls.ContainsKey($key)){ $script:Controls[$key].IsEnabled=$false } } }
+    if ($moreGrid.Children.Count -gt 0) { [void]$mo.Children.Add($moreGrid); $more.Child=$mo; [void]$script:Stack.Children.Add($more) }
 
     $fx=Panel 20; $f=New-Object System.Windows.Controls.StackPanel
     [void]$f.Children.Add((Section 'FLOUS ET EFFETS D''ÉCRAN' 'Tous désactivables. « Image nette » les coupe d''un coup.'))
@@ -4123,7 +4180,7 @@ function Save-CurrentSettings {
         # Written only with DLSS 5 on, and only when the look changes or the file has none: F10 changes are kept.
         if([string]$ini.neural_rendering -eq 'on' -and (Test-EngineFeature 'neural_rendering_style') -and ($lookBefore -ne [string]$script:Config.launch.nrLook -or -not $script:Ini.ContainsKey('neural_rendering_style'))){
             $lookLines=Get-Dlss5LookLines ([string]$script:Config.launch.nrLook)
-            foreach($lookKey in $lookLines.Keys){ $ini[$lookKey]=$lookLines[$lookKey] }
+            foreach($lookKey in $lookLines.Keys){ $ini[$lookKey]=$lookLines[$lookKey]; if($script:Controls.ContainsKey($lookKey)){ Select-Combo $script:Controls[$lookKey] $lookLines[$lookKey] } }
         }
         if($script:Controls.ContainsKey('anisotropy')){ $script:Config.launch.anisotropy=(Get-ComboValue $script:Controls.anisotropy) }
         $script:Config.launch.console=(Get-ComboValue $script:Controls.console)
@@ -4257,6 +4314,17 @@ function Get-CardMemoryMb {
     return -1
 }
 
+# A program's counter can pass what the card holds in all just now (part of it already moved to RAM) and still be the
+# heaviest one: until 1.34.4 Roblox Studio (1.9 GB shown, 1.6 GB used in all) was dropped from the list for that.
+# Only a figure larger than the whole card is nonsense (Discord « 10 GB » on 8 GB): that one is thrown away.
+function Select-CardUsers($Users,[int]$CardMb,[int]$TotalMb) {
+    foreach ($u in @($Users)) {
+        if ($null -eq $u -or $u.Mb -gt $TotalMb) { continue }
+        if ($u.Mb -gt $CardMb) { $u.Mb = $CardMb }
+        $u
+    }
+}
+
 # Heavy programs Nebula never closes itself (unsaved work): they are named so the player can close them.
 function Get-HeavyVramText($Users) {
     $heavy = @($Users | Where-Object { $_.Mb -ge 500 -and $_.Name -notin $script:VramClosable -and $_.Name -notin $script:VramBrowsers })
@@ -4282,7 +4350,7 @@ function Invoke-VramPreflight {
     # Windows and a normal desktop use about 1 GB: under 1.5 GB there is nothing worth closing.
     $cardMb = Get-CardMemoryMb
     if ($cardMb -lt 1536) { return (Confirm-Commit $commit) }
-    $users = @(Get-GpuMemoryUsers 300 | Where-Object { $_.Mb -le $cardMb })
+    $users = @(Select-CardUsers (Get-GpuMemoryUsers 300) $cardMb ([int]$hw.VramGb * 1024))
     if ($users.Count -eq 0) { return (Confirm-Commit $commit) }
     $closable = @($users | Where-Object { $_.Name -in $script:VramClosable })
     $browsers = @($users | Where-Object { $_.Name -in $script:VramBrowsers })
@@ -4499,6 +4567,15 @@ function Start-GameDirect {
         Select-Combo $script:Controls.frame_generation '2x'
         Message 'Le mode multi-images choisi nécessite le MFG-Unlocker compatible ou une RTX 50 native. Nebula limite ce PC à 2×.' 'Frame Generation limitée' 'Warning'
     }
+    $dlss5On = $script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on'
+    # RTX 40: DLSS 5 and NVIDIA's own 2x work together once MFG-Unlocker is out; nothing to ask, F10 keeps both switches live.
+    if ($dlss5On -and $script:HardwareProfile.IsRtx40 -and (Test-Dlss5WithFrameGen '2x' $false) -and $frameGenerator -eq 'dlss') {
+        if ((Get-ComboValue $script:Controls.frame_generation) -in @('3x','4x')) {
+            Select-Combo $script:Controls.frame_generation '2x'
+            Write-NebulaLog 'DLSS 5 : Frame Generation ramenée à 2x (au-dessus, le moteur met DLSS 5 en pause).'
+        }
+        $mfgEnabled = $false
+    }
     if ($script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on' -and -not (Test-Dlss5WithFrameGen (Get-ComboValue $script:Controls.frame_generation) $mfgEnabled)) {
         $fgAnswer = [System.Windows.MessageBox]::Show($script:Window,('DLSS 5 est activé, mais la Frame Generation (' + (Get-ComboValue $script:Controls.frame_generation) + ')' + $(if ($mfgEnabled) { ' et le MFG-Unlocker sont' } else { ' est' }) + ' aussi activés. Sur ta carte, Nebula Engine 0.7.7 met alors DLSS 5 en pause pour toute la partie (« paused for openNR with DLSS FG and MFG Unlocker ») : tu n''aurais pas DLSS 5.' + [Environment]::NewLine + [Environment]::NewLine + 'Oui : couper Frame Generation et MFG-Unlocker pour avoir DLSS 5.' + [Environment]::NewLine + 'Non : lancer quand même (sans DLSS 5).' + [Environment]::NewLine + 'Annuler : ne pas lancer.'),'DLSS 5 et Frame Generation',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Warning)
         if ($fgAnswer -eq [System.Windows.MessageBoxResult]::Cancel) { return }
@@ -4508,12 +4585,13 @@ function Start-GameDirect {
             Write-NebulaLog 'DLSS 5 : Frame Generation et MFG-Unlocker coupés avant le lancement (choix de l''utilisateur).'
         }
     }
-    # Garde-fou DLSS 5: measured on an RTX 4060 8 GB with the full-size model, 4 to 9 real frames per second; about 21 with the 50% model.
-    $nrSmallModel = $script:Controls.ContainsKey('neural_rendering_scale') -and (Get-ComboValue $script:Controls.neural_rendering_scale) -in @('25%','50%')
-    if($script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on' -and -not (Test-Dlss5Viable) -and -not $nrSmallModel) {
-        $nrAnswer=[System.Windows.MessageBox]::Show($script:Window,('DLSS 5 Neural Rendering est activé. Sur ' + [string]$script:HardwareProfile.GpuName + ' (' + [int]$script:HardwareProfile.VramGb + ' Go), son grand modèle demande trop de mémoire : mesuré sur une RTX 4060 8 Go, 4 à 9 vraies images par seconde. Le modèle à 50 % (GRAPHIQUES > DLSS 5) passe bien mieux.' + [Environment]::NewLine + [Environment]::NewLine + 'Oui : couper DLSS 5 puis lancer (le reste de tes réglages ne change pas).' + [Environment]::NewLine + 'Non : lancer quand même avec DLSS 5.' + [Environment]::NewLine + 'Annuler : ne pas lancer.'),'Garde-fou DLSS 5',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Warning)
-        if($nrAnswer -eq [System.Windows.MessageBoxResult]::Cancel){return}
-        if($nrAnswer -eq [System.Windows.MessageBoxResult]::Yes){ Select-Combo $script:Controls.neural_rendering 'off'; Write-NebulaLog 'Garde-fou DLSS 5 : Neural Rendering coupé avant le lancement (choix de l''utilisateur).' }
+    # DLSS 5 on 8 GB: fitted to the card by itself (this used to ask, and « Oui » turned DLSS 5 off).
+    if ($dlss5On) {
+        $now = @{}
+        foreach ($key in @('neural_rendering','neural_rendering_scale','neural_rendering_passes','neural_rendering_preset','texture_detail')) { $now[$key] = $(if ($script:Controls.ContainsKey($key)) { Get-ComboValue $script:Controls[$key] } else { [string]$script:Ini[$key] }) }
+        $fit = Get-Dlss5Fit $now ([int]$script:HardwareProfile.VramGb)
+        foreach ($key in $fit.Keys) { if ($script:Controls.ContainsKey($key)) { Select-Combo $script:Controls[$key] $fit[$key] } }
+        if ($fit.Count -gt 0) { Write-NebulaLog ('DLSS 5 calé sur ' + [int]$script:HardwareProfile.VramGb + ' Go : ' + ((@($fit.Keys) | ForEach-Object { $_ + ' = ' + $fit[$_] }) -join ', ')) }
     }
     if(-not (Invoke-VramPreflight)){return}
     Repair-MfgShortcuts
@@ -4585,6 +4663,10 @@ function Start-GameDirect {
     }
     foreach($key in $playOnly.Keys){ $environment[$key]=$playOnly[$key] }
     if($null -eq [Environment]::GetEnvironmentVariable('LARP_MOUSE_RAW_THREAD','Process') -and (Test-TrueKeysInstalled ([string]$script:Config.paths.gameDir))){ $environment['LARP_MOUSE_RAW_THREAD']='0' }
+    switch (Get-FrameGenLoad ([string]$ini.neural_rendering -eq 'on') ([string]$ini.frame_generation) ([string]$ini.frame_generator) ($null -ne $environment['LARP_MFG_UNLOCKER']) (Test-Path -LiteralPath $mfgPath) $script:HardwareProfile) {
+        'drop' { $environment['LARP_MFG_UNLOCKER'] = $null; Write-NebulaLog 'DLSS 5 : MFG-Unlocker laissé de côté pour cette partie, Frame Generation NVIDIA 2x gardée.' }
+        'load' { $environment['LARP_MFG_UNLOCKER'] = $mfgPath; Write-NebulaLog 'Frame Generation coupée mais module NVIDIA demandé au moteur, pour pouvoir l''activer avec F10.' }
+    }
     # Values VODKA would ignore are given their closest working equivalent for this session (the file is unchanged).
     $legacy=Get-LegacyConversion $ini
     foreach($key in $legacy.Environment.Keys){ $environment[$key]=[string]$legacy.Environment[$key] }

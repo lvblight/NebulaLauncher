@@ -1,5 +1,13 @@
 # Notes de version
 
+## 1.35.0 — DLSS 5 sans redémarrage et nouvelles options du moteur
+
+- DLSS 5 sur RTX 40 : la Frame Generation 2x de NVIDIA reste chargée. Avant, Nebula la coupait au lancement et F10 répondait « Restart required ».
+- DLSS 5 sur 8 Go : calé tout seul au lancement (modèle à 50 %, une passe, modèle B plus léger, textures un niveau en moins). À 100 %, le moteur le mettait en pause aussitôt, faute de mémoire vidéo.
+- Frame Generation coupée : Nebula demande quand même au moteur de charger le module NVIDIA, pour l'activer avec F10 (non vérifié en jeu sur RTX 40).
+- Jusqu'à 13 options du moteur dans GRAPHIQUES : netteté des textures, filtrage 16x, reflets en pleine finesse, reflets bruts DLSS, voile jaune, et huit réglages DLSS 5.
+- Garde-fou mémoire vidéo : un programme lourd comme Roblox Studio n'est plus oublié dans la liste.
+
 ## 1.34.4 — Plafond de 30 caché et mémoire
 
 - Une limite d'images refusée par le moteur (par exemple 120) plafonnait le jeu à 30 vraies images par seconde sans le dire : Nebula la remplace par la valeur valide la plus proche (60).

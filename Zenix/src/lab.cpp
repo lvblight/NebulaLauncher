@@ -173,6 +173,8 @@ void shot(const std::string& name) {
     g_wnd = nullptr;
     EnumWindows(findWnd, 0);
     if (!g_wnd) return util::log("lab: no game window");
+    // PrintWindow on the game's own covered window froze the game (it waits for the very thread it is called from).
+    if (GetForegroundWindow() != g_wnd) return util::log("lab: shot: the game is not in front, nothing saved");
     RECT rc;
     GetClientRect(g_wnd, &rc);
     POINT tl{0, 0};
@@ -183,19 +185,7 @@ void shot(const std::string& name) {
     HBITMAP bmp = CreateCompatibleBitmap(screen, dw, dh);
     HGDIOBJ old = SelectObject(mem, bmp);
     SetStretchBltMode(mem, HALFTONE);
-    if (GetForegroundWindow() == g_wnd) {
-        StretchBlt(mem, 0, 0, dw, dh, screen, tl.x, tl.y, sw, sh, SRCCOPY | CAPTUREBLT);
-    } else {
-        // Covered by another window: ask DWM for the game's own surface instead of the screen.
-        HDC full = CreateCompatibleDC(screen);
-        HBITMAP fb = CreateCompatibleBitmap(screen, sw, sh);
-        HGDIOBJ fo = SelectObject(full, fb);
-        PrintWindow(g_wnd, full, PW_CLIENTONLY | 0x2 /* PW_RENDERFULLCONTENT */);
-        StretchBlt(mem, 0, 0, dw, dh, full, 0, 0, sw, sh, SRCCOPY);
-        SelectObject(full, fo);
-        DeleteObject(fb);
-        DeleteDC(full);
-    }
+    StretchBlt(mem, 0, 0, dw, dh, screen, tl.x, tl.y, sw, sh, SRCCOPY | CAPTUREBLT);
     SelectObject(mem, old);
     CreateDirectoryW((util::dataDir() + L"lab").c_str(), nullptr);
     std::wstring path = util::dataDir() + L"lab\\" + util::toWide(name) + L".bmp";
