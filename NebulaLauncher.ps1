@@ -1552,6 +1552,26 @@ function Get-FreeMemoryMb {
     try { return [int]((Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1024) } catch { return -1 }
 }
 
+# Windows' reservable memory (RAM + page file). Measured on 2026-12-23: the game reserves about 19 GB in the city; with
+# Roblox Studio open only 0.8 GB of 43.5 was left (« System memory is low » in game), where Windows can end the game.
+$script:GameCommitMb = 20480
+function Get-CommitText([int]$FreeMb,[int]$LimitMb,$Programs) {
+    if ($FreeMb -lt 0 -or $FreeMb -ge $script:GameCommitMb) { return '' }
+    $top = @($Programs | Where-Object { $_.Mb -ge 1024 } | Sort-Object Mb -Descending | Select-Object -First 3 | ForEach-Object { $(if ($_.Name -like 'RobloxStudio*') { 'Roblox Studio' } else { $_.Name }) + ' (' + [Math]::Round($_.Mb / 1024,1) + ' Go)' })
+    $text = 'Mémoire de Windows trop juste : il reste ' + [Math]::Round($FreeMb / 1024,1) + ' Go réservables sur ' + [Math]::Round($LimitMb / 1024,1) + ', et le jeu en prend environ 19 en ville. Risque de saccades et de fermeture du jeu.'
+    if ($top.Count -gt 0) { $text += ' Ce qui en prend le plus : ' + ($top -join ', ') + '.' }
+    return $text
+}
+function Get-CommitIssue {
+    try {
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+        $free = [int]($os.FreeVirtualMemory / 1024); $limit = [int]($os.TotalVirtualMemorySize / 1024)
+        if ($free -ge $script:GameCommitMb) { return '' }
+        $programs = @(Get-Process | Where-Object { $_.ProcessName -notin @('vodka','svchost','System','Memory Compression') } | Group-Object ProcessName | ForEach-Object { [pscustomobject]@{ Name=$_.Name; Mb=[int](($_.Group | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB) } })
+        return (Get-CommitText $free $limit $programs)
+    } catch { return '' }
+}
+
 function Get-LaunchPreflight([hashtable]$Ini) {
     $issues = New-Object 'System.Collections.Generic.List[string]'
     $get = { param($k) $v=[string]$Ini[$k]; if([string]::IsNullOrWhiteSpace($v)){'default'}else{$v.Trim().ToLowerInvariant()} }
@@ -1573,6 +1593,8 @@ function Get-LaunchPreflight([hashtable]$Ini) {
     foreach ($hog in @($script:CpuHogs)) { if ($hog) { [void]$issues.Add((Get-CpuHogText $hog) + '. Ferme-le avant de jouer.') } }
     $free = Get-FreeMemoryMb
     if ($free -ge 0 -and $free -lt 3072) { [void]$issues.Add("Il ne reste que $free Mo de mémoire libre sur le PC : ferme le navigateur, Discord et les programmes lourds, sinon Nebula Engine ralentit et le jeu saccade.") }
+    $commit = Get-CommitIssue
+    if ($commit) { [void]$issues.Add($commit) }
     foreach ($bad in @(Get-InvalidVodkaSettings | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })) { [void]$issues.Add('Valeur que Nebula Engine ignorerait (Nebula la convertit au lancement) : ' + $bad) }
     return $issues
 }
@@ -4133,6 +4155,41 @@ function Save-CurrentSettings {
 
 # MFG-Unlocker reads this file beside the engine, never in the game's folder (Nebula wrote it there up to 1.26.0).
 # Its other values are kept. With DLSS chosen, its XeSS generator is turned off: both were loaded on the card at once.
+# MFG-Unlocker's own shortcuts work while playing. Found on 2026-12-23: Enter was « 4x » and Down « 2x », so each « OK » in a
+# menu forced 4x (23 real frames per second instead of 27), and its panel opened on Backspace, Zenix's « back ».
+# Shortcuts on keys the game uses are taken away before the launch; the panel moves to End. Others are kept.
+$script:GameKeyCodes = @(0x08,0x09,0x0D,0x10,0x11,0x12,0x1B,0x20,0x25,0x26,0x27,0x28) + (0x41..0x5A)
+function Get-SafeMfgShortcuts([string]$Text) {
+    $out = New-Object 'System.Collections.Generic.List[string]'; $removed = New-Object 'System.Collections.Generic.List[string]'
+    $section = ''; $toggle = $false
+    foreach ($line in ($Text -replace "`r`n","`n").TrimEnd("`n").Split("`n")) {
+        if ($line -match '^\s*\[(.+)\]\s*$') {
+            if ($section -eq 'Overlay' -and -not $toggle) { $out.Add('ToggleKey=35'); $removed.Add('ToggleKey'); $toggle = $true }
+            $section = $Matches[1]
+        } elseif ($line -match '^\s*([^=\s]+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)\s*$' -and ($section -eq 'Keybinds' -or $Matches[1] -eq 'ToggleKey')) {
+            $name = $Matches[1]; $raw = $Matches[2]
+            $code = $(if ($raw -like '0x*') { [Convert]::ToInt32($raw.Substring(2),16) } else { [int]$raw })
+            $bad = $script:GameKeyCodes -contains $code
+            if ($name -eq 'ToggleKey') { $toggle = $true; if ($bad) { $out.Add('ToggleKey=35'); $removed.Add($name); continue } }
+            elseif ($bad) { $removed.Add($name); continue }
+        }
+        $out.Add($line)
+    }
+    if ($section -eq 'Overlay' -and -not $toggle) { $out.Add('ToggleKey=35'); $removed.Add('ToggleKey') }
+    return [pscustomobject]@{ Text=(($out -join "`r`n") + "`r`n"); Removed=@($removed) }
+}
+function Repair-MfgShortcuts {
+    $path = Join-Path $script:CoreRoot 'RTX40MFG-UI.ini'
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    try {
+        $safe = Get-SafeMfgShortcuts ([IO.File]::ReadAllText($path))
+        if ($safe.Removed.Count -eq 0) { return }
+        Copy-Item -LiteralPath $path -Destination ($path + '.avant-nebula') -Force
+        [IO.File]::WriteAllText($path,$safe.Text,$script:Utf8NoBom)
+        Write-NebulaLog ('MFG-Unlocker : raccourcis retirés des touches du jeu (' + ($safe.Removed -join ', ') + ') ; son panneau s''ouvre avec la touche Fin.')
+    } catch { Write-NebulaLog ('Raccourcis MFG-Unlocker non vérifiés : ' + $_.Exception.Message) }
+}
+
 function Set-MfgUnlockerChoice([string]$Path,[bool]$FollowGame,[int]$Multiplier,[string]$Backup) {
     $mode=if($FollowGame){'follow'}else{'fixed'}
     $config=$null
@@ -4216,6 +4273,8 @@ function Invoke-VramPreflight {
     $lines = ($users | Select-Object -First 6 | ForEach-Object { '  • ' + $_.Name }) -join $nl
     Write-NebulaLog ('Vérification VRAM avant lancement : ' + $cardMb + ' Mo utilisés en tout; ' + (($users | ForEach-Object { $_.Name + ' ' + $_.Mb + ' Mo' }) -join ', '))
     $heavyText = Get-HeavyVramText $users
+    $commit = Get-CommitIssue
+    if ($commit) { Write-NebulaLog $commit; if ($heavyText) { $heavyText += $nl + $nl + $commit } }
     if ($heavyText -and $closable.Count -eq 0) {
         $go = [System.Windows.MessageBox]::Show($script:Window,$heavyText + $nl + $nl + 'OK : lancer quand même.' + $nl + 'Annuler : revenir pour le fermer.','Libérer la mémoire vidéo',[System.Windows.MessageBoxButton]::OKCancel,[System.Windows.MessageBoxImage]::Warning)
         return ($go -eq [System.Windows.MessageBoxResult]::OK)
@@ -4441,6 +4500,7 @@ function Start-GameDirect {
         if($nrAnswer -eq [System.Windows.MessageBoxResult]::Yes){ Select-Combo $script:Controls.neural_rendering 'off'; Write-NebulaLog 'Garde-fou DLSS 5 : Neural Rendering coupé avant le lancement (choix de l''utilisateur).' }
     }
     if(-not (Invoke-VramPreflight)){return}
+    Repair-MfgShortcuts
     if(-not (Save-CurrentSettings)){return}
     Invoke-PipelinePrewarm
     if($script:Controls.ContainsKey('modsEnabled')) {

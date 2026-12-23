@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.34.3 — Corrections trouvées en jouant
+
+- MFG-Unlocker : ses raccourcis posés sur les touches du jeu (Entrée = 4x, flèche bas = 2x) sont retirés avant le lancement. Mesuré sur RTX 4060 : 23 vraies images par seconde en 4x, 27 en 2x. Son panneau s'ouvre avec la touche Fin, plus avec Retour arrière.
+- Nebula prévient quand la mémoire réservable de Windows est trop juste pour le jeu (environ 19 Go en ville) et nomme les programmes qui en prennent le plus.
+
 ## 1.34.2 — Textures à grande vitesse et mémoire vidéo
 
 - Moteur 0.9.1 : la limite que le jeu met aux textures en conduite est assouplie quand la mémoire a de la place (option expérimentale du moteur, pas encore essayée en jeu).
