@@ -4193,6 +4193,14 @@ function Get-CardMemoryMb {
     return -1
 }
 
+# Heavy programs Nebula never closes itself (unsaved work): they are named so the player can close them.
+function Get-HeavyVramText($Users) {
+    $heavy = @($Users | Where-Object { $_.Mb -ge 500 -and $_.Name -notin $script:VramClosable -and $_.Name -notin $script:VramBrowsers })
+    if ($heavy.Count -eq 0) { return '' }
+    $names = @($heavy | ForEach-Object { $(if ($_.Name -like 'RobloxStudio*') { 'Roblox Studio' } else { $_.Name }) + ' (' + [Math]::Round($_.Mb / 1024,1) + ' Go)' })
+    return 'À fermer toi-même après avoir enregistré ton travail : ' + ($names -join ', ') + '. Ouvert pendant le jeu, il prend la mémoire des textures : flou et saccades.'
+}
+
 function Invoke-VramPreflight {
     $hw = $script:HardwareProfile
     if ($null -eq $hw -or -not $hw.IsNvidiaRtx -or [int]$hw.VramGb -le 0 -or [int]$hw.VramGb -gt 8) { return $true }
@@ -4207,12 +4215,18 @@ function Invoke-VramPreflight {
     $nl = [Environment]::NewLine
     $lines = ($users | Select-Object -First 6 | ForEach-Object { '  • ' + $_.Name }) -join $nl
     Write-NebulaLog ('Vérification VRAM avant lancement : ' + $cardMb + ' Mo utilisés en tout; ' + (($users | ForEach-Object { $_.Name + ' ' + $_.Mb + ' Mo' }) -join ', '))
+    $heavyText = Get-HeavyVramText $users
+    if ($heavyText -and $closable.Count -eq 0) {
+        $go = [System.Windows.MessageBox]::Show($script:Window,$heavyText + $nl + $nl + 'OK : lancer quand même.' + $nl + 'Annuler : revenir pour le fermer.','Libérer la mémoire vidéo',[System.Windows.MessageBoxButton]::OKCancel,[System.Windows.MessageBoxImage]::Warning)
+        return ($go -eq [System.Windows.MessageBoxResult]::OK)
+    }
     if ($closable.Count -eq 0) {
         if ($browsers.Count -gt 0) { Message ('Ces programmes gardent de la mémoire de ta carte graphique (' + [int]$hw.VramGb + ' Go) :' + $nl + $lines + $nl + $nl + 'Ferme ton navigateur avant de jouer : le jeu aura plus de mémoire vidéo, moins de saccades.') 'Mémoire vidéo' 'Information' }
         return $true
     }
     $text = 'Ta carte graphique (' + [int]$hw.VramGb + ' Go) a déjà ' + [Math]::Round($cardMb / 1024,1) + ' Go occupés avant le jeu. Programmes ouverts qui en utilisent :' + $nl + $lines + $nl + $nl + 'Oui : fermer ' + (($closable | ForEach-Object { $_.Name }) -join ' et ') + ' puis lancer (ils se rouvrent quand tu veux).' + $nl + 'Non : lancer sans rien fermer.' + $nl + 'Annuler : ne pas lancer.'
     if ($browsers.Count -gt 0) { $text += $nl + $nl + 'Ton navigateur n''est pas fermé (tu perdrais tes onglets) : ferme-le toi-même pour encore plus de mémoire.' }
+    if ($heavyText) { $text += $nl + $nl + $heavyText }
     $answer = [System.Windows.MessageBox]::Show($script:Window,$text,'Libérer la mémoire vidéo',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Question)
     if ($answer -eq [System.Windows.MessageBoxResult]::Cancel) { return $false }
     if ($answer -eq [System.Windows.MessageBoxResult]::Yes) {

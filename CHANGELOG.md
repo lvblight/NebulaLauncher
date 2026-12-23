@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.34.2 — Textures à grande vitesse et mémoire vidéo
+
+- Moteur 0.9.1 : la limite que le jeu met aux textures en conduite est assouplie quand la mémoire a de la place (option expérimentale du moteur, pas encore essayée en jeu).
+- Avant de jouer, Nebula nomme aussi les gros programmes qui occupent la carte (Roblox Studio, par exemple). Il ne les ferme jamais lui-même.
+
 ## 1.34.1 — Nebula sur la base Vodka 0.9.1
 
 - Le moteur Vodka 0.9.1 reçoit la protection de Nebula contre les pertes de carte graphique (RTX 20, 30 et 40).
