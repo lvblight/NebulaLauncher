@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.34.4 — Plafond de 30 caché et mémoire
+
+- Une limite d'images refusée par le moteur (par exemple 120) plafonnait le jeu à 30 vraies images par seconde sans le dire : Nebula la remplace par la valeur valide la plus proche (60).
+- L'avertissement sur la mémoire de Windows s'affiche toujours : en 1.34.3 il était sauté quand la carte graphique avait encore de la place.
+- Le réglage du mode DLSS explique qu'il vaut mieux le choisir avant de jouer : changé en pleine partie, il garde environ 700 Mo de mémoire vidéo jusqu'au redémarrage du jeu (mesuré sur RTX 4060).
+
 ## 1.34.3 — Corrections trouvées en jouant
 
 - MFG-Unlocker : ses raccourcis posés sur les touches du jeu (Entrée = 4x, flèche bas = 2x) sont retirés avant le lancement. Mesuré sur RTX 4060 : 23 vraies images par seconde en 4x, 27 en 2x. Son panneau s'ouvre avec la touche Fin, plus avec Retour arrière.

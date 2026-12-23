@@ -282,6 +282,13 @@ function Get-LegacyConversion([hashtable]$Ini) {
         $edits.frame_generation = '4x'; $environment.LARP_FRAME_GENERATION = '4x'
         [void]$notes.Add("frame_generation = $fg → 4x (le maximum de Nebula Engine)")
     }
+    # Found on 2026-12-23: frame_rate = 120 is refused by the engine, which then silently caps the game at 30 real frames.
+    $cap = [string]$Ini.frame_rate; $n = 0
+    if ([int]::TryParse($cap,[ref]$n) -and $n -gt 0 -and -not (Test-VodkaValue 'frame_rate' $cap)) {
+        $target = $(if ($n -ge 50) { '60' } elseif ($n -ge 35) { '40' } elseif ($n -ge 25) { '30' } else { '20' })
+        $edits.frame_rate = $target; $environment.LARP_FRAME_RATE = $target
+        [void]$notes.Add("frame_rate = $cap → $target (sinon le moteur plafonne à 30)")
+    }
     switch ([string]$Ini.ray_tracing) {
         'off' { $rt = 'off'; [void]$notes.Add('ray_tracing = off → ray tracing coupé (LARP_RT=off)') }
         'full' { $rt = 'hardware'; [void]$notes.Add('ray_tracing = full → ray tracing matériel (LARP_RT=hardware)') }
@@ -3887,7 +3894,7 @@ function Page-Graphics {
     $upscalerModeOptions = New-Object 'System.Collections.Generic.List[object]'
     if ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasDlss) { [void]$upscalerModeOptions.Add(@('Native / DLAA (×1.00)','native')) }
     foreach($pair in @(@('Ultra Quality (×0.77)','ultra quality'),@('Quality (×0.67)','quality'),@('Balanced (×0.58)','balanced'),@('Performance (×0.50)','performance'),@('Ultra Performance (×0.33)','ultra performance'),@('Défaut','default'))) { [void]$upscalerModeOptions.Add($pair) }
-    [void]$l.Children.Add((ComboRow 'upscaler_mode' 'Mode DLSS / FSR' 'Facteur de rendu interne par côté (valeurs du moteur Nebula Engine). Quality = le meilleur compromis netteté / FPS sur 8 Go en 1440p.' $upscalerModeOptions.ToArray()))
+    [void]$l.Children.Add((ComboRow 'upscaler_mode' 'Mode DLSS / FSR' 'Facteur de rendu interne par côté (valeurs du moteur Nebula Engine). Quality = le meilleur compromis netteté / FPS sur 8 Go en 1440p. À choisir ici, avant de jouer : changé en pleine partie avec F10, il garde environ 700 Mo de mémoire vidéo occupés jusqu''au redémarrage du jeu (mesuré sur RTX 4060).' $upscalerModeOptions.ToArray()))
     [void]$l.Children.Add((ComboRow 'dlssPreset' 'DLSS — modèle' 'Modèles du SDK DLSS 310.x installé. M et L (transformer 2e génération) sont les plus nets; RTX 40/50 les exécutent en FP8. K est plus léger sur RTX 20/30.' @(@('Auto / moteur','default'),@('M — transformer récent','M'),@('L — transformer, ultra perf.','L'),@('K — transformer, plus léger','K'),@('J','J'),@('E — CNN','E'),@('D — CNN','D'),@('C — CNN','C'),@('B — CNN','B'),@('A — CNN','A'))))
     if (-not $script:HardwareProfile.IsNvidiaRtx) { $script:Controls['dlssPreset'].IsEnabled = $false }
     [void]$l.Children.Add((ComboRow 'upscaler_sharpening' 'Netteté après upscaling' 'AMD RCAS/CAS sous DLSS, RCAS sous FSR. 0.3 retire le léger voile du DLSS sans halos.' @(@('Défaut','default'),@('Off','off'),@('0.1','0.1'),@('0.2','0.2'),@('0.3','0.3'),@('0.4','0.4'),@('0.5','0.5'),@('0.6','0.6'),@('0.8','0.8'),@('1.0','1'))))
@@ -3953,7 +3960,7 @@ function Page-Graphics {
     # The MFG-Unlocker multiplier and switch live in the MFG-Unlocker panel (New-MfgPanel).
     [void]$r.Children.Add((ComboRow 'reflex' 'NVIDIA Reflex' 'Réduit la latence. Boost garde aussi la carte à sa fréquence maximale.' @(@('Boost','boost'),@('Activé','on'),@('Désactivé','off'),@('Défaut','default'))))
     if (-not $script:HardwareProfile.IsNvidiaRtx) { $script:Controls['reflex'].IsEnabled = $false }
-    [void]$r.Children.Add((ComboRow 'frame_rate' 'Plafond de FPS natifs' 'Le jeu accepte 20, 30, 40 ou 60 FPS natifs. Avec Frame Generation 2×, 60 natifs donnent jusqu''à 120 images affichées sur ton écran 144 Hz.' @(@('Défaut','default'),@('30 FPS','30'),@('40 FPS','40'),@('60 FPS','60'))))
+    [void]$r.Children.Add((ComboRow 'frame_rate' 'Plafond de FPS natifs' 'Le jeu accepte 20, 30, 40 ou 60 FPS natifs. « Défaut » plafonne à 30 images calculées. Avec Frame Generation 2×, 60 natifs donnent jusqu''à 120 images affichées sur ton écran 144 Hz.' @(@('Défaut','default'),@('30 FPS','30'),@('40 FPS','40'),@('60 FPS','60'))))
     [void]$r.Children.Add((ComboRow 'draw_scale' 'Distance de dessin' 'Nebula Engine va de 20 % à 150 %. Au-dessus de 100 % : plus de détails au loin, plus de charge CPU/GPU. En dessous : moins d''appels de rendu (réglable aussi avec F10).' @(@('150%','1.5'),@('125%','1.25'),@('100%','1.0'),@('90%','0.9'),@('80%','0.8'),@('70%','0.7'),@('60%','0.6'),@('50%','0.5'))))
     [void]$r.Children.Add((ComboRow 'crowd_density' 'Densité de foule' 'De 0 % à 150 % dans Nebula Engine. Moins de PNJ = moins de charge CPU (IA et rendu); plus = ville plus vivante.' @(@('150%','1.5'),@('125%','1.25'),@('100%','1.0'),@('85%','0.85'),@('75%','0.75'),@('65%','0.65'),@('50%','0.5'),@('25%','0.25'))))
     [void]$r.Children.Add((ComboRow 'traffic_density' 'Densité du trafic' 'De 0 % à 150 %. Moins de véhicules simulés = trajets plus fluides en ville.' @(@('150%','1.5'),@('125%','1.25'),@('100%','1.0'),@('85%','0.85'),@('75%','0.75'),@('65%','0.65'),@('50%','0.5'),@('25%','0.25'))))
@@ -4258,23 +4265,32 @@ function Get-HeavyVramText($Users) {
     return 'À fermer toi-même après avoir enregistré ton travail : ' + ($names -join ', ') + '. Ouvert pendant le jeu, il prend la mémoire des textures : flou et saccades.'
 }
 
+# Windows' memory is checked whatever the card holds: in 1.34.3 this warning was skipped when the card had room.
+function Confirm-Commit([string]$Commit) {
+    if (-not $Commit) { return $true }
+    $nl = [Environment]::NewLine
+    $go = [System.Windows.MessageBox]::Show($script:Window,$Commit + $nl + $nl + 'OK : lancer quand même.' + $nl + 'Annuler : revenir pour fermer un programme.','Mémoire de Windows',[System.Windows.MessageBoxButton]::OKCancel,[System.Windows.MessageBoxImage]::Warning)
+    return ($go -eq [System.Windows.MessageBoxResult]::OK)
+}
+
 function Invoke-VramPreflight {
     $hw = $script:HardwareProfile
-    if ($null -eq $hw -or -not $hw.IsNvidiaRtx -or [int]$hw.VramGb -le 0 -or [int]$hw.VramGb -gt 8) { return $true }
-    if ($env:NEBULA_VRAM_CHECK -eq '0') { return $true }
+    $commit = Get-CommitIssue
+    if ($commit) { Write-NebulaLog $commit }
+    if ($null -eq $hw -or -not $hw.IsNvidiaRtx -or [int]$hw.VramGb -le 0 -or [int]$hw.VramGb -gt 8) { return (Confirm-Commit $commit) }
+    if ($env:NEBULA_VRAM_CHECK -eq '0') { return (Confirm-Commit $commit) }
     # Windows and a normal desktop use about 1 GB: under 1.5 GB there is nothing worth closing.
     $cardMb = Get-CardMemoryMb
-    if ($cardMb -lt 1536) { return $true }
+    if ($cardMb -lt 1536) { return (Confirm-Commit $commit) }
     $users = @(Get-GpuMemoryUsers 300 | Where-Object { $_.Mb -le $cardMb })
-    if ($users.Count -eq 0) { return $true }
+    if ($users.Count -eq 0) { return (Confirm-Commit $commit) }
     $closable = @($users | Where-Object { $_.Name -in $script:VramClosable })
     $browsers = @($users | Where-Object { $_.Name -in $script:VramBrowsers })
     $nl = [Environment]::NewLine
     $lines = ($users | Select-Object -First 6 | ForEach-Object { '  • ' + $_.Name }) -join $nl
     Write-NebulaLog ('Vérification VRAM avant lancement : ' + $cardMb + ' Mo utilisés en tout; ' + (($users | ForEach-Object { $_.Name + ' ' + $_.Mb + ' Mo' }) -join ', '))
     $heavyText = Get-HeavyVramText $users
-    $commit = Get-CommitIssue
-    if ($commit) { Write-NebulaLog $commit; if ($heavyText) { $heavyText += $nl + $nl + $commit } }
+    if ($commit) { $heavyText = $(if ($heavyText) { $heavyText + $nl + $nl + $commit } else { $commit }) }
     if ($heavyText -and $closable.Count -eq 0) {
         $go = [System.Windows.MessageBox]::Show($script:Window,$heavyText + $nl + $nl + 'OK : lancer quand même.' + $nl + 'Annuler : revenir pour le fermer.','Libérer la mémoire vidéo',[System.Windows.MessageBoxButton]::OKCancel,[System.Windows.MessageBoxImage]::Warning)
         return ($go -eq [System.Windows.MessageBoxResult]::OK)
