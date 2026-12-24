@@ -1,5 +1,15 @@
 # Kerosene changelog
 
+## 1.34.0 (2026-12-24)
+
+**A Fun page, a police career, lab upgrades, and a menu where each section has its own colour.**
+
+- Fun: chaos roulette (13 surprises), crowd moods (follow, dance, hands up, run, red light green light), traffic (kangaroos, balloons, force field, earthquake), shockwave, one punch, human bowling with a best score. All of it stops with Back to Normal or Turn Everything Off.
+- Police Mode: identity check, breath test, speed radar with bigger tickets, seven ranks kept between sessions that raise your pay.
+- Mobile Lab: four upgrades, special orders at double price, reputation, best recipe, bribe.
+- Menu: each section opens in its own colour with its icon, icons on 40 more pages, the game's clock and your status in the header. Option: Section Colours.
+- Not tried in game yet.
+
 ## 1.33.1 (2026-12-22)
 
 - Police Mode: officers and suspects are armed by the game's loadouts, at once (1.33.0 lost about 8 s per person on a pistol the game took back).

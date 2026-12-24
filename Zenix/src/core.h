@@ -317,6 +317,7 @@ struct Settings {
     int rows = 11;              // Rows Shown; 11: what the theme says
     float opacity = 0.94f;      // Modern: the background's
     bool icons = true;          // Modern: icons on the main pages
+    bool sections = true;       // Modern: each section in its own colour (1.34.0)
     bool anim = true;           // the selection and the pages slide
     int accent = 6;             // Zenix Pulse; an existing saved accent always takes precedence
     bool showLogo = true;

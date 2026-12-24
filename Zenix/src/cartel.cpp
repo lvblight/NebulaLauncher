@@ -65,6 +65,18 @@ constexpr int kDebtMax = 25000;
 float g_care = 0.f;           // purity won or lost while looking after the batch
 double g_askAt = 0, g_askUntil = 0;  // the stove needs you
 int g_ask = 0;
+// 1.34.0: what the lab has been fitted with, its name in town, special orders, your best recipe.
+struct Upgrade { const char* name; const char* desc; int price; };
+const Upgrade kUpgrades[] = {
+    {"Bigger Cooker", "Batches of 20 units instead of 10, with the same ingredients.", 15000},
+    {"Air Filter", "Cooking raises the police's suspicion half as fast.", 10000},
+    {"Automatic Stirrer", "The stove looks after itself: it never asks for you, and you keep the purity.", 20000},
+    {"Packing Machine", "Every batch comes out already packed: it sells for 25% more.", 12000},
+};
+enum { kBigCooker = 1, kFilter = 2, kStirrer = 4, kPacker = 8 };
+int g_upgrades = 0, g_soldUnits = 0;
+int g_ba = 0, g_bb = 0, g_bc = 0, g_btemp = 0, g_btime = 0;  // the recipe of your best batch
+int g_orderPurity = 0;        // a special order: the least purity they take (0: an ordinary buyer)
 uint32_t g_anim = 0;
 double g_animUntil = 0, g_packUntil = 0;
 
@@ -110,6 +122,9 @@ void save() {
         ini.setf(util::fmt("pot%d_water", i), g_pots[i].water);
     }
     ini.seti("couriers", g_couriers);
+    ini.seti("upgrades", g_upgrades);
+    ini.seti("sold_units", g_soldUnits);
+    ini.seti("ba", g_ba); ini.seti("bb", g_bb); ini.seti("bc", g_bc); ini.seti("btemp", g_btemp); ini.seti("btime", g_btime);
     ini.saveSoon(iniPath(), "# Zenix Mobile Lab (written by the menu; safe to edit while the game is closed)\n");
 }
 
@@ -140,6 +155,10 @@ void load() {
             g_pots[i].water = ini.getf(util::fmt("pot%d_water", i), 0.f);
         }
         g_couriers = std::max(0, std::min(3, ini.geti("couriers", 0)));
+        g_upgrades = ini.geti("upgrades", 0) & 15;
+        g_soldUnits = std::max(0, ini.geti("sold_units", 0));
+        g_ba = std::clamp(ini.geti("ba", 0), 0, 9); g_bb = std::clamp(ini.geti("bb", 0), 0, 9); g_bc = std::clamp(ini.geti("bc", 0), 0, 9);
+        g_btemp = std::clamp(ini.geti("btemp", 0), 0, 140); g_btime = std::clamp(ini.geti("btime", 0), 0, 10);
     }
     if (g_ia < 1 || g_ib < 1 || g_ic < 1 || g_itemp < 60 || g_itime < 1) {
         // Your own secret recipe: found by trying, with the hints each batch gives.
@@ -154,7 +173,19 @@ bool alive(const Ped& p) { return game::exists(p) && !PED::IS_PED_DEAD_OR_DYING(
 Vector3 myPos() { return game::coords(game::me()); }
 void dropBlip(int& b) { if (b) engine::blips::remove(b); }
 
-int unitPrice(float purity) { return 20 + int(purity * 0.8f); }  // $20 .. $99 a unit
+struct Fame { const char* name; int units; };
+const Fame kFame[] = {{"Unknown", 0}, {"Heard of", 30}, {"Known in town", 100}, {"Respected", 250}, {"Legend", 600}};
+int fame() {
+    int f = 0;
+    while (f + 1 < 5 && g_soldUnits >= kFame[f + 1].units) ++f;
+    return f;
+}
+int unitPrice(float purity) { return (20 + int(purity * 0.8f)) * (100 + fame() * 8) / 100; }  // $20 .. $99 a unit, up to a third more with your name
+void sold(int units) {
+    const int before = fame();
+    g_soldUnits += units;
+    if (fame() > before) util::notify("Your reputation: %s. Everyone pays %d%% more", i18n::tr(kFame[fame()].name).c_str(), fame() * 8);
+}
 
 // Your cash when it covers it, else BuckMe (the game keeps at least $1 in either), else the slate: a purchase always buys.
 bool pay(int amount, const char* what) {
@@ -295,10 +326,12 @@ void startCook() {
 void finishCook() {
     g_cooking = false;
     const float purity = std::max(5.f, std::min(99.f, purityOf(g_a, g_b, g_c, g_temp, g_time) + g_care));
-    constexpr int kBatch = 10;
+    const int kBatch = g_upgrades & kBigCooker ? 20 : 10;
     g_crystalPurity = g_crystal + kBatch > 0 ? (g_crystalPurity * g_crystal + purity * kBatch) / float(g_crystal + kBatch) : purity;
     g_crystal += kBatch;
     ++g_batches;
+    if (g_upgrades & kPacker) g_packed = g_crystal;
+    if (purity >= g_bestPurity || !g_btemp) { g_ba = g_a; g_bb = g_b; g_bc = g_c; g_btemp = g_temp; g_btime = g_time; }
     g_bestPurity = std::max(g_bestPurity, purity);
     // A hint, as a cook would get from the batch: the largest miss.
     const char* hint = "perfect, nothing to change";
@@ -310,7 +343,7 @@ void finishCook() {
     check(6.f * std::abs(g_b - g_ib), g_b > g_ib ? "too much Green Catalyst" : "not enough Green Catalyst");
     check(6.f * std::abs(g_c - g_ic), g_c > g_ic ? "too much Z Stabilizer" : "not enough Z Stabilizer");
     save();
-    util::notify("Batch ready: 10 units of %s, %d%% pure ($%d a unit). Hint: %s", g_productName.c_str(), int(purity), unitPrice(purity),
+    util::notify("Batch ready: %d units of %s, %d%% pure ($%d a unit). Hint: %s", kBatch, g_productName.c_str(), int(purity), unitPrice(purity),
                  i18n::tr(hint).c_str());
 }
 
@@ -327,6 +360,7 @@ void raid() {
 // While it cooks, the stove asks for something now and then: answered in time, the batch gains; missed, it loses.
 const char* const kAsks[] = {"The mix is boiling over: turn it down!", "It sticks to the bottom: stir!", "Smoke! Open the hood!"};
 void tickAsk(double now) {
+    if (g_upgrades & kStirrer) return;
     if (g_ask) {
         if (now < g_askUntil) return;
         g_ask = 0;
@@ -370,12 +404,14 @@ void clearBuyer(bool notify, const char* why = nullptr) {
     }
     g_buyer = Ped{};
     g_buyerWanted = g_buyerSpawning = false;
+    g_orderPurity = 0;
     if (notify && why) util::notify("Deal %s", i18n::tr(why).c_str());
 }
 
-void findBuyer() {
+void findBuyer(bool special = false) {
     if (g_buyerWanted) return util::notify("A buyer is already waiting for you (yellow on the map)");
-    if (g_crystal <= 0 && g_herb <= 0) return util::notify("Nothing to sell: cook a batch or harvest the greenhouse");
+    if (special && g_batches < 1) return util::notify("Nobody knows your product yet: cook a first batch");
+    if (!special && g_crystal <= 0 && g_herb <= 0) return util::notify("Nothing to sell: cook a batch or harvest the greenhouse");
     const Vector3 at = myPos();
     std::vector<locations::Place> spots;
     for (const locations::Place& p : locations::find("", at, 120)) {
@@ -387,12 +423,14 @@ void findBuyer() {
     g_buyerSite = p.pos;
     g_buyerPlace = p.name;
     g_buyerWanted = true;
-    g_buyerWants = 3 + rand() % 6;
+    g_buyerWants = special ? 10 + 5 * (rand() % 3) : 3 + rand() % 6;
+    g_orderPurity = special ? std::clamp(int(g_bestPurity) - 5 * (rand() % 4), 30, 95) : 0;
     dropBlip(g_buyerBlip);
     if (engine::blips::available()) {
         g_buyerBlip = engine::blips::addAt(toVec3(g_buyerSite), util::joaat("blip_style_objective"));
         if (g_buyerBlip) engine::blips::setIcon(g_buyerBlip, util::joaat("blip_objective"));
     }
+    if (special) return util::notify("Special order: %d units, at least %d%% pure, at %s, %d m away. They pay double", g_buyerWants, g_orderPurity, p.name.c_str(), int(game::dist(p.pos, at)));
     util::notify("A buyer wants %d units at %s, %d m away (objective on the map)", g_buyerWants, p.name.c_str(), int(game::dist(p.pos, at)));
 }
 
@@ -432,6 +470,20 @@ void sellToBuyer() {
     if (!alive(g_buyer)) return util::notify("Get to the meeting point first (objective on the map)");
     if (game::dist(myPos(), game::coords(g_buyer)) > 4.f) return util::notify("Walk up to the buyer (4 m)");
     if (game::vehicle().valid() && game::exists(game::vehicle())) return util::notify("Get out of the vehicle to make the deal");
+    if (g_orderPurity > 0) {  // a known customer: no undercover officer, but they check the goods
+        if (g_crystal < g_buyerWants) return util::notify("They want %d units: you have %d", g_buyerWants, g_crystal);
+        if (int(g_crystalPurity) < g_orderPurity) return util::notify("Not pure enough: %d%%, they want %d%%", int(g_crystalPurity), g_orderPurity);
+        const int units = g_buyerWants;
+        const int64_t money = int64_t(units) * unitPrice(g_crystalPurity) * 2;
+        g_crystal -= units;
+        g_packed = std::min(g_packed, g_crystal);
+        if (g_crystal == 0) g_crystalPurity = 0.f;
+        addSuspicion(6.f);
+        clearBuyer(false);
+        util::notify("Special order delivered: %d units at double price", units);
+        sold(units);
+        return earn(money, "a special order");
+    }
     // An undercover officer: more likely when the police already suspect you.
     if (rand() % 100 < 5 + int(g_suspicion / 3.f)) {
         const Ped cop = g_buyer;
@@ -458,7 +510,46 @@ void sellToBuyer() {
     addSuspicion(4.f);
     clearBuyer(false);
     util::notify("Sold %d units", units);
+    sold(units);
     earn(money, "a deal");
+}
+
+// ---- 1.34.0: a word with someone --------------------------------------------------------------------------------------
+constexpr int kBribe = 2500;
+void bribe() {
+    if (g_suspicion < 10.f) return util::notify("The police have nothing on you: keep your money");
+    if (!pay(kBribe, "a bribe")) return;
+    if (rand() % 100 < 15) {
+        addSuspicion(12.f);
+        util::notify("They took the money and wrote down your name: suspicion %d%%", int(g_suspicion));
+    } else {
+        addSuspicion(-45.f);
+        util::notify("The file got lost: suspicion %d%%", int(g_suspicion));
+    }
+    save();
+}
+void bestRecipe() {
+    if (!g_btemp) return util::notify("No batch cooked since this version: your best recipe is kept from the next one");
+    g_a = std::max(1, g_ba); g_b = std::max(1, g_bb); g_c = std::max(1, g_bc); g_temp = std::max(60, g_btemp); g_time = std::max(1, g_btime);
+    save();
+    util::notify("Recipe of your best batch: %d / %d / %d, %d C, %d", g_a, g_b, g_c, g_temp, g_time);
+}
+int buildUpgrades() {
+    const int id = ui::create("Upgrades", "mobile_lab_upgrades");
+    ui::get(id).rebuild = [](ui::Menu& m) {
+        for (int i = 0; i < 4; ++i)
+            m.action(kUpgrades[i].name, kUpgrades[i].desc, [i] {
+                 if (g_ownedVan < 0) return util::notify("You don't own a lab van yet");
+                 if (g_upgrades & (1 << i)) return util::notify("Fitted already");
+                 if (!pay(kUpgrades[i].price, kUpgrades[i].name)) return;
+                 g_upgrades |= 1 << i;
+                 save();
+                 util::notify("Fitted: %s", i18n::tr(kUpgrades[i].name).c_str());
+                 ui::refresh();
+             }).val([i] { return g_upgrades & (1 << i) ? i18n::tr("Fitted") : util::fmt("$%d", kUpgrades[i].price); });
+    };
+    ui::get(id).newIn = "1.34.0";
+    return id;
 }
 
 // ---- couriers -----------------------------------------------------------------------------------------------------
@@ -502,6 +593,7 @@ void tickRuns(double now) {
             continue;
         }
         // Couriers keep a quarter.
+        sold(r.units);
         earn(int64_t(r.units) * unitPrice(r.purity) * 3 / 4, "courier run");
     }
 }
@@ -601,7 +693,8 @@ int buildLab() {
         .action("Name My Product", "The name your product sells under.", [] {
             ui::textInput("Product name", g_productName, [](const std::string& s) { if (!s.empty()) { g_productName = s.substr(0, 32); save(); } });
         })
-        .action("Start Cooking", "Uses the ingredients of the recipe; 10 units a batch. Parked, in the back of the van.", [] { startCook(); })
+        .action("Use My Best Recipe", "Sets the recipe back to the one of your purest batch.", [] { bestRecipe(); }).markNew("1.34.0")
+        .action("Start Cooking", "Uses the ingredients of the recipe; 10 units a batch (20 with the Bigger Cooker). Parked, in the back of the van.", [] { startCook(); })
         .info("Batch", "Cooking progress.", [] {
             if (!g_cooking) return i18n::tr("Not cooking");
             return util::fmt(i18n::tr(g_paused ? "Paused, %d s left" : "%d s left").c_str(), int(g_cookLeft));
@@ -681,13 +774,16 @@ int buildMenu() {
     const int sell = ui::create("Deals", "mobile_lab_deals");
     ui::get(sell)
         .action("Find a Buyer", "A buyer at a place 200 m to 1.5 km away (objective on the map).", [] { findBuyer(); })
+        .action("Special Order", "A demanding customer: more units, a minimum purity, and double the price. No undercover police.", [] { findBuyer(true); }).markNew("1.34.0")
         .action("Sell to the Buyer", "Within 4 m of them, on foot. Some buyers are undercover police.", [] { sellToBuyer(); })
         .action("Cancel the Deal", "The buyer leaves.", [] { clearBuyer(true, "cancelled"); });
+    const int upgrades = buildUpgrades();
     const int id = ui::create("Mobile Lab", "mobile_lab");
     ui::get(id)
         .link("App: Vehicle Dealer", dealer, "Buy a camper or a van for your lab, or bring yours.")
         .link("App: Supplier", supplier, "Buy the ingredients of your recipe.")
         .link("Lab (Back of the Van)", lab, "Get in the back, set your own recipe, cook.")
+        .link("App: Upgrades", upgrades, "A bigger cooker, an air filter, an automatic stirrer, a packing machine.")
         .link("App: Greenhouse", greenhouse, "Six pots to plant, water and harvest (in the app: no 3D plants on this game build).")
         .link("App: Deals", sell, "Find a buyer and sell. The police may be waiting.")
         .link("App: Couriers", couriers, "Pay people to deliver for you.")
@@ -695,6 +791,11 @@ int buildMenu() {
             return util::fmt("%s: %d (%d%%)", g_productName.c_str(), g_crystal, int(g_crystalPurity));
         })
         .info("Police Suspicion", "At 100% the police raid the lab.", [] { return util::fmt("%d%%", int(g_suspicion)); })
+        .action("Bribe an Officer", "$2,500: the file on you usually gets lost (-45% suspicion). Sometimes it goes wrong.", [] { bribe(); }).markNew("1.34.0")
+        .info("Reputation", "Grows with every unit sold. Each step, everyone pays 8% more.", [] {
+            const int f = fame();
+            return f < 4 ? util::fmt("%s, %d / %d", i18n::tr(kFame[f].name).c_str(), g_soldUnits, kFame[f + 1].units) : util::fmt("%s, %d", i18n::tr(kFame[f].name).c_str(), g_soldUnits);
+        }).markNew("1.34.0")
         .info("Your Slate", "What you bought on credit. Half of each sale pays it back.", [] { return util::fmt("$%d", g_debt); })
         .info("Earned", "Money the lab has made.", [] { return util::fmt("$%lld", (long long)g_earned); });
     ui::get(id).newIn = "1.15.0";
@@ -740,7 +841,7 @@ void tick(double now) {
                 const Vector3 a = game::coords(p), b = game::coords(g_van);
                 people += std::hypot(a.x - b.x, a.y - b.y) < 40.f ? 1 : 0;
             }
-            addSuspicion(dt * (0.4f + 0.12f * float(people)));
+            addSuspicion(dt * (0.4f + 0.12f * float(people)) * (g_upgrades & kFilter ? 0.5f : 1.f));
             if (g_suspicion >= 100.f) raid();
             else if (g_cookLeft <= 0.0) finishCook();
         }

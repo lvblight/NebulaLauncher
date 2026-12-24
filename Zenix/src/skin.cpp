@@ -21,8 +21,8 @@ namespace Gdiplus { using std::max; using std::min; }
 
 namespace skin {
 namespace {
-constexpr int kVersion = 6;      // part of every file's name: a change to the painting makes new files
-constexpr int kMostTextures = 400;  // a texture stays with ViceHook for good, so a session makes only so many
+constexpr int kVersion = 7;      // part of every file's name: a change to the painting makes new files
+constexpr int kMostTextures = 500;  // a texture stays with ViceHook for good, so a session makes only so many
 
 struct Job { Kind kind; int w, h, r; uint32_t c1, c2; std::string file; };
 std::map<std::string, int> g_ready;  // file -> texture; -1: being painted, -2: failed
@@ -110,6 +110,7 @@ void paintIcon(Gdiplus::Graphics& g, int kind, uint32_t c) {
     case Bike: ring(5.6f, 16, 3.6f); ring(18.4f, 16, 3.6f); poly({{5.6f, 16}, {10, 10.5f}, {15.5f, 10.5f}, {18.4f, 16}}, false); line(15.5f, 10.5f, 14, 6.5f); line(14, 6.5f, 17, 6.5f); line(7, 9.5f, 11, 9.5f); break;
     case Cart: poly({{2.5f, 4}, {5.5f, 4}, {8, 15}, {18, 15}, {20.5f, 7.5f}, {6.4f, 7.5f}}, false); dot(9.5f, 19, 1.9f); dot(16.5f, 19, 1.9f); break;
     case Shield: poly({{12, 2.8f}, {20, 5.5f}, {20, 11.5f}, {17, 17.5f}, {12, 21.2f}, {7, 17.5f}, {4, 11.5f}, {4, 5.5f}}, true); line(12, 7.5f, 12, 16.5f); line(8, 12, 16, 12); break;
+    case Dice: box(3.5f, 3.5f, 17, 17, 4); dot(8, 8, 1.6f); dot(16, 8, 1.6f); dot(12, 12, 1.6f); dot(8, 16, 1.6f); dot(16, 16, 1.6f); break;
     default: dot(12, 12, 3); break;
     }
 }

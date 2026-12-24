@@ -287,6 +287,9 @@ void reset() {
     weather::reset();
 }
 
+int gravity() { return g_gravity; }
+float speed() { return g_speed; }
+
 // 0.11.0: World holds Time & Weather (on the main menu before), and its own rows are grouped: Clear Area with its
 // settings on one page, the population on another (their remembered values stay under "world").
 int buildWorld(int timeM) {

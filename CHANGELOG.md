@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.39.0 — DLSS 5 plus visible et Zenix 1.34.0
+
+- DLSS 5 : la différence calculée par le modèle est amplifiée, jusqu'à environ trois fois avec la Force à 100 % (F10). À 50 %, c'est la réponse du modèle telle quelle. Concerne Nebula Fusion 0.9.2.2 et Nebula Engine 1.0. Effet vérifié par le calcul, pas encore en jeu.
+- Zenix 1.34.0 : page Délire (roulette du chaos, foule, circulation, bowling humain), carrière de policier, radar, éthylotest, améliorations et commandes spéciales du labo, une couleur et une icône par section.
+
 ## 1.38.0 — Nebula Engine 1.0 et réglage NVIDIA anti-crash
 
 - Réglage NVIDIA perdu : une mise à jour du pilote peut effacer la mémoire réservée aux shaders du jeu, ce qui peut faire décrocher la carte (0x887A0005). L'accueil le signale et un bouton le remet, pour ce jeu seulement, avec l'autorisation de Windows.

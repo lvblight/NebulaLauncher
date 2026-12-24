@@ -2428,22 +2428,26 @@ void icon(int id, float cx, float cy, float size, uint32_t c, float opacity = 1.
     const int t = skin::get(skin::Icon, px, px, id, c | 0xFF);
     if (t >= 0) drawImage(t, SnapX(cx - PX(px * 0.5f)), SnapY(cy - PY(px * 0.5f)), PX(float(px)), PY(float(px)), g_alpha * opacity);
 }
-// A page's icon on a tile of its own colour: each section is known at a glance.
-void tile(int id, float cx, float cy, float size, float opacity) {
+// Each section's own colour.
+uint32_t hueOf(int id) {
     static const std::map<int, uint32_t> kHue = {{skin::Player, 0x5B8CFFFF}, {skin::Weapons, 0xFF5470FF}, {skin::Vehicle, 0x19C7A8FF},
         {skin::Teleport, 0xFF9E2EFF}, {skin::Spawner, 0x46CF6EFF}, {skin::World, 0x2F9DFFFF}, {skin::Npc, 0xA66BFFFF}, {skin::Visuals, 0x18C3DEFF},
         {skin::Camera, 0xFF5FA8FF}, {skin::Mission, 0xF2B21EFF}, {skin::Police, 0x3E70FFFF}, {skin::Lab, 0x7CCB2EFF}, {skin::Addons, 0x7F88FFFF},
         {skin::Settings, 0x7C86A0FF}, {skin::Star, 0xFFB81FFF}, {skin::Clock, 0x5FA0FFFF}, {skin::Search, 0x19C7A8FF}, {skin::Profile, 0xA66BFFFF},
         {skin::Bolt, 0x14C9B8FF}, {skin::Mic, 0xE85BFFFF}, {skin::Note, 0x22C763FF}, {skin::Photo, 0xFF6F4DFF}, {skin::Boat, 0x2F9DFFFF},
-        {skin::Bike, 0xFF7A33FF}, {skin::Cart, 0xF2B21EFF}, {skin::Shield, 0x5B8CFFFF}};
+        {skin::Bike, 0xFF7A33FF}, {skin::Cart, 0xF2B21EFF}, {skin::Shield, 0x5B8CFFFF}, {skin::Dice, 0xFF5FA8FF}};
     const auto at = kHue.find(id);
-    const uint32_t c = at == kHue.end() ? (accent() | 0xFF) : at->second;
+    return at == kHue.end() ? (accent() | 0xFF) : at->second;
+}
+// A page's icon on a tile of its own colour: each section is known at a glance.
+void tile(int id, float cx, float cy, float size, float opacity) {
+    const uint32_t c = hueOf(id);
     const int px = std::max(10, int(std::round(size * settings.scale * g_winH / 1080.f)));
     const int t = skin::get(skin::Tile, px, px, id, c, LerpColor(c, 0x120A2AFF, 0.45f) | 0xFF);
     if (t >= 0) drawImage(t, SnapX(cx - PX(px * 0.5f)), SnapY(cy - PY(px * 0.5f)), PX(float(px)), PY(float(px)), g_alpha * opacity);
 }
-int iconOf(const Item& it) {
-    if (it.type != Type::Link || it.target < 0 || it.target >= int(g_menus.size())) return skin::NoIcon;
+int iconOfPage(int page) {
+    if (page < 0 || page >= int(g_menus.size())) return skin::NoIcon;
     static const std::map<std::string, int> kIcons = {
         {"player", skin::Player}, {"weapons", skin::Weapons}, {"vehicle_options", skin::Vehicle}, {"teleport", skin::Teleport},
         {"spawner", skin::Spawner}, {"world", skin::World}, {"npc_inspector", skin::Npc}, {"Visuals", skin::Visuals},
@@ -2452,10 +2456,25 @@ int iconOf(const Item& it) {
         {"quick_search", skin::Search}, {"quick_profiles", skin::Profile}, {"aster", skin::Bolt},
         {"assistant", skin::Mic}, {"car_music", skin::Note}, {"snapmatic", skin::Photo}, {"yacht", skin::Boat}, {"motocross", skin::Bike},
         {"market", skin::Cart}, {"ped_spawner", skin::Npc}, {"bodyguards", skin::Shield}, {"vehicle_spawner", skin::Vehicle},
-        {"market_cars", skin::Vehicle}, {"market_garage", skin::Spawner}, {"market_homes", skin::Teleport}, {"market_crypto", skin::Visuals}};
-    const auto at = kIcons.find(pageName(it.target));
+        {"market_cars", skin::Vehicle}, {"market_garage", skin::Spawner}, {"market_homes", skin::Teleport}, {"market_crypto", skin::Visuals}, {"fun", skin::Dice},
+        {"wardrobe", skin::Profile}, {"ped_clothing", skin::Npc}, {"animations", skin::Bolt}, {"wanted", skin::Police}, {"heat", skin::Police},
+        {"player_abilities", skin::Shield}, {"player_movement", skin::Bolt}, {"player_first_person", skin::Visuals}, {"Cash & Bank", skin::Cart},
+        {"jason_lucia", skin::Npc}, {"loadouts", skin::Profile}, {"give_weapons", skin::Plus}, {"ammo", skin::Weapons}, {"gun_modes", skin::Bolt},
+        {"weapon_sound_mod", skin::Note}, {"vehicle_mods", skin::Settings}, {"vehicle_shop", skin::Cart}, {"vehicle_performance", skin::Bolt},
+        {"vehicle_protection", skin::Shield}, {"vehicle_fuel", skin::Clock}, {"vehicle_jump", skin::Bolt}, {"auto_drive", skin::Teleport},
+        {"speedometer", skin::Visuals}, {"vehicle_saved", skin::Star}, {"vehicle_wheels", skin::Vehicle}, {"saved_locations", skin::Star},
+        {"locations", skin::Teleport}, {"time_weather", skin::Clock}, {"world_clear", skin::World}, {"world_population", skin::Npc},
+        {"police_stations", skin::Teleport}, {"police_locker", skin::Profile}, {"police_dispatch", skin::Mic}, {"police_traffic", skin::Vehicle},
+        {"police_backup", skin::Shield}, {"police_uniform", skin::Player}, {"police_vehicles", skin::Vehicle}, {"mobile_lab_dealer", skin::Vehicle},
+        {"mobile_lab_supplier", skin::Cart}, {"mobile_lab_cook", skin::Lab}, {"mobile_lab_greenhouse", skin::World}, {"mobile_lab_deals", skin::Npc},
+        {"mobile_lab_couriers", skin::Bike}, {"mobile_lab_upgrades", skin::Plus}, {"menu_appearance", skin::Visuals}, {"menu_advanced", skin::Settings},
+        {"hotkeys", skin::Bolt}, {"about", skin::Star}, {"diagnostics", skin::Search}};
+    const auto at = kIcons.find(pageName(page));
     return at == kIcons.end() ? int(skin::NoIcon) : at->second;
 }
+int iconOf(const Item& it) { return it.type == Type::Link ? iconOfPage(it.target) : int(skin::NoIcon); }
+// The section you are in: the page under the main menu.
+int sectionIcon() { return g_nav.size() > 1 ? iconOfPage(g_nav[1].menu) : int(skin::NoIcon); }
 
 // The right side of a row; returns where the label must end.
 float drawValueModern(const Item& it, float right, float cy, bool sel) {
@@ -2540,7 +2559,10 @@ Hint hintOf(const std::string& s, bool on, const char* cap = nullptr) {
 
 void drawModern(float x, float w) {
     const uint32_t acc = accent(), acc2 = accent2();
-    const uint32_t panel = WithA(th::Panel, uint32_t(255.f * settings.opacity)), selc = th::Sel ? th::Sel : acc;
+    const uint32_t panel = WithA(th::Panel, uint32_t(255.f * settings.opacity));
+    const int section = settings.sections ? sectionIcon() : int(skin::NoIcon);
+    const uint32_t hue = section != skin::NoIcon ? hueOf(section) : (acc | 0xFF);
+    const uint32_t selc = section != skin::NoIcon ? hue : th::Sel ? th::Sel : acc;
     Frame& f = g_nav.back();
     Menu& m = get(f.menu);
     const int n = int(m.items.size());
@@ -2580,6 +2602,26 @@ void drawModern(float x, float w) {
         card(x + w - UX(12) - vw, vy - vh * 0.5f, vw, vh, 7, 0x000000A0);
         text(v, x + w - UX(12) - vw * 0.5f, vy, th::TextFooter, vc, 1);
     }
+    {   // Live, at the top right: the game's clock, and what you are.
+        float right = x + w - UX(12);
+        const float chh = UY(21), chy = y + UY(12) + chh * 0.5f;
+        auto chip = [&](const std::string& s, uint32_t c) {
+            const float tw = estW(s, th::TextFooter) + UX(16);
+            card(right - tw, chy - chh * 0.5f, tw, chh, 7, 0x000000A0);
+            text(s, right - tw * 0.5f, chy, th::TextFooter, c, 1);
+            right -= tw + UX(6);
+        };
+        static double s_at = -1;
+        static int s_h = 0, s_m = 0, s_stars = 0;
+        if (util::now() - s_at > 0.5 || s_at < 0) {
+            s_at = util::now();
+            engine::world::clock(&s_h, &s_m);
+            s_stars = std::max(0, std::min(6, engine::world::wantedLevel()));
+        }
+        chip(util::fmt("%02d:%02d", s_h, s_m), 0xFFFFFFE0);
+        if (police::onDuty()) chip(i18n::tr("ON DUTY"), 0x7FB2FFFF);
+        else if (s_stars) chip(util::fmt(i18n::tr("WANTED %d").c_str(), s_stars), 0xFF7A8AFF);
+    }
     y += headH;
 
     // 2. Title: the page, where it is, and how far down the list you are.
@@ -2591,16 +2633,22 @@ void drawModern(float x, float w) {
     card(x + w - UX(16) - cw, tcy - ch * 0.5f, cw, ch, 10, WithA(acc, 0x30));
     text(count, x + w - UX(16) - cw * 0.5f, tcy, th::TextFooter, th::Text, 1);
     const bool nested = g_nav.size() > 1;
-    const float titleW = w - UX(20) - UX(26) - cw;
+    float tx0 = x + UX(20);
+    if (section != skin::NoIcon) {
+        const int here = iconOfPage(f.menu);
+        tile(here != skin::NoIcon ? here : section, tx0 + UX(18), tcy, 36, 1.f);
+        tx0 += UX(48);
+    }
+    const float titleW = x + w - UX(26) - cw - tx0;
     const std::string title = nested ? i18n::tr(m.title) : i18n::tr("Main Menu");
     const bool crumb = nested || !m.filter.empty();
-    text(fit(title, titleW, th::TextTitle), x + UX(20), crumb ? tcy + UY(9) : tcy, th::TextTitle, th::TextSel, 0);
+    text(fit(title, titleW, th::TextTitle), tx0, crumb ? tcy + UY(9) : tcy, th::TextTitle, th::TextSel, 0);
     if (crumb) {
         std::string path;  // the pages above this one
         for (size_t i = 0; i + 1 < g_nav.size(); ++i)
             path += (i ? "  \xE2\x80\xBA  " : "") + (i == 0 ? std::string("Zenix") : i18n::tr(get(g_nav[i].menu).title));
         if (!m.filter.empty()) path += (path.empty() ? "\"" : "  \xE2\x80\xBA  \"") + m.filter + "\"";
-        text(fit(path, titleW, th::TextFooter), x + UX(20), tcy - UY(14), th::TextFooter, m.filter.empty() ? th::TextDim : acc2, 0);
+        text(fit(path, titleW, th::TextFooter), tx0, tcy - UY(14), th::TextFooter, m.filter.empty() ? th::TextDim : acc2, 0);
     }
     y += titleH;
 
@@ -2610,8 +2658,8 @@ void drawModern(float x, float w) {
     const bool scroll = n > th::MaxVisible;
     rect(x, y, w, listH, panel);
     {
-        const int sheen = skinTex(4, skin::Sheen, 64, 64, 0, acc | 0xFF, acc2 | 0xFF);  // light from the header, over the title and the first rows
-        if (sheen >= 0) drawImage(sheen, x, bodyTop, w, titleH + std::min(listH, UY(150)), 0.17f * g_alpha);
+        const int sheen = skinTex(4, skin::Sheen, 64, 64, 0, hue, acc2 | 0xFF);  // light from the header, over the title and the first rows
+        if (sheen >= 0) drawImage(sheen, x, bodyTop, w, titleH + std::min(listH, UY(150)), (section != skin::NoIcon ? 0.26f : 0.17f) * g_alpha);
     }
     // A page slides in a little from the side it lies on.
     static int s_menu = -1;
@@ -2647,7 +2695,7 @@ void drawModern(float x, float w) {
             const bool sel = idx == f.sel;
             const float cy = y + (float(i) + 0.5f) * th::RowH;
             float lx = x + pad + UX(16) + slide;
-            if (i && !sel && idx - 1 != f.sel) rect(x + pad + UX(icons ? 50 : 14), y + float(i) * th::RowH, inW - UX(icons ? 60 : 26), PY(1), 0xFFFFFF0A);  // a hair between rows
+            if (i && !sel && idx - 1 != f.sel) rect(x + pad + UX(icons ? 50.f : 14.f), y + float(i) * th::RowH, inW - UX(icons ? 60.f : 26.f), PY(1), 0xFFFFFF0A);  // a hair between rows
             if (icons) {
                 const int ic = iconOf(it);
                 if (ic != skin::NoIcon) tile(ic, lx + UX(10), cy, 25, sel ? 1.f : 0.92f);
@@ -2693,7 +2741,7 @@ void drawModern(float x, float w) {
     const float lineH = size * 1.38f, boxH = UY(16) + lineH * float(std::max<size_t>(lines.size(), 1)), descH = boxH + UY(8);
     rect(x, y, w, descH, panel);
     card(x + pad, y + UY(4), w - pad * 2.f, boxH, 10, LerpColor(0xFFFFFF12, WithA(acc2, 0x20), 0.5f));
-    card(x + pad + UX(8), y + UY(12), UX(3), boxH - UY(16), 1, acc2);
+    rect(x + pad + UX(8), y + UY(12), UX(3), boxH - UY(16), section != skin::NoIcon ? hue : acc2);
     for (size_t i = 0; i < lines.size(); ++i)
         text(lines[i], x + pad + UX(20), y + UY(12) + lineH * (float(i) + 0.5f), size, LerpColor(th::TextDim, th::Text, 0.45f), 0);
     y += descH;

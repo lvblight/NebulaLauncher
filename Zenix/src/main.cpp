@@ -128,6 +128,7 @@ void buildMenus() {
     const int policeM = police::buildMenu();
     const int cartelM = cartel::buildMenu();
     const int asterM = aster::buildMenu();
+    const int funM = fun::buildMenu();
     const int assistantM = assistant::buildMenu();
     const int musicM = music::buildMenu();
     const int snapM = snap::buildMenu();
@@ -170,6 +171,7 @@ void buildMenus() {
             .link("Creator & Freecam", creator, "Ghost Observer, detached freecam, clean recording mode.")
             .link("Mission", mission, "Force a mission fail.")
             .link("Police Mode", policeM, "Go on duty, stop and search people, escort and book suspects, answer callouts, and use a station locker.")
+            .link("Fun", funM, "Chaos roulette, dancing crowds, kangaroo traffic, one punch, human bowling.")
             .link("Aster", asterM, "Become an armoured energy fighter: transformations, a beam, throws and shockwaves on the pad.")
             .link("Mobile Lab", cartelM, "Buy a camper, cook your own recipe in the back, grow plants, sell to buyers, hire couriers. The police can find you.")
             .link("Voice Assistant", assistantM, "Speak to it: it drives you to a place, tells the time, the weather, the traffic, where you are and more.")
@@ -296,6 +298,7 @@ void uiMain() {
             PERF("police::tick", police::tick(now));
             PERF("cartel::tick", cartel::tick(now));
             PERF("aster::tick", aster::tick(now));
+            PERF("fun::tick", fun::tick(now));
             PERF("gestures::tick", gestures::tick(now));
             PERF("assistant::tick", assistant::tick(now));
             PERF("music::tick", music::tick(now));
@@ -317,6 +320,7 @@ void uiMain() {
             PERF("speedometer::draw", speedometer::draw());
             PERF("police::draw", police::draw());
             PERF("cartel::draw", cartel::draw());
+            PERF("fun::draw", fun::draw());
             PERF("music::draw", music::draw());
             PERF("snap::draw", snap::draw());
             PERF("assistant::draw", assistant::draw());

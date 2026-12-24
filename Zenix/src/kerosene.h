@@ -127,7 +127,7 @@ extern const int kWeaponSetCount;
 namespace skin {
 enum Kind : int { Corner0, Corner1, Corner2, Corner3, Header, Selection, Emblem, Icon, Tile, Shadow, Sheen };
 enum IconId : int { NoIcon, Player, Weapons, Vehicle, Teleport, Spawner, World, Npc, Visuals, Camera, Mission, Police, Lab, Addons,
-                    Settings, Star, Clock, Search, Profile, Plus, Bolt, Mic, Note, Photo, Boat, Bike, Cart, Shield };
+                    Settings, Star, Clock, Search, Profile, Plus, Bolt, Mic, Note, Photo, Boat, Bike, Cart, Shield, Dice };
 int get(Kind kind, int w, int h, int r, uint32_t c1, uint32_t c2 = 0);  // Icon, Tile: r is the IconId
 void tick();
 }  // namespace skin
@@ -488,7 +488,9 @@ namespace npc       { int buildMenu(); void tick(double now); void drawHud(); vo
 namespace weather   { std::string nowName(); std::string nowLabel(); void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
                       void backToNormal(); void reset(); void tick(double now); }
 namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
-namespace police    { int buildMenu(); void tick(double now); void draw(); void reset(); }
+namespace police    { int buildMenu(); void tick(double now); void draw(); void reset(); bool onDuty(); }
+namespace world     { int gravity(); float speed(); }  // what World is set to: Fun puts it back
+namespace fun       { int buildMenu(); void tick(double now); void draw(); void reset(); }  // Fun (fun.cpp, 1.34.0)
 namespace gestures {  // the powers' movements (gestures.cpp, 1.33.0), put on the skeleton by the 3D loader
 void play(const char* name, bool mirror = false);
 void stop(const char* name = nullptr);

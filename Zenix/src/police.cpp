@@ -590,13 +590,16 @@ void putInCar() {
     util::notify("No free passenger seat in that vehicle");
 }
 
+int64_t papersBonus(const Ped& p);  // 1.34.0, with the career
+int64_t rankPay(int64_t amount);
+
 // The person leaves the scene in custody: counted, paid, and the callout they belong to moves on.
 bool bookPerson(const Ped booked, const std::string& where) {
     const bool wasCall = robber(booked), wasPursuit = booked == g_pursuit;
     Entity e = booked;
     if (!game::deleteEntity(e)) return false;
     ++g_arrests;
-    int64_t pay = kBookingPay;
+    int64_t pay = kBookingPay + papersBonus(booked);
     if (wasCall) {
         if (booked == g_call) { g_call = Ped{}; dropBlip(g_call1Blip); }
         else if (booked == g_call2) { g_call2 = Ped{}; dropBlip(g_call2Blip); }
@@ -616,6 +619,7 @@ bool bookPerson(const Ped booked, const std::string& where) {
     }
     g_nextCallout = (std::max)(g_nextCallout, util::now() + double(g_every));
     util::notify("Booked at %s. Arrests: %d", where.c_str(), g_arrests);
+    pay = rankPay(pay);
     std::string why;
     if (!wallet::creditSupported(&why)) {
         util::notify("Booking recorded; police pay is unavailable: %s", why.c_str());
@@ -1178,7 +1182,109 @@ void blipFollow(const Ped& p, int& b, const char* style, const char* icon) {
     engine::blips::attach(b, toHandle(p));
 }
 
+// ---- 1.34.0: a career (kept in police_career.ini), papers, breath test, speed radar ----------------------------------
+struct Rank { const char* name; int points; };
+const Rank kRanks[] = {{"Cadet", 0}, {"Officer", 60}, {"Senior Officer", 180}, {"Sergeant", 400}, {"Lieutenant", 800}, {"Captain", 1500}, {"Chief", 2800}};
+constexpr int kRankCount = int(sizeof kRanks / sizeof kRanks[0]);
+int g_points = 0, g_lifeArrests = 0, g_lifeTickets = 0, g_lifeCalls = 0;
+int g_sawArrests = 0, g_sawTickets = 0, g_sawCalls = 0;
+int rankOf(int points) {
+    int r = 0;
+    while (r + 1 < kRankCount && points >= kRanks[r + 1].points) ++r;
+    return r;
+}
+std::wstring careerPath() { return util::dataDir() + L"police_career.ini"; }
+void loadCareer() {
+    util::Ini ini;
+    if (!ini.load(careerPath())) return;
+    g_points = (std::max)(0, ini.geti("points", 0));
+    g_lifeArrests = (std::max)(0, ini.geti("arrests", 0));
+    g_lifeTickets = (std::max)(0, ini.geti("tickets", 0));
+    g_lifeCalls = (std::max)(0, ini.geti("calls", 0));
+}
+// What the shift's counters gained since the last look: 10 points an arrest, 3 a ticket, 15 a call.
+void careerTick() {
+    const int a = (std::max)(0, g_arrests - g_sawArrests), t = (std::max)(0, g_tickets - g_sawTickets), c = (std::max)(0, g_callsDone - g_sawCalls);
+    g_sawArrests = g_arrests; g_sawTickets = g_tickets; g_sawCalls = g_callsDone;
+    if (!a && !t && !c) return;
+    const int before = rankOf(g_points);
+    g_points += a * 10 + t * 3 + c * 15;
+    g_lifeArrests += a; g_lifeTickets += t; g_lifeCalls += c;
+    util::Ini ini;
+    ini.seti("points", g_points); ini.seti("arrests", g_lifeArrests); ini.seti("tickets", g_lifeTickets); ini.seti("calls", g_lifeCalls);
+    ini.saveSoon(careerPath(), "# Zenix Police Mode: your career (written by the menu)\n");
+    const int now = rankOf(g_points);
+    if (now > before) {
+        util::notify("Promoted: %s! Your pay goes up by %d%%", i18n::tr(kRanks[now].name).c_str(), now * 10);
+        radio(util::fmt(i18n::tr("Dispatch to officer %s: congratulations on your promotion.").c_str(), spokenRio().c_str()));
+    }
+}
+int64_t rankPay(int64_t amount) { return amount * (100 + rankOf(g_points) * 10) / 100; }
+
+// The papers of the person you deal with: made up once per person, so asking twice gives the same answer.
+struct Papers { Ped p; std::string name; int born = 0; bool wanted = false, checked = false, tested = false, speeding = false; int breath = 0; };
+Papers g_papers;
+Papers& papersOf(const Ped& p) {
+    if (g_papers.p == p) return g_papers;
+    static const char* const men[] = {"Marcus", "Diego", "Kevin", "Andre", "Luis", "Trent", "Bobby", "Hector", "Wade", "Omar"};
+    static const char* const women[] = {"Carla", "Denise", "Maria", "Tasha", "Brenda", "Ivy", "Rosa", "Kim", "Paula", "Jade"};
+    static const char* const last[] = {"Delgado", "Whitman", "Reyes", "Coleman", "Barnes", "Ortiz", "Hollis", "Vance", "Mercer", "Pruitt", "Salazar", "Boone"};
+    g_papers = Papers{};
+    g_papers.p = p;
+    g_papers.name = std::string((PED::IS_PED_MALE(p) ? men : women)[rand() % 10]) + " " + last[rand() % 12];
+    g_papers.born = 1958 + rand() % 48;
+    g_papers.wanted = robber(p) || rand() % 100 < 22;
+    g_papers.breath = rand() % 100 < 30 ? 9 + rand() % 16 : rand() % 6;  // hundredths of a percent; 8 is the limit
+    return g_papers;
+}
+constexpr int kBreathLimit = 8;
+// What the checks you really made add to the booking.
+int64_t papersBonus(const Ped& p) {
+    if (!(g_papers.p == p)) return 0;
+    const int64_t bonus = (g_papers.checked && g_papers.wanted ? 600 : 0) + (g_papers.tested && g_papers.breath >= kBreathLimit ? 300 : 0);
+    g_papers = Papers{};  // paid once
+    return bonus;
+}
+bool nearSuspect(const char* what) {
+    if (!alive(g_sus)) {
+        util::notify("Stop someone first: aim at them (or face them) and use Stop the Person");
+        return false;
+    }
+    if (g_step >= 1 && distTo(g_sus) <= 6.f) return true;
+    util::notify("%s", i18n::tr(what).c_str());
+    return false;
+}
+void checkPapers() {
+    if (!nearSuspect("They must be stopped, and you within 6 m, to check their papers")) return;
+    Papers& f = papersOf(g_sus);
+    f.checked = true;
+    gesture("Radio");
+    if (f.wanted) {
+        radio(util::fmt(i18n::tr("Dispatch to officer %s: %s has an open warrant. Arrest them.").c_str(), spokenRio().c_str(), f.name.c_str()));
+        util::notify("%s, born in %d: WANTED. Cuff them (+$600 at the station)", f.name.c_str(), f.born);
+    } else {
+        radio(util::fmt(i18n::tr("Dispatch to officer %s: %s, nothing on file.").c_str(), spokenRio().c_str(), f.name.c_str()));
+        util::notify("%s, born in %d: nothing on file", f.name.c_str(), f.born);
+    }
+}
+void breathTest() {
+    if (!nearSuspect("They must be stopped, and you within 6 m, for the breath test")) return;
+    Papers& f = papersOf(g_sus);
+    f.tested = true;
+    gesture("Point");
+    if (f.breath >= kBreathLimit) util::notify("Breath test: 0.%02d%%, over the limit of 0.08%%. Cuff them (+$300 at the station)", f.breath);
+    else util::notify("Breath test: 0.%02d%%, under the limit of 0.08%%", f.breath);
+}
+
+// The radar: the real speed of the vehicle ahead of you, or whose driver you aim at.
+bool g_radar = false;
+int g_limit = 90;                // km/h
+Vehicle g_radarCar, g_caught;    // read now; the last one caught
+float g_radarKmh = 0.f, g_caughtKmh = 0.f;
+double g_nextRadar = 0;
+
 void payOfficer(int64_t amount, const char* what) {
+    amount = rankPay(amount);
     std::string why;
     if (!wallet::creditSupported(&why)) return;
     const std::string label = what;
@@ -1213,6 +1319,18 @@ Vehicle stopTargetVehicle() {
     return best;
 }
 
+void radarTick(double now) {
+    if (!g_radar || !g_duty) { g_radarCar = Vehicle{}; return; }
+    if (now < g_nextRadar) return;
+    g_nextRadar = now + 0.25;
+    g_radarCar = stopTargetVehicle();
+    g_radarKmh = game::exists(g_radarCar) ? ENTITY::GET_ENTITY_SPEED(g_radarCar) * 3.6f : 0.f;
+    if (g_radarKmh <= float(g_limit) + 3.f) return;
+    if (g_radarCar == g_caught) { g_caughtKmh = (std::max)(g_caughtKmh, g_radarKmh); return; }
+    g_caught = g_radarCar;
+    g_caughtKmh = g_radarKmh;
+    util::notify("Radar: %d km/h for a limit of %d. Pull them over, the ticket is worth more", int(g_radarKmh), g_limit);
+}
 void trafficStop() {
     if (!g_duty) return util::notify("Go on duty first");
     const Vehicle v = stopTargetVehicle();
@@ -1241,13 +1359,17 @@ void giveTicket() {
     const Ped p = g_sus;
     letGo(p);
     const Handle v = engine::ped::inAnyVehicle(toHandle(p)) ? engine::ped::vehicleUsing(toHandle(p)) : Handle{};
+    // A speeder is paid by how far over the limit the radar read them, once.
+    const bool speeder = v.valid() && g_caught.valid() && toEntity(v) == g_caught;
+    const int64_t fine = kTicketPay + (speeder ? (std::min)(int64_t(600), int64_t(g_caughtKmh - float(g_limit)) * 8) : 0);
+    if (speeder) g_caught = Vehicle{};
     if (v.valid()) TASK::TASK_VEHICLE_DRIVE_WANDER(p, toEntity(v), 12.f, Hash(kCalmStyle), FALSE);
     else TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
     forgetSuspect();
     gesture("Write");
     ++g_tickets;
     util::notify("Ticket written (%d this shift): they go on their way", g_tickets);
-    payOfficer(kTicketPay, "ticket");
+    payOfficer(fine, speeder ? "speeding ticket" : "ticket");
 }
 
 // The stopped driver (not whoever you aim at): out of the vehicle, then hands up.
@@ -2006,6 +2128,7 @@ void team(bool swat) {
 
 int buildMenu() {
     loadRio();
+    loadCareer();
     const int stations = buildStations();
     const int locker = buildLocker();
     const int dispatch = ui::create("Dispatch Calls", "police_dispatch");
@@ -2048,7 +2171,11 @@ int buildMenu() {
         .action("Pull Over the Vehicle", "The vehicle ahead of you (35 m), or the one whose driver you aim at, brakes and stops.",
                 [] { trafficStop(); }).exp()
         .action("Order Out, Hands Up", "The stopped driver steps out of the vehicle; use it again for hands up.", [] { orderOut(); }).exp()
+        .action("Check Their Papers", "Dispatch looks up their name: some are wanted, and that is worth more at the station.", [] { checkPapers(); }).markNew("1.34.0")
+        .action("Breath Test", "Over 0.08% they are arrested, and that is worth more at the station.", [] { breathTest(); }).markNew("1.34.0")
         .action("Search", "What they really carry (their weapons).", [] { search(); })
+        .toggle("Speed Radar", &g_radar, "On duty: reads the real speed of the vehicle ahead of you (35 m), or whose driver you aim at, and calls out the speeders.").markNew("1.34.0")
+        .integer("Speed Limit", &g_limit, 30, 200, 10, "%d km/h", "Above it, the radar catches them. The faster they went, the bigger the ticket.").markNew("1.34.0")
         .action("Give a Ticket", "Ends the stop: they drive or walk off, and the game pays you $150.", [] { giveTicket(); }).exp()
         .action("Cuff", "Arrest them instead of writing a ticket.", [] { cuff(); });
     const int id = ui::create("Police Mode", "police");
@@ -2096,6 +2223,16 @@ int buildMenu() {
             return util::fmt(i18n::tr("%d suspects remaining; hostage %s").c_str(), robbersAlive(),
                              g_hostageSafe ? i18n::tr("safe").c_str() : alive(g_hostage) ? i18n::tr("held").c_str() : i18n::tr("down").c_str());
         })
+        .action("Check Their Papers", "Dispatch looks up their name: some are wanted, and that is worth more at the station.", [] { checkPapers(); }).markNew("1.34.0")
+        .action("Breath Test", "Over 0.08% they are arrested, and that is worth more at the station.", [] { breathTest(); }).markNew("1.34.0")
+        .info("Rank", "Arrests (10 points), tickets (3) and calls (15) earn promotions, kept between sessions. Each rank pays 10% more.", [] {
+            const int r = rankOf(g_points);
+            return r + 1 < kRankCount ? util::fmt("%s, %d / %d", i18n::tr(kRanks[r].name).c_str(), g_points, kRanks[r + 1].points)
+                                      : util::fmt("%s, %d", i18n::tr(kRanks[r].name).c_str(), g_points);
+        }).markNew("1.34.0")
+        .info("Career", "Arrests, tickets and calls since the beginning.", [] {
+            return util::fmt("%d / %d / %d", g_lifeArrests, g_lifeTickets, g_lifeCalls);
+        }).markNew("1.34.0")
         .info("Shift", "Arrests, tickets and callouts since the game started, and what the force paid you.", [] {
             return util::fmt(i18n::tr("%d arrests, %d tickets, %d callouts, $%lld").c_str(), g_arrests, g_tickets, g_callsDone,
                              (long long)g_earned);
@@ -2124,6 +2261,14 @@ void drawCall() {
 void draw() {
     if (!g_duty || ui::isOpen()) return;
     drawCall();
+    if (g_radar && !ui::hidden() && game::exists(g_radarCar)) {
+        const bool over = g_radarKmh > float(g_limit) + 3.f;
+        const float rw = 0.20f / ui::winAspect(), rx = 0.5f - rw * 0.5f, ry = 0.785f;
+        ui::rect(rx, ry, rw, 0.058f, 0x0A0713C8);
+        ui::rect(rx, ry, rw, ui::PY(2), over ? 0xFF5468FF : 0x5BE38AFF);
+        ui::text(util::fmt("%d km/h", int(g_radarKmh)), 0.5f, ry + 0.023f, 0.026f, over ? 0xFF7A8AFF : 0xFFFFFFFF, 1);
+        ui::text(util::fmt(i18n::tr("RADAR  limit %d").c_str(), g_limit), 0.5f, ry + 0.046f, 0.013f, 0xFFFFFFB0, 1);
+    }
     if (ui::hidden() || (!ui::padHeld(ui::kPadLT) && !atDoor() && !atEvidence() && !atAssault())) return;
     static double s_at = -1;
     static std::string line;
@@ -2140,6 +2285,7 @@ void draw() {
 
 void tick(double now) {
     if (g_duty && !ui::isOpen() && ui::padComboPressed(kStepCombo)) nextStep();
+    radarTick(now);
     if (now < g_nextTick) return;
     g_nextTick = now + 0.5;
     if (g_duty && !g_preloaded.empty() && !g_preloadReadyReported &&
@@ -2234,6 +2380,7 @@ void tick(double now) {
         util::notify("Officer down! %d with you", int(g_backup.size()) - 1);
         g_backup.erase(g_backup.begin() + long(i));
     }
+    careerTick();
     cuffLooks(now);
     if (!g_backup.empty()) {
         teamThink(now);
@@ -2246,7 +2393,12 @@ void tick(double now) {
     }
 }
 
+bool onDuty() { return g_duty; }
+
 void reset() {
+    g_radar = false;
+    g_radarCar = g_caught = Vehicle{};
+    g_papers = Papers{};
     if (g_duty) {
         player::State& s = player::state();
         s.policeIgnore = g_prevIgnore;

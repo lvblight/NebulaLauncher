@@ -265,6 +265,7 @@ void load() {
     s.rows = std::max(5, std::min(18, ini.geti("menu_rows", s.rows)));
     s.opacity = std::max(0.40f, std::min(1.00f, ini.getf("menu_opacity", s.opacity)));
     s.icons = ini.geti("menu_icons", s.icons) != 0;
+    s.sections = ini.geti("menu_section_colours", s.sections) != 0;
     s.anim = ini.geti("menu_animations", s.anim) != 0;
     s.x = std::max(0.f, std::min(0.80f, ini.getf("menu_x", s.x)));
     s.y = std::max(0.f, std::min(0.40f, ini.getf("menu_y", s.y)));
@@ -338,6 +339,7 @@ void save() {
     ini.seti("menu_rows", s.rows);
     ini.setf("menu_opacity", s.opacity);
     ini.seti("menu_icons", s.icons);
+    ini.seti("menu_section_colours", s.sections);
     ini.seti("menu_animations", s.anim);
     ini.setf("menu_x", s.x);
     ini.setf("menu_y", s.y);
@@ -409,6 +411,7 @@ int buildMenu() {
         .real("Background Opacity", &s.opacity, 0.40f, 1.00f, 0.02f, "%.2f", "Modern style: how much of the game shows through the menu. 1.00 is solid.", persist)
         .markNew("1.21.0")
         .toggle("Page Icons", &s.icons, "Modern style: an icon before each main page.", persist)
+        .toggle("Section Colours", &s.sections, "Modern style: each section (Police, World, Vehicle...) opens in its own colour, with its icon.", persist).markNew("1.34.0")
         .markNew("1.21.0")
         .toggle("Menu Animations", &s.anim, "The selection glides and pages slide in. Off: everything moves at once.", persist)
         .markNew("1.21.0")
@@ -496,6 +499,7 @@ int buildMenu() {
             player::reset();
             police::reset();
             cartel::reset();
+            fun::reset();
             world::reset();
             visuals::reset();
             npc::reset();
@@ -557,6 +561,7 @@ int buildMenu() {
             player::reset();
             police::reset();
             cartel::reset();
+            fun::reset();
             world::reset();
             visuals::reset();
             npc::reset();
