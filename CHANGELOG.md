@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.37.0 — Moteur Nebula Fusion et crashs expliqués
+
+- Nouveau moteur NEBULA FUSION : Vodka 0.9.2 (construit sur larp), les protections de Nebula, et la correction d'un crash du ray tracing présent dans les moteurs 0.21.2, 0.9.1 et 0.9.2. Le moteur ouvrait une donnée 3D disparue sans vérifier; il répond maintenant « échec » et le jeu passe à la suite. Vérifié hors du jeu, pas encore en partie. Aucun shader à refaire.
+- L'accueil retrouve les crashs des 7 derniers jours dans les journaux du moteur et en donne la cause : ray tracing, jeu bloqué, carte graphique, mod ou jeu. Avant, il lisait un fichier qui n'était plus rempli et n'affichait rien.
+- La page Moteurs montre ce que contient vraiment le moteur choisi.
+
 ## 1.36.0 — Moteur Vodka 0.9.2 et manette DualSense
 
 - Moteur Vodka 0.9.2, sans refaire les shaders : images plus régulières quand le nombre de FPS est limité, et DLSS 5 attend plus longtemps avant de se rallumer quand la mémoire vidéo manque. La 0.9.1 reste disponible dans MOTEUR.

@@ -1443,7 +1443,75 @@ function Restore-RayTracing {
     Set-Page 'home'
 }
 
+# What stopped the game, told from the end of one engine log. $null: the session ended without a crash.
+# Cause: memory-lock (a missing resource opened by the ray tracing compaction, fixed in Nebula Fusion), freeze (the
+# title's own watchdog, which writes to address 0 when a thread stays blocked), gpu, mod, game, engine, other.
+function Get-LogCrash([string]$Text) {
+    $at = [regex]::Match($Text,'unhandled exception (0x[0-9a-fA-F]+) at ([^+\s]+)\+(0x[0-9a-fA-F]+)(?: \((read|write) (0x[0-9a-fA-F]+))?')
+    if (-not $at.Success) {
+        if ($Text -match 'ERROR larp_gpu[^\r\n]*device removed') { return [pscustomobject]@{ Cause='gpu'; Module='carte graphique'; Mod='' } }
+        return $null
+    }
+    $module = $at.Groups[2].Value; $offset = $at.Groups[3].Value
+    $frames = @([regex]::Matches($Text.Substring($at.Index),'(?m)^\s+#(\d+)\s+([^+\s]+)\+(0x[0-9a-fA-F]+)'))
+    $stack = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($f in $frames) { if ($stack.Count -gt 0 -and $f.Groups[1].Value -eq '0') { break }; [void]$stack.Add($f) }
+    $mod = @($stack | ForEach-Object { $_.Groups[2].Value } | Where-Object { $_ -match '(?i)viper|zenix|kerosene|vicehook|menyoo|mfgunlocker|rtxmfg|\.asi$' } | Select-Object -First 1)
+    $cause = if ($module -like 'vodka*' -and @($stack | Where-Object { $_.Groups[2].Value -like 'larp-image*' -and $_.Groups[3].Value -eq '0x51aae3' }).Count -gt 0) { 'memory-lock' }
+             elseif ($mod.Count -gt 0) { 'mod' }
+             elseif ($module -like 'larp-image*' -and $at.Groups[4].Value -eq 'write' -and $at.Groups[5].Value -eq '0x0' -and @('0x2215c35','0x29e0880') -contains $offset) { 'freeze' }
+             elseif ($module -like 'larp-image*') { 'game' }
+             elseif ($module -match '(?i)^(vodka|larp)') { 'engine' }
+             elseif ($module -match '(?i)^(nvwgf2|nvoglv|nvgpucomp|amdxc|atidxx|igd)') { 'gpu' }
+             else { 'other' }
+    return [pscustomobject]@{ Cause=$cause; Module=$module; Mod=$(if ($mod.Count -gt 0) { [string]$mod[0] } else { '' }) }
+}
+
+# The crashes of the last seven days, read in the engine's logs (crashes.log is not written any more by every engine).
+$script:LogCrashCache = @{}
+function Get-RecentLogCrashes {
+    $found = New-Object 'System.Collections.Generic.List[object]'
+    $since = (Get-Date).AddDays(-7)
+    foreach ($log in @(Get-ChildItem -LiteralPath $script:LogPath -Filter 'vodka-*.stderr.log' -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $since -and $_.Length -gt 0 } | Sort-Object LastWriteTime)) {
+        $key = $log.Name + '|' + $log.Length
+        if (-not $script:LogCrashCache.ContainsKey($key)) {
+            $crash = $null
+            try {
+                $fs = [IO.FileStream]::new($log.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+                try { if ($fs.Length -gt 262144) { [void]$fs.Seek(-262144,[IO.SeekOrigin]::End) }; $text = [IO.StreamReader]::new($fs,[Text.Encoding]::UTF8).ReadToEnd() } finally { $fs.Dispose() }
+                $crash = Get-LogCrash ($text -replace ([string][char]27 + '\[[0-9;]*m'),'')
+            } catch { Write-NebulaLog ('Journal illisible pour les crashs : ' + $log.Name) }
+            $script:LogCrashCache[$key] = $crash
+        }
+        $c = $script:LogCrashCache[$key]
+        if ($null -ne $c) { [void]$found.Add([pscustomobject]@{ When=$log.LastWriteTime; Cause=$c.Cause; Module=$c.Module; Mod=$c.Mod }) }
+    }
+    return ,$found
+}
+
 function Get-CrashSummary {
+    $recentLogs = Get-RecentLogCrashes
+    if ($recentLogs.Count -gt 0) {
+        $last = $recentLogs[$recentLogs.Count - 1]
+        $where = switch ($last.Cause) {
+            'memory-lock' { 'pendant le ray tracing : le moteur a ouvert une donnée 3D qui n''existait plus' }
+            'freeze'      { 'le jeu est resté bloqué trop longtemps et s''est fermé lui-même' }
+            'gpu'         { 'la carte graphique ou son pilote a cessé de répondre' }
+            'mod'         { 'dans un mod (' + $last.Mod + ')' }
+            'game'        { 'dans le code du jeu lui-même, aucun mod dans la pile' }
+            'engine'      { 'dans le moteur' }
+            default       { 'dans ' + $last.Module }
+        }
+        $fixed = ([string]$script:EngineName -eq 'Nebula Fusion')
+        $tip = switch ($last.Cause) {
+            'memory-lock' { if ($fixed) { 'Nebula Fusion, le moteur choisi, corrige cette cause.' } else { 'Nebula Fusion corrige cette cause : page Moteur, « Utiliser ce moteur ».' } }
+            'freeze'      { 'Coupe le MFG-Unlocker s''il est actif, et ferme les programmes lourds avant de jouer.' }
+            'gpu'         { 'Ferme les programmes lourds avant de jouer. Si ça revient, coupe la Frame Generation pour une partie : on saura si elle est en cause.' }
+            'mod'         { 'Retire ce mod pour une partie : on saura s''il est en cause.' }
+            default       { 'Note ce que tu faisais juste avant : cette cause n''a pas encore de correction connue.' }
+        }
+        return [pscustomobject]@{ Total=$recentLogs.Count; Week=$recentLogs.Count; Last=$last.When; Where=$where; Tip=$tip; Cause=$last.Cause }
+    }
     $file = Join-Path ([string]$script:Config.paths.dataDir) '7952987A\crashes.log'
     if (-not (Test-Path -LiteralPath $file)) { return $null }
     $crashes = New-Object 'System.Collections.Generic.List[object]'
@@ -1469,7 +1537,7 @@ function Get-CrashSummary {
     $tip = if ($last.Mods.Count -gt 0) { 'Note ce que tu faisais dans le menu juste avant et dis-le : le mod en cause est connu.' }
            elseif (-not [bool]$script:Config.launch.instanceListGuard) { 'Essaie la case « Garde anti-crash : liste d''instances » (Graphiques > Performances). Elle corrige un débordement connu du jeu 1.0.2.1, une des causes possibles de crash dans le code du jeu : ce n''est pas prouvé que ce soit le tien.' }
            else { 'Le garde anti-crash est déjà actif : ce crash a une autre cause dans le jeu.' }
-    return [pscustomobject]@{ Total=$crashes.Count; Week=$recent.Count; Last=$last.When; Where=$where; Tip=$tip }
+    return [pscustomobject]@{ Total=$crashes.Count; Week=$recent.Count; Last=$last.When; Where=$where; Tip=$tip; Cause='' }
 }
 
 function Read-LastSessionReport($log) {
@@ -3028,14 +3096,25 @@ function New-EngineOrbit {
         [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($planet,[System.Windows.Media.BitmapScalingMode]::HighQuality); & $put $planet ($cx-135) ($cy-135)
     }
     # name, colour, title, text, side (-1 left, 1 right), row, ring (half width, half height), angle on the ring
-    foreach ($c in @(
+    $parts = @(
         @('Tequila','#A879FF','La base','Le socle du moteur et du rendu, avec les corrections de mémoire vidéo de la 0.5.2.',-1,0,262,146,244),
         @('larp-more-better','#38BDF8','Ombres, eau, météo','Correction de l''eau qui scintille, météo variée et cinq accélérations du processeur.',-1,1,222,104,204),
         @('VODKA','#F472B6','Corrections','26 corrections de la version 0.9 et les réglages DLSS.',-1,2,262,146,150),
         @('VODKA RDNA','#FBBF24','Cheveux','Le rendu des cheveux.',1,0,262,146,322),
         @('Clancy','#34D399','Anti-crash','Une erreur de script ou un modèle inconnu est ignoré au lieu de fermer le jeu.',1,1,222,104,18),
         @('Nebula','#C4B0FF','Garde-fous','Mémoire vidéo des cartes de 8 Go, protection DLSS 5, shaders gardés prêts pendant la pause.',1,2,262,146,62)
-    )) {
+    )
+    if ([string]$script:EngineName -eq 'Nebula Fusion') { $parts = @(
+        @('VODKA 0.9.2','#F472B6','La base','Le moteur le plus fluide mesuré ici : images régulières, DLSS 5, manette DualSense.',-1,0,262,146,244),
+        @('larp','#38BDF8','Le cœur graphique','Vodka est construit dessus.',-1,2,262,146,150),
+        @('Nebula','#C4B0FF','Anti-crash','Une donnée 3D disparue est ignorée au lieu de fermer le jeu.',1,0,262,146,322),
+        @('Nebula','#34D399','Protections','Ray tracing réglé pour les RTX 20, 30 et 40, textures suivies en conduite.',1,2,262,146,62)
+    ) }
+    elseif ([string]$script:EngineName -ne 'Nebula Engine') { $parts = @(
+        @('VODKA','#F472B6','La base','Le moteur Vodka d''origine.',-1,0,262,146,244),
+        @('Nebula','#C4B0FF','Protections','Ray tracing réglé pour les RTX 20, 30 et 40, textures suivies en conduite.',1,2,262,146,62)
+    ) }
+    foreach ($c in $parts) {
         $ang=$c[8]*[Math]::PI/180; $t=$tilt*[Math]::PI/180; $ex=$c[6]*[Math]::Cos($ang); $ey=$c[7]*[Math]::Sin($ang)
         $dx=$cx+$ex*[Math]::Cos($t)-$ey*[Math]::Sin($t); $dy=$cy+$ex*[Math]::Sin($t)+$ey*[Math]::Cos($t)
         $tone=Get-UiColor $c[1]; $top=26+$c[5]*166; $left=$c[4] -lt 0; $edge=$(if ($left) { 236 } else { $w-236 })
@@ -3060,7 +3139,7 @@ function Page-Engines {
     if ([string]$script:VodkaVersion -like '0.8.*') { [void]$names.Children.Add((Txt 'Tu as la version stable. Le schéma montre la version 0.18, encore en essai : ne change rien si ton jeu tourne bien.' 12.5 '#A0ADBF')) }
     [void]$top.Children.Add($names); [void]$script:Stack.Children.Add($top)
     $picker = New-EnginePicker; if ($null -ne $picker) { [void]$script:Stack.Children.Add($picker) }
-    $inside = Txt 'Ce que contient Nebula Engine' 15 '#E5EDF5' 'SemiBold'; $inside.Margin = [System.Windows.Thickness]::new(0,26,0,0); [void]$script:Stack.Children.Add($inside)
+    $inside = Txt ('Ce que contient ' + $script:EngineName) 15 '#E5EDF5' 'SemiBold'; $inside.Margin = [System.Windows.Thickness]::new(0,26,0,0); [void]$script:Stack.Children.Add($inside)
     [void]$script:Stack.Children.Add((New-EngineOrbit))
 }
 
