@@ -1,5 +1,13 @@
 # Notes de version
 
+## 1.36.0 — Moteur Vodka 0.9.2 et manette DualSense
+
+- Moteur Vodka 0.9.2, sans refaire les shaders : images plus régulières quand le nombre de FPS est limité, et DLSS 5 attend plus longtemps avant de se rallumer quand la mémoire vidéo manque. La 0.9.1 reste disponible dans MOTEUR.
+- Nouveau panneau MANETTE DUALSENSE (20 réglages) : gâchettes, vibrations, haut-parleur, barre lumineuse, pavé tactile, en USB et en Bluetooth.
+- Plafond de 120 FPS rétabli : la 1.34.4 le ramenait à 60 par erreur.
+- Filtre de netteté NIS de NVIDIA ajouté. Les modèles DLSS A à E, retirés par le moteur 0.9.2, ne sont plus proposés avec lui.
+- Changer de moteur copie aussi les sous-dossiers de shaders.
+
 ## 1.35.0 — DLSS 5 sans redémarrage et nouvelles options du moteur
 
 - DLSS 5 sur RTX 40 : la Frame Generation 2x de NVIDIA reste chargée. Avant, Nebula la coupait au lancement et F10 répondait « Restart required ».

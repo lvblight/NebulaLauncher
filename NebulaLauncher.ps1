@@ -47,11 +47,11 @@ $script:VodkaQuality = @('low','medium','high','ultra')
 $script:VodkaDrawScale = @('20%','30%','40%','50%','60%','70%','80%','90%','100%','125%','150%')
 $script:VodkaDensityScale = @('0%','10%','25%','40%','50%','65%','75%','85%','100%','125%','150%')
 $script:VodkaPictureKeys = [ordered]@{
-    hdr=$script:VodkaSwitch; frame_rate=@('20','30','40','60'); upscaler=@('off','dlss','fsr','xess')
+    hdr=$script:VodkaSwitch; frame_rate=@('20','30','40','60','120'); upscaler=@('off','dlss','fsr','xess')
     hdr_peak_brightness=@((@(4..20 | ForEach-Object { [string]($_ * 100) }) + @('2500','3000','4000'))); hdr_black_level=@(0..20 | ForEach-Object { [string]($_ * 5) }); hdr_brightness=@(0..20 | ForEach-Object { [string]($_ * 5) })
     hdr_paper_white=@('80','100','120','150','180','203','250','300','400','500'); perf_alerts=@('auto','always','off')
     upscaler_mode=@('native','ultra quality','quality','balanced','performance','ultra performance')
-    upscaler_sharpening=@('off','0.1','0.2','0.3','0.4','0.5','0.6','0.7','0.8','0.9','1'); upscaler_sharpener=@('rcas','cas')
+    upscaler_sharpening=@('off','0.1','0.2','0.3','0.4','0.5','0.6','0.7','0.8','0.9','1'); upscaler_sharpener=@('rcas','cas','nis')
     ray_reconstruction=$script:VodkaSwitch; frame_generation=@('off','2x','3x','4x'); frame_generator=@('dlss','fsr','xess')
     reflex=@('off','on','boost'); texture_detail=@('full','1 level down','2 levels down')
     depth_of_field=$script:VodkaSwitch; first_person=$script:VodkaSwitch; vignette=$script:VodkaSwitch; aim_vignette=$script:VodkaSwitch
@@ -60,6 +60,17 @@ $script:VodkaPictureKeys = [ordered]@{
     first_person_fov=@(70..120 | ForEach-Object { [string]$_ }); panel_scale=@('75%','100%','125%','150%','200%')
     neural_rendering=$script:VodkaSwitch; neural_rendering_scale=@('100%','75%','50%','25%'); neural_rendering_style=@('natural','standard','cinematic'); neural_rendering_strength=@('100%','80%','60%','40%','20%'); neural_rendering_detail=@('100%','75%','50%','25%','0%'); neural_rendering_local_tone=@('0%','25%','50%','75%','100%'); frame_warp=$script:VodkaSwitch; frame_warp_reach=@('1.0','1.5','1.9','2.5','3.0','4.0'); rain_fix=$script:VodkaSwitch
     neural_rendering_passes=@('1x','2x','3x'); neural_rendering_preset=@('auto','A','B'); neural_rendering_skin_detail=@('auto','0%','25%','50%','75%','100%'); neural_rendering_auto_mask=$script:VodkaSwitch
+    # DualSense settings, read from the option table of engine 0.9.2.
+    controller_connection=@('auto','bluetooth','usb'); controller_cop_scanner=$script:VodkaSwitch; controller_haptics_boost=@('off','low','medium','high','max')
+    controller_light_bar=$script:VodkaSwitch; controller_light_bar_color=@('blue','red','amber','magenta','green','purple','white'); controller_light_bar_jason=@('blue','red','amber','magenta','green','purple','white')
+    controller_light_bar_lucia=@('blue','red','amber','magenta','green','purple','white'); controller_mute_button=@('off','controller speaker'); controller_speaker=@('off','on','both')
+    controller_speaker_phone=$script:VodkaSwitch; controller_speaker_volume=@('1','2','3','4','5','6','7','8','9','10'); controller_swipe_down=@('off','cross','circle','square','triangle','L1','R1','L2','R2','L3','R3','d-pad up','d-pad down','d-pad left','d-pad right','options','touchpad click')
+    controller_swipe_down_hold=@('off','cross','circle','square','triangle','L1','R1','L2','R2','L3','R3','d-pad up','d-pad down','d-pad left','d-pad right','options','touchpad click'); controller_swipe_left=@('off','cross','circle','square','triangle','L1','R1','L2','R2','L3','R3','d-pad up','d-pad down','d-pad left','d-pad right','options','touchpad click'); controller_swipe_left_hold=@('off','cross','circle','square','triangle','L1','R1','L2','R2','L3','R3','d-pad up','d-pad down','d-pad left','d-pad right','options','touchpad click')
+    controller_swipe_right=@('off','cross','circle','square','triangle','L1','R1','L2','R2','L3','R3','d-pad up','d-pad down','d-pad left','d-pad right','options','touchpad click'); controller_swipe_right_hold=@('off','cross','circle','square','triangle','L1','R1','L2','R2','L3','R3','d-pad up','d-pad down','d-pad left','d-pad right','options','touchpad click'); controller_swipe_up=@('off','cross','circle','square','triangle','L1','R1','L2','R2','L3','R3','d-pad up','d-pad down','d-pad left','d-pad right','options','touchpad click')
+    controller_swipe_up_hold=@('off','cross','circle','square','triangle','L1','R1','L2','R2','L3','R3','d-pad up','d-pad down','d-pad left','d-pad right','options','touchpad click'); controller_touchpad=@('off','map','swipes','map and swipes'); controller_touchpad_invert=$script:VodkaSwitch
+    controller_touchpad_sensitivity=@('1','2','3','4','5','6','7','8','9','10'); controller_trigger_aim=@('off','1','2','3','4','5','6','7','8','9','10','11','12','13','14','15','16','17','18','19','20'); controller_trigger_brake=@('off','1','2','3','4','5','6','7','8','9','10','11','12','13','14','15','16','17','18','19','20')
+    controller_trigger_gas=@('off','1','2','3','4','5','6','7','8','9','10','11','12','13','14','15','16','17','18','19','20'); controller_trigger_shoot=@('off','1','2','3','4','5','6','7','8','9','10','11','12','13','14','15','16','17','18','19','20'); controller_trigger_stiffness=@('off','1','2','3','4','5','6','7','8','9','10')
+    controller_trigger_strength=@('off','1','2','3','4','5','6','7','8','9','10','11','12','13','14','15','16','17','18','19','20'); controller_vibration_strength=@('off','1','2','3','4','5','6','7','8','9','10'); controller_wanted_stars=$script:VodkaSwitch
     raw_reflections=$script:VodkaSwitch; full_reflections=$script:VodkaSwitch; anisotropic_filtering=$script:VodkaSwitch
     texture_sharpness=@('sharp','soft','off'); color_filter=@('0%','25%','50%','75%','100%')
     scaling_mode=@('1/1','1/2','2/3','3/4','4/5','5/6','7/8','9/10','11/12','14/15','29/30'); taa=@('0','1','2')
@@ -285,13 +296,15 @@ function Get-LegacyConversion([hashtable]$Ini) {
         $edits.frame_generation = '4x'; $environment.LARP_FRAME_GENERATION = '4x'
         [void]$notes.Add("frame_generation = $fg → 4x (le maximum de Nebula Engine)")
     }
-    # Found on 2026-12-23: frame_rate = 120 is refused by the engine, which then silently caps the game at 30 real frames.
+    # A cap outside the engine's list is ignored and the game stays at 30 real frames. 120 is in the list (logs of 2026-12-22:
+    # « applied live frame_rate setting fps=120 »); the engine asks for LARP_FRAME_RATE above 60, sent at launch.
     $cap = [string]$Ini.frame_rate; $n = 0
     if ([int]::TryParse($cap,[ref]$n) -and $n -gt 0 -and -not (Test-VodkaValue 'frame_rate' $cap)) {
         $target = $(if ($n -ge 50) { '60' } elseif ($n -ge 35) { '40' } elseif ($n -ge 25) { '30' } else { '20' })
         $edits.frame_rate = $target; $environment.LARP_FRAME_RATE = $target
         [void]$notes.Add("frame_rate = $cap → $target (sinon le moteur plafonne à 30)")
     }
+    if ($cap.Trim() -eq '120') { $environment.LARP_FRAME_RATE = '120' }
     switch ([string]$Ini.ray_tracing) {
         'off' { $rt = 'off'; [void]$notes.Add('ray_tracing = off → ray tracing coupé (LARP_RT=off)') }
         'full' { $rt = 'hardware'; [void]$notes.Add('ray_tracing = full → ray tracing matériel (LARP_RT=hardware)') }
@@ -851,7 +864,7 @@ function Set-ActiveEngine([string]$Id) {
         Copy-Item -LiteralPath (Join-Path $pick.Folder 'vodka.exe') -Destination $next -Force -ErrorAction Stop
         if ((Get-FileHash -LiteralPath $next -Algorithm SHA256 -ErrorAction Stop).Hash -ne $pick.Hash) { throw 'copie incomplète' }
         $shaders = Join-Path $pick.Folder 'shader-replace'; $target = Join-Path $script:CoreRoot 'shader-replace'
-        if (Test-Path -LiteralPath $shaders -PathType Container) { foreach ($f in Get-ChildItem -LiteralPath $shaders -File) { Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $target $f.Name) -Force -ErrorAction Stop } }
+        if (Test-Path -LiteralPath $shaders -PathType Container) { foreach ($f in Get-ChildItem -LiteralPath $shaders) { Copy-Item -LiteralPath $f.FullName -Destination $target -Recurse -Force -ErrorAction Stop } }
         Move-Item -LiteralPath $next -Destination $script:CorePath -Force -ErrorAction Stop
         $before = ConvertTo-UiCase ($script:EngineName + ' ' + $script:VodkaVersion)
         $script:VodkaVersion = Get-VodkaVersion; $script:VodkaLatest = $null
@@ -3920,10 +3933,12 @@ function Page-Graphics {
     if ($script:HardwareProfile.IsNvidiaRtx -and $script:HardwareProfile.HasDlss) { [void]$upscalerModeOptions.Add(@('Native / DLAA (×1.00)','native')) }
     foreach($pair in @(@('Ultra Quality (×0.77)','ultra quality'),@('Quality (×0.67)','quality'),@('Balanced (×0.58)','balanced'),@('Performance (×0.50)','performance'),@('Ultra Performance (×0.33)','ultra performance'),@('Défaut','default'))) { [void]$upscalerModeOptions.Add($pair) }
     [void]$l.Children.Add((ComboRow 'upscaler_mode' 'Mode DLSS / FSR' 'Facteur de rendu interne par côté (valeurs du moteur Nebula Engine). Quality = le meilleur compromis netteté / FPS sur 8 Go en 1440p. À choisir ici, avant de jouer : changé en pleine partie avec F10, il garde environ 700 Mo de mémoire vidéo occupés jusqu''au redémarrage du jeu (mesuré sur RTX 4060).' $upscalerModeOptions.ToArray()))
-    [void]$l.Children.Add((ComboRow 'dlssPreset' 'DLSS — modèle' 'Modèles du SDK DLSS 310.x installé. M et L (transformer 2e génération) sont les plus nets; RTX 40/50 les exécutent en FP8. K est plus léger sur RTX 20/30.' @(@('Auto / moteur','default'),@('M — transformer récent','M'),@('L — transformer, ultra perf.','L'),@('K — transformer, plus léger','K'),@('J','J'),@('E — CNN','E'),@('D — CNN','D'),@('C — CNN','C'),@('B — CNN','B'),@('A — CNN','A'))))
+    $dlssModels=@(@('Auto / moteur','default'),@('M — transformer récent','M'),@('L — transformer, ultra perf.','L'),@('K — transformer, plus léger','K'),@('J','J'))
+    if (-not (Test-EngineFeature 'LARP_PRESENT_GATE')) { $dlssModels += @(@('E — CNN','E'),@('D — CNN','D'),@('C — CNN','C'),@('B — CNN','B'),@('A — CNN','A')) }
+    [void]$l.Children.Add((ComboRow 'dlssPreset' 'DLSS — modèle' 'Modèles du SDK DLSS 310.x installé. M et L (transformer 2e génération) sont les plus nets; RTX 40/50 les exécutent en FP8. K est plus léger sur RTX 20/30.' $dlssModels))
     if (-not $script:HardwareProfile.IsNvidiaRtx) { $script:Controls['dlssPreset'].IsEnabled = $false }
     [void]$l.Children.Add((ComboRow 'upscaler_sharpening' 'Netteté après upscaling' 'AMD RCAS/CAS sous DLSS, RCAS sous FSR. 0.3 retire le léger voile du DLSS sans halos.' @(@('Défaut','default'),@('Off','off'),@('0.1','0.1'),@('0.2','0.2'),@('0.3','0.3'),@('0.4','0.4'),@('0.5','0.5'),@('0.6','0.6'),@('0.8','0.8'),@('1.0','1'))))
-    [void]$l.Children.Add((ComboRow 'upscaler_sharpener' 'Filtre de netteté DLSS' 'RCAS : anti-halo et débruitage (conseillé). CAS : micro-contraste plus marqué.' @(@('Défaut (RCAS)','default'),@('RCAS','rcas'),@('CAS','cas'))))
+    [void]$l.Children.Add((ComboRow 'upscaler_sharpener' 'Filtre de netteté DLSS' 'RCAS : anti-halo et débruitage (conseillé). CAS : micro-contraste plus marqué. NIS : filtre de NVIDIA.' @(@('Défaut (RCAS)','default'),@('RCAS','rcas'),@('CAS','cas'),@('NIS (NVIDIA)','nis'))))
     [void]$l.Children.Add((ComboRow 'mipBias' 'Netteté des textures sous DLSS / FSR' 'LARP_MIP_BIAS de Nebula Engine. Auto applique la formule NVIDIA log2(rendu/sortie) − 1 : les textures restent aussi fines qu''en natif malgré le rendu interne réduit. Auto doux : log2(rendu/sortie). Sans upscaler, aucun effet. Peut ajouter un léger scintillement sur les grilles fines.' @(@('Défaut Nebula Engine','default'),@('Auto — formule NVIDIA (plus net)','auto'),@('Auto doux','auto-soft'),@('Désactivé (0)','0'))))
     $afHint = 'Rend nets les sols, routes et murs vus de biais (au loin) : le moteur passe à 16× les filtres de textures répétées du jeu. Les ombres, filtres « pixel » et shaders de remplacement gardent les leurs. Coût en FPS très faible sur les cartes récentes. À la première partie en 16×, les pipelines concernés sont recompilés une fois (quelques saccades), puis gardés en cache. Repris d''une proposition open source (#4136) non encore intégrée au moteur d''origine.'
     if (-not (Test-EngineFeature 'LARP_ANISOTROPY')) { $afHint = 'Le moteur utilisé ne lit pas encore ce réglage (il faut le moteur Nebula avec filtrage 16×) : enregistré mais sans effet pour l''instant. ' + $afHint }
@@ -3985,7 +4000,7 @@ function Page-Graphics {
     # The MFG-Unlocker multiplier and switch live in the MFG-Unlocker panel (New-MfgPanel).
     [void]$r.Children.Add((ComboRow 'reflex' 'NVIDIA Reflex' 'Réduit la latence. Boost garde aussi la carte à sa fréquence maximale.' @(@('Boost','boost'),@('Activé','on'),@('Désactivé','off'),@('Défaut','default'))))
     if (-not $script:HardwareProfile.IsNvidiaRtx) { $script:Controls['reflex'].IsEnabled = $false }
-    [void]$r.Children.Add((ComboRow 'frame_rate' 'Plafond de FPS natifs' 'Le jeu accepte 20, 30, 40 ou 60 FPS natifs. « Défaut » plafonne à 30 images calculées. Avec Frame Generation 2×, 60 natifs donnent jusqu''à 120 images affichées sur ton écran 144 Hz.' @(@('Défaut','default'),@('30 FPS','30'),@('40 FPS','40'),@('60 FPS','60'))))
+    [void]$r.Children.Add((ComboRow 'frame_rate' 'Plafond de FPS natifs' 'Le jeu accepte 20, 30, 40, 60 ou 120 FPS natifs; 120 ne sert que si ta carte dépasse vraiment 60. « Défaut » plafonne à 30 images calculées. Avec Frame Generation 2×, 60 natifs donnent jusqu''à 120 images affichées sur ton écran 144 Hz.' @(@('Défaut','default'),@('30 FPS','30'),@('40 FPS','40'),@('60 FPS','60'),@('120 FPS','120'))))
     [void]$r.Children.Add((ComboRow 'draw_scale' 'Distance de dessin' 'Nebula Engine va de 20 % à 150 %. Au-dessus de 100 % : plus de détails au loin, plus de charge CPU/GPU. En dessous : moins d''appels de rendu (réglable aussi avec F10).' @(@('150%','1.5'),@('125%','1.25'),@('100%','1.0'),@('90%','0.9'),@('80%','0.8'),@('70%','0.7'),@('60%','0.6'),@('50%','0.5'))))
     [void]$r.Children.Add((ComboRow 'crowd_density' 'Densité de foule' 'De 0 % à 150 % dans Nebula Engine. Moins de PNJ = moins de charge CPU (IA et rendu); plus = ville plus vivante.' @(@('150%','1.5'),@('125%','1.25'),@('100%','1.0'),@('85%','0.85'),@('75%','0.75'),@('65%','0.65'),@('50%','0.5'),@('25%','0.25'))))
     [void]$r.Children.Add((ComboRow 'traffic_density' 'Densité du trafic' 'De 0 % à 150 %. Moins de véhicules simulés = trajets plus fluides en ville.' @(@('150%','1.5'),@('125%','1.25'),@('100%','1.0'),@('85%','0.85'),@('75%','0.75'),@('65%','0.65'),@('50%','0.5'),@('25%','0.25'))))
@@ -4030,6 +4045,43 @@ function Page-Graphics {
     }
     if (-not $nrReady) { foreach($key in @('neural_rendering_preset','neural_rendering_passes','neural_rendering_style','neural_rendering_strength','neural_rendering_detail','neural_rendering_local_tone','neural_rendering_skin_detail','neural_rendering_auto_mask')) { if($script:Controls.ContainsKey($key)){ $script:Controls[$key].IsEnabled=$false } } }
     if ($moreGrid.Children.Count -gt 0) { [void]$mo.Children.Add($moreGrid); $more.Child=$mo; [void]$script:Stack.Children.Add($more) }
+
+    if (Test-EngineFeature 'controller_speaker_volume') {
+        $padPanel=Panel 20; $pa=New-Object System.Windows.Controls.StackPanel
+        [void]$pa.Children.Add((Section 'MANETTE DUALSENSE' 'Moteur 0.9.2 : gâchettes, vibrations, haut-parleur et barre lumineuse, en USB comme en Bluetooth. Aussi dans F10, page Controller, avec le changement des boutons.'))
+        $padGrid=New-Object System.Windows.Controls.Primitives.UniformGrid; $padGrid.Columns=2
+        $yes=@(@('Défaut','default'),@('Activé','on'),@('Désactivé','off'))
+        $force=@(@('Défaut','default'),@('Désactivée','off')) + @(@('3','5','8') | ForEach-Object { ,@($_,$_) }) + @(,@('10 — comme sur PS5','10')) + @(@('12','15','20') | ForEach-Object { ,@($_,$_) })
+        $ten=@(,@('Défaut','default')) + @(1..10 | ForEach-Object { ,@([string]$_,[string]$_) })
+        $colors=@(@('Défaut','default'),@('Bleu','blue'),@('Rouge','red'),@('Ambre','amber'),@('Magenta','magenta'),@('Vert','green'),@('Violet','purple'),@('Blanc','white'))
+        foreach($entry in @(
+            @('controller_connection','Connexion','Auto : le câble s''il est branché, sinon Bluetooth.',@(@('Défaut (auto)','default'),@('Auto','auto'),@('Bluetooth','bluetooth'),@('USB','usb'))),
+            @('controller_vibration_strength','Force des vibrations','S''ajoute au réglage du jeu : coupé dans le jeu, c''est coupé ici.',(@(@('Défaut','default'),@('Désactivées','off')) + @(1..10 | ForEach-Object { ,@([string]$_,[string]$_) }))),
+            @('controller_haptics_boost','Vibrations renforcées','Plus fortes que sur PS5; au maximum, proche d''une manette Xbox.',@(@('Défaut','default'),@('Désactivé','off'),@('Faible','low'),@('Moyen','medium'),@('Fort','high'),@('Maximum','max'))),
+            @('controller_trigger_strength','Force des gâchettes','10 = comme sur PS5. Au-dessus : plus dur, et la batterie part plus vite.',$force),
+            @('controller_trigger_aim','Gâchette de visée (L2)','À pied. Défaut : suit la force des gâchettes.',$force),
+            @('controller_trigger_shoot','Gâchette de tir (R2)','À pied. Défaut : suit la force des gâchettes.',$force),
+            @('controller_trigger_brake','Frein (L2)','Au volant. Défaut : suit la force des gâchettes.',$force),
+            @('controller_trigger_gas','Accélérateur (R2)','Au volant. Défaut : suit la force des gâchettes.',$force),
+            @('controller_speaker','Haut-parleur de la manette','Téléphone, GPS et radio de la police. Coupé si un casque est branché sur la manette.',@(@('Défaut','default'),@('Manette seule','on'),@('Manette et enceintes','both'),@('Désactivé','off'))),
+            @('controller_speaker_volume','Volume du haut-parleur','De 1 à 10.',$ten),
+            @('controller_speaker_phone','Téléphone et GPS dans la manette','Il faut le haut-parleur activé.',$yes),
+            @('controller_cop_scanner','Radio de la police dans la manette','Il faut le haut-parleur activé.',$yes),
+            @('controller_light_bar','Gyrophares sur la barre lumineuse','Rouge et bleu quand la police te poursuit.',$yes),
+            @('controller_light_bar_color','Couleur de la barre','Hors poursuite.',$colors),
+            @('controller_light_bar_jason','Couleur avec Jason','Remplace la couleur de la barre avec Jason.',$colors),
+            @('controller_light_bar_lucia','Couleur avec Lucia','Remplace la couleur de la barre avec Lucia.',$colors),
+            @('controller_wanted_stars','Étoiles sur les voyants','Les petits voyants montrent ton niveau de recherche.',$yes),
+            @('controller_touchpad','Pavé tactile','Un doigt déplace la carte, deux doigts zooment. Hors carte, glisser = flèches.',@(@('Défaut','default'),@('Carte','map'),@('Glissements','swipes'),@('Carte et glissements','map and swipes'),@('Désactivé','off'))),
+            @('controller_touchpad_sensitivity','Sensibilité du pavé','De 1 à 10.',$ten),
+            @('controller_touchpad_invert','Inverser le pavé sur la carte','Activé : ton doigt tire la carte.',$yes)
+        )) {
+            $options=@($entry[3]); $has=[string]$script:Ini[$entry[0]]
+            if ($has -and $has -in @($script:VodkaPictureKeys[$entry[0]]) -and @($options | Where-Object { $_[1] -eq $has }).Count -eq 0) { $options += ,@($has,$has) }
+            [void]$padGrid.Children.Add((ComboRow $entry[0] $entry[1] $entry[2] $options))
+        }
+        [void]$pa.Children.Add($padGrid); $padPanel.Child=$pa; [void]$script:Stack.Children.Add($padPanel)
+    }
 
     $fx=Panel 20; $f=New-Object System.Windows.Controls.StackPanel
     [void]$f.Children.Add((Section 'FLOUS ET EFFETS D''ÉCRAN' 'Tous désactivables. « Image nette » les coupe d''un coup.'))
@@ -4623,7 +4675,7 @@ function Start-GameDirect {
         LARP_HDR=$null; LARP_DEPTH_OF_FIELD=$null; LARP_VIGNETTE=$null; LARP_AIM_VIGNETTE=$null; LARP_DARK_EDGES=$null; LARP_HEAT_HAZE=$null
         # Names older Nebula versions set that VODKA does not read.
         LARP_RAY_TRACING=$null; LARP_MEMORY_SAVER=$null; LARP_ALLOW_TEARING=$null
-        LARP_DLSS_PRESET=$(if($launch.dlssPreset -and $launch.dlssPreset -ne 'default'){[string]$launch.dlssPreset}else{$null})
+        LARP_DLSS_PRESET=$(if($launch.dlssPreset -and $launch.dlssPreset -ne 'default' -and -not ([string]$launch.dlssPreset -match '^[A-E]$' -and (Test-EngineFeature 'LARP_PRESENT_GATE'))){[string]$launch.dlssPreset}else{$null})
         LARP_SUBRENDER_WORKERS=$(if([int]$launch.subrenderWorkers -ge 5){[string]$launch.subrenderWorkers}else{$null})
         LARP_KEEP_GRAPHICS_PIPELINES=$null
         LARP_ASYNC_COMPUTE=$(if($launch.asyncCompute){$null}else{'0'})
@@ -4652,7 +4704,7 @@ function Start-GameDirect {
         LARP_OWNED=$ownedText
         LARP_HIDE_PIPELINE_BANNER=$(if($launch.hidePipelineBanner){'1'}else{$null})
         LARP_DS_HAPTICS=$(if($null -ne $launch.dsHaptics -and -not $launch.dsHaptics){'0'}else{$null})
-        LARP_DS_TRIGGER_STRENGTH=$(if([string]$launch.dsTriggerStrength -in @('strong','medium','weak','off')){[string]$launch.dsTriggerStrength}else{$null})
+        LARP_DS_TRIGGER_STRENGTH=$(if([string]$ini.controller_trigger_strength -in @('','default') -and [string]$launch.dsTriggerStrength -in @('strong','medium','weak','off')){[string]$launch.dsTriggerStrength}else{$null})
         LARP_DS_LIGHTBAR=$(if(-not [string]::IsNullOrWhiteSpace([string]$launch.dsLightbar) -and [string]$launch.dsLightbar -ne 'dynamic'){[string]$launch.dsLightbar}else{$null})
         LARP_KEPT_MIPS_MB=$(if($launch.keptMipsMb -as [long]){[string]$launch.keptMipsMb}else{$null})
         LARP_DSTORAGE_CACHE_GB=$(if($null -ne $launch.dstorageCacheGb -and ($launch.dstorageCacheGb -as [long]) -ne $null){[string]$launch.dstorageCacheGb}else{$null})
