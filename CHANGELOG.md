@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.38.0 — Nebula Engine 1.0 et réglage NVIDIA anti-crash
+
+- Réglage NVIDIA perdu : une mise à jour du pilote peut effacer la mémoire réservée aux shaders du jeu, ce qui peut faire décrocher la carte (0x887A0005). L'accueil le signale et un bouton le remet, pour ce jeu seulement, avec l'autorisation de Windows.
+- Nouveau moteur NEBULA ENGINE 1.0 : Tequila 0.6.0 (GPL-3.0, recompdev) compilé depuis son code source, avec la correction du crash du ray tracing. Les shaders sont à refaire une fois avec lui.
+- Un moteur d'une autre famille a son propre dossier de shaders et de cache : changer de moteur ne touche plus aux shaders des autres.
+
 ## 1.37.0 — Moteur Nebula Fusion et crashs expliqués
 
 - Nouveau moteur NEBULA FUSION : Vodka 0.9.2 (construit sur larp), les protections de Nebula, et la correction d'un crash du ray tracing présent dans les moteurs 0.21.2, 0.9.1 et 0.9.2. Le moteur ouvrait une donnée 3D disparue sans vérifier; il répond maintenant « échec » et le jeu passe à la suite. Vérifié hors du jeu, pas encore en partie. Aucun shader à refaire.

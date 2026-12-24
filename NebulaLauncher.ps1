@@ -846,7 +846,7 @@ function Get-EngineChoices {
             $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256 -ErrorAction Stop).Hash
             # A file that is not the one that was put there is never offered.
             if ($hash -ine [string]$about.sha256) { Write-NebulaLog ('Moteur ignoré, empreinte différente : ' + $dir.Name); continue }
-            [pscustomobject]@{ Id=$dir.Name; Name=[string]$about.name; Version=[string]$about.version; Note=[string]$about.note; Env=@($about.env); Folder=$dir.FullName; Hash=$hash; Active=($hash -eq $live) }
+            [pscustomobject]@{ Id=$dir.Name; Name=[string]$about.name; Version=[string]$about.version; Note=[string]$about.note; Env=@($about.env); Folder=$dir.FullName; Private=([bool]$about.private); Hash=$hash; Active=($hash -eq $live) }
         } catch { Write-NebulaLog ('Moteur illisible : ' + $dir.Name + ' : ' + $_.Exception.Message) }
     }
     return @($found | Sort-Object Name)
@@ -864,7 +864,8 @@ function Set-ActiveEngine([string]$Id) {
         Copy-Item -LiteralPath (Join-Path $pick.Folder 'vodka.exe') -Destination $next -Force -ErrorAction Stop
         if ((Get-FileHash -LiteralPath $next -Algorithm SHA256 -ErrorAction Stop).Hash -ne $pick.Hash) { throw 'copie incomplète' }
         $shaders = Join-Path $pick.Folder 'shader-replace'; $target = Join-Path $script:CoreRoot 'shader-replace'
-        if (Test-Path -LiteralPath $shaders -PathType Container) { foreach ($f in Get-ChildItem -LiteralPath $shaders) { Copy-Item -LiteralPath $f.FullName -Destination $target -Recurse -Force -ErrorAction Stop } }
+        # An engine with private folders reads its shaders where they are: they never mix with another engine's.
+        if (-not $pick.Private -and (Test-Path -LiteralPath $shaders -PathType Container)) { foreach ($f in Get-ChildItem -LiteralPath $shaders) { Copy-Item -LiteralPath $f.FullName -Destination $target -Recurse -Force -ErrorAction Stop } }
         Move-Item -LiteralPath $next -Destination $script:CorePath -Force -ErrorAction Stop
         $before = ConvertTo-UiCase ($script:EngineName + ' ' + $script:VodkaVersion)
         $script:VodkaVersion = Get-VodkaVersion; $script:VodkaLatest = $null
@@ -894,6 +895,67 @@ function Get-EngineProtections([string]$GpuName) {
         $out[[string]$entry.name] = [string]$entry.value
     }
     return $out
+}
+
+# Where the engine in use reads its replacement shaders and keeps its shader cache. An engine of another family
+# ("private" in its engine.json) has its own folders: the caches of the others are never touched by it.
+function Get-EngineFolders {
+    $shaders = Join-Path $script:CoreRoot 'shader-replace'; $cache = [string]$script:Config.paths.cacheDir
+    $active = @(Get-EngineChoices | Where-Object Active)[0]
+    if ($null -ne $active -and $active.Private) {
+        $shaders = Join-Path $active.Folder 'shader-replace'
+        if (-not [string]::IsNullOrWhiteSpace($cache)) { $cache = $cache.TrimEnd('\') + '-' + $active.Id }
+    }
+    return [pscustomobject]@{ Shaders=$shaders; Cache=$cache }
+}
+
+# The NVIDIA driver keeps only 512 MB for a game's shaders unless this program's profile says more. When a driver
+# update wipes that profile, the card can drop out after a while (0x887A0005). The engine says at each start whether
+# the setting is there; a repair made since is noted by Nebula, for the driver it was made with.
+function Get-ShaderHeapState {
+    if (-not $script:HardwareProfile.IsNvidiaRtx) { return 'none' }
+    $log = Get-ChildItem -LiteralPath $script:LogPath -Filter 'vodka-*.stderr.log' -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 } | Sort-Object Name -Descending | Select-Object -First 5
+    $state = 'unknown'; $when = [DateTime]::MinValue
+    foreach ($file in @($log)) {
+        try {
+            $fs = [IO.FileStream]::new($file.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+            try { $buffer = New-Object byte[] 131072; $n = $fs.Read($buffer,0,$buffer.Length); $text = [Text.Encoding]::UTF8.GetString($buffer,0,$n) } finally { $fs.Dispose() }
+        } catch { continue }
+        $line = [regex]::Match($text,'NVIDIA driver profile: [^\r\n]*')
+        if (-not $line.Success) { continue }
+        $when = $file.CreationTime
+        $state = $(if ($line.Value -match 'not set|could not be written') { 'missing' } elseif ($line.Value -match 'set|written') { 'set' } else { 'unknown' })
+        break
+    }
+    $note = Join-Path (Split-Path -Parent $script:LogPath) 'nvidia-shader-heap.json'
+    if ($state -eq 'missing' -and (Test-Path -LiteralPath $note -PathType Leaf)) {
+        try {
+            $done = Get-Content -LiteralPath $note -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ([DateTime]$done.when -gt $when -and [string]$done.driver -eq [string]$script:HardwareProfile.DriverVersion) { $state = 'repaired' }
+        } catch { }
+    }
+    return $state
+}
+
+# Runs the engine's own « nvprofile » command as administrator (Windows asks). It writes one setting of the NVIDIA
+# profile of vodka.exe and starts no game. LARP_CACHE_DIR keeps the driver's own shader cache where it is.
+function Repair-ShaderHeap {
+    if ((Get-GameProcess).Count -gt 0) { Message 'Ferme le jeu avant cette réparation.' 'Réglage NVIDIA' 'Warning'; return $false }
+    if (@(Get-EngineChoices | Where-Object Active).Count -ne 1) { Message 'Le moteur en place n''est pas reconnu : réparation annulée.' 'Réglage NVIDIA' 'Error'; return $false }
+    $cache = (Get-EngineFolders).Cache
+    if ($cache -match '["%&|<>^]' -or $script:CorePath -match '["%&|<>^]') { Message 'Le chemin du moteur contient un caractère que Windows ne peut pas transmettre.' 'Réglage NVIDIA' 'Error'; return $false }
+    try {
+        $run = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList ('/d /c "set "LARP_CACHE_DIR=' + $cache + '"&& "' + $script:CorePath + '" nvprofile"') -Verb RunAs -WindowStyle Hidden -PassThru -ErrorAction Stop
+        if (-not $run.WaitForExit(60000)) { throw 'la commande n''a pas répondu en une minute' }
+        if ($run.ExitCode -ne 0) { throw ('code ' + $run.ExitCode) }
+        $note = Join-Path (Split-Path -Parent $script:LogPath) 'nvidia-shader-heap.json'
+        [IO.File]::WriteAllText($note,([pscustomobject]@{ when=(Get-Date).ToString('o'); driver=[string]$script:HardwareProfile.DriverVersion } | ConvertTo-Json),$script:Utf8NoBom)
+        Write-NebulaLog 'Réglage NVIDIA de la mémoire des shaders remis pour vodka.exe.'
+        return $true
+    } catch {
+        Write-NebulaLog ('Réglage NVIDIA non remis : ' + $_.Exception.Message)
+        Message ('Le réglage n''a pas été remis : ' + $_.Exception.Message) 'Réglage NVIDIA' 'Warning'; return $false
+    }
 }
 
 function New-EnginePicker {
@@ -1502,11 +1564,11 @@ function Get-CrashSummary {
             'engine'      { 'dans le moteur' }
             default       { 'dans ' + $last.Module }
         }
-        $fixed = ([string]$script:EngineName -eq 'Nebula Fusion')
+        $fixed = ([string]$script:EngineName -eq 'Nebula Fusion' -or [string]$script:VodkaVersion -like '1.*')
         $tip = switch ($last.Cause) {
-            'memory-lock' { if ($fixed) { 'Nebula Fusion, le moteur choisi, corrige cette cause.' } else { 'Nebula Fusion corrige cette cause : page Moteur, « Utiliser ce moteur ».' } }
+            'memory-lock' { if ($fixed) { 'Le moteur choisi corrige cette cause.' } else { 'Nebula Fusion corrige cette cause : page Moteur, « Utiliser ce moteur ».' } }
             'freeze'      { 'Coupe le MFG-Unlocker s''il est actif, et ferme les programmes lourds avant de jouer.' }
-            'gpu'         { 'Ferme les programmes lourds avant de jouer. Si ça revient, coupe la Frame Generation pour une partie : on saura si elle est en cause.' }
+            'gpu'         { if ((Get-ShaderHeapState) -eq 'missing') { 'Le réglage NVIDIA de mémoire des shaders a disparu : remets-le avec le bouton de l''accueil.' } else { 'Ferme les programmes lourds avant de jouer. Si ça revient, coupe la Frame Generation pour une partie : on saura si elle est en cause.' } }
             'mod'         { 'Retire ce mod pour une partie : on saura s''il est en cause.' }
             default       { 'Note ce que tu faisais juste avant : cette cause n''a pas encore de correction connue.' }
         }
@@ -3110,6 +3172,13 @@ function New-EngineOrbit {
         @('Nebula','#C4B0FF','Anti-crash','Une donnée 3D disparue est ignorée au lieu de fermer le jeu.',1,0,262,146,322),
         @('Nebula','#34D399','Protections','Ray tracing réglé pour les RTX 20, 30 et 40, textures suivies en conduite.',1,2,262,146,62)
     ) }
+    elseif ([string]$script:VodkaVersion -like '1.*') { $parts = @(
+        @('Tequila 0.6.0','#A879FF','La base','Moins de saccades et de mémoire vidéo, 50 nouveaux shaders écrits à la main.',-1,0,262,146,244),
+        @('larp-more-better','#38BDF8','Reflets','Reflets plus nets avec Ray Reconstruction, au choix. Gourmand sur 8 Go.',-1,1,222,104,204),
+        @('VODKA','#F472B6','Corrections','Les corrections des versions 0.9.0 et 0.9.1 reprises par Tequila.',-1,2,262,146,150),
+        @('Nebula','#C4B0FF','Anti-crash','Une donnée 3D disparue est ignorée au lieu de fermer le jeu.',1,0,262,146,322),
+        @('Nebula','#34D399','Protections','Ray tracing réglé pour les RTX 20, 30 et 40, mémoire des shaders surveillée.',1,2,262,146,62)
+    ) }
     elseif ([string]$script:EngineName -ne 'Nebula Engine') { $parts = @(
         @('VODKA','#F472B6','La base','Le moteur Vodka d''origine.',-1,0,262,146,244),
         @('Nebula','#C4B0FF','Protections','Ray tracing réglé pour les RTX 20, 30 et 40, textures suivies en conduite.',1,2,262,146,62)
@@ -3252,6 +3321,13 @@ function Page-Home {
     $now=New-Object System.Windows.Controls.Primitives.UniformGrid; $now.Columns=3; $now.Margin=[System.Windows.Thickness]::new(4,6,0,24)
     foreach ($x in $data) { $inner=New-Object System.Windows.Controls.StackPanel; $inner.Margin=[System.Windows.Thickness]::new(0,0,24,0); [void]$inner.Children.Add((Txt $x[0] 12 '#A0ADBF')); [void]$inner.Children.Add((Txt $x[1] 15 '#EDF4FA' 'SemiBold')); [void]$inner.Children.Add((Txt $x[2] 12 '#A0ADBF')); [void]$now.Children.Add($inner) }
     [void]$script:Stack.Children.Add($now)
+    if ((Get-ShaderHeapState) -eq 'missing') {
+        $hp=Panel 18 '#EA7694'; $hv=New-Object System.Windows.Controls.StackPanel
+        [void]$hv.Children.Add((Txt 'Un réglage NVIDIA anti-crash a disparu' 15 '#EA7694' 'Bold'))
+        $ht=Txt 'Une mise à jour du pilote peut l''effacer. Sans lui, NVIDIA garde peu de mémoire pour les shaders du jeu et la carte peut décrocher en pleine partie. Le bouton le remet pour ce jeu seulement; Windows te demandera l''autorisation.' 13 '#F3F6FA'; $ht.TextWrapping='Wrap'; [void]$hv.Children.Add($ht)
+        $hb=Button 'Remettre le réglage' { if (Repair-ShaderHeap) { Set-Page 'home' } } $true; $hb.Margin=[System.Windows.Thickness]::new(0,12,0,0); $hb.HorizontalAlignment='Left'; [void]$hv.Children.Add($hb)
+        $hp.Child=$hv; [void]$script:Stack.Children.Add($hp)
+    }
     $dispHome = Get-DisplayCheck
     if ($dispHome.Wrong) {
         $dp=Panel 18 '#EA7694'; $dv=New-Object System.Windows.Controls.StackPanel
@@ -4543,6 +4619,7 @@ function Test-ExistingVodkaPipelineCache([string]$CacheDir) {
 }
 
 function Get-VodkaSharedEnvironment {
+    $engineFolders = Get-EngineFolders
     $launch = $script:Config.launch
     $iniNow = Read-Ini $script:SettingsPath
     $xessFg = $null
@@ -4553,8 +4630,8 @@ function Get-VodkaSharedEnvironment {
     $environment = [ordered]@{
         LARP_LOG='info'; NO_COLOR='1'
         LARP_GAME_DIR=[string]$script:Config.paths.gameDir
-        LARP_CACHE_DIR=[string]$script:Config.paths.cacheDir
-        LARP_SHADER_REPLACE=(Join-Path $script:CoreRoot 'shader-replace')
+        LARP_CACHE_DIR=[string]$engineFolders.Cache
+        LARP_SHADER_REPLACE=[string]$engineFolders.Shaders
         LARP_DATA_DIR=[string]$script:Config.paths.dataDir
         LARP_DLSS_PATH=(Join-Path $script:CoreRoot 'dlss')
         LARP_FSR_PATH=(Join-Path $script:CoreRoot 'fsr')
@@ -4587,7 +4664,7 @@ function Get-VodkaSharedEnvironment {
 function Invoke-PipelinePrewarm {
     $script:PipelinePrepStatus = 'Préparation Nebula Engine des pipelines prête.'
     if (-not (Test-Path -LiteralPath $script:CorePath) -or -not (Test-Path -LiteralPath $script:GameExe)) { $script:PipelinePrepStatus = 'Nebula Engine ou jeu non configuré; préparation ignorée.'; return }
-    $cacheDir = [string]$script:Config.paths.cacheDir
+    $cacheDir = [string](Get-EngineFolders).Cache
     if ([string]::IsNullOrWhiteSpace($cacheDir)) { $script:PipelinePrepStatus = 'Cache Nebula Engine introuvable; compilation à la demande.'; return }
     try { New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null } catch { $script:PipelinePrepStatus = 'Cache Nebula Engine inaccessible; compilation à la demande.'; return }
     $gameStamp = 'unknown'
@@ -5344,7 +5421,7 @@ try {
     New-Item -ItemType Directory -Path $script:AppDataPath -Force | Out-Null
     $parsedVodkaVersion = [version]'0.0.0'
     if ([version]::TryParse([string]$script:VodkaVersion,[ref]$parsedVodkaVersion) -and $parsedVodkaVersion -lt [version]'0.6.3') { Invoke-PipelinePrewarm }
-    elseif (Test-ExistingVodkaPipelineCache -CacheDir ([string]$script:Config.paths.cacheDir)) { $script:PipelinePrepStatus = 'Cache Nebula Engine existant détecté; réutilisation active.' }
+    elseif (Test-ExistingVodkaPipelineCache -CacheDir ([string](Get-EngineFolders).Cache)) { $script:PipelinePrepStatus = 'Cache Nebula Engine existant détecté; réutilisation active.' }
     else { $script:PipelinePrepStatus = 'Cache Nebula Engine vide; préparation des shaders avant la première session.' }
     [xml]$xaml=Convert-MainWindowXaml @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
