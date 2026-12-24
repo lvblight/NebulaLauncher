@@ -1,5 +1,9 @@
 # Kerosene changelog
 
+## 1.34.1 (2026-12-24)
+
+- The texts name Nebula Engine instead of Vodka, in every language. Nothing else changes.
+
 ## 1.34.0 (2026-12-24)
 
 **A Fun page, a police career, lab upgrades, and a menu where each section has its own colour.**

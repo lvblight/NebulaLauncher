@@ -1,5 +1,13 @@
 # Notes de version
 
+## 1.40.0 — Nebula Engine 1.1, sans Vodka
+
+- Nebula Engine 1.1 : nouveau compteur F9 et nouveau panneau F10, en français, dessinés par Nebula. Le compteur ajoute la température et la fréquence de la carte NVIDIA. Contrôlé hors du jeu, pas encore en partie.
+- Vodka est fermé : Nebula ne contacte plus aucune de ses adresses et ne cherche plus de moteur en ligne. Les moteurs sont ceux gardés sur le PC, vérifiés par leur empreinte.
+- Si l'ancien launcher Vodka est ouvert, Nebula demande de le fermer et de le supprimer.
+- Page Moteurs : ce que contient Nebula Engine, dont larp-more-better.
+- Zenix 1.34.1 : les textes parlent de Nebula Engine.
+
 ## 1.39.0 — DLSS 5 plus visible et Zenix 1.34.0
 
 - DLSS 5 : la différence calculée par le modèle est amplifiée, jusqu'à environ trois fois avec la Force à 100 % (F10). À 50 %, c'est la réponse du modèle telle quelle. Concerne Nebula Fusion 0.9.2.2 et Nebula Engine 1.0. Effet vérifié par le calcul, pas encore en jeu.

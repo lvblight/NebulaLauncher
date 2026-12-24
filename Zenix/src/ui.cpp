@@ -870,7 +870,7 @@ const char* layerName() {
     switch (layer()) {
         case Layer::Darner: return "darner";
         case Layer::Larp: return underMiniXS() ? "MiniXS (larp)" : underBandaid() ? "bandaid (larp)" : underNerr() ? "Nerr (larp)" : "larp (CNF)";
-        case Layer::Vodka: return "Vodka";
+        case Layer::Vodka: return "Nebula Engine";
         default: return "VIctory";
     }
 }
