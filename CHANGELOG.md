@@ -1,5 +1,15 @@
 # Notes de version
 
+## 1.42.0 — Mode police refait (Zenix 1.35.0)
+
+- Braquages vivants : un braqueur menace les otages, un autre remplit le sac, les autres font le guet. Ils te voient arriver, répondent, puis se rendent, tirent ou partent en voiture. À l'intérieur dans les banques et magasins où l'on peut entrer, devant le bâtiment ailleurs.
+- Corrigé : personnages enfoncés dans le trottoir, suspects immobiles et tournés n'importe où.
+- Courses-poursuites : le conducteur te fuit par la route, des voitures de police te rejoignent, et ça finit par un accident, un arrêt ou une fuite à pied.
+- Contrôle routier : le véhicule se gare au bord, tu parles au conducteur, tu juges ses papiers (vrais ou faux) et tu fouilles le véhicule. L2 ou Alt avec les flèches, sans ouvrir le menu.
+- Pistolet paralysant, armes et radar donnés dès la prise de service ou l'uniforme. 23 véhicules de police et 28 tenues ou personnages de plus, dont Mendez.
+- Policiers de la ville en bleu sur la carte : on peut leur parler et les emmener. Commissariats : arrivée dans la rue, entrée quand le jeu a un intérieur.
+- Contrôlé hors du jeu, pas encore en partie.
+
 ## 1.41.0 — Mise à jour depuis l'accueil et bilan de fin de partie
 
 - Quand une nouvelle version est publiée, l'accueil l'affiche en haut : « Une nouvelle mise à jour est disponible. Voulez-vous la faire ? ». Oui la télécharge avec sa progression, vérifie son empreinte, l'installe et rouvre Nebula. Non laisse la version actuelle jusqu'au prochain démarrage.

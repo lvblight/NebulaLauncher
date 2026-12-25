@@ -47,7 +47,7 @@ ISpObjectToken* findVoice(LANGID lang, bool man) {
 
 std::vector<int16_t> speak(const Line& line) {
     std::vector<int16_t> pcm;
-    ISpObjectToken* token = findVoice(line.lang, line.who == Who::Officer);
+    ISpObjectToken* token = findVoice(line.lang, line.who == Who::Officer || line.who == Who::Suspect);
     if (!token) { util::log("voice: no Windows voice for language %X", unsigned(line.lang)); return pcm; }
     ISpVoice* sp = nullptr;
     ISpStream* out = nullptr;
@@ -65,7 +65,7 @@ std::vector<int16_t> speak(const Line& line) {
     if (SUCCEEDED(hr)) hr = out->SetBaseStream(mem, kWaveFormat, &f);
     if (SUCCEEDED(hr)) hr = sp->SetVoice(token);
     if (SUCCEEDED(hr)) hr = sp->SetOutput(out, FALSE);
-    if (SUCCEEDED(hr)) hr = sp->SetRate(line.who == Who::Officer || line.who == Who::Victim ? 3 : line.who == Who::Assistant ? 1 : 2);
+    if (SUCCEEDED(hr)) hr = sp->SetRate(line.who == Who::Officer || line.who == Who::Victim || line.who == Who::Suspect ? 3 : line.who == Who::Assistant ? 1 : 2);
     if (SUCCEEDED(hr)) hr = sp->Speak(line.text.c_str(), SPF_IS_NOT_XML, nullptr);
     if (SUCCEEDED(hr)) {
         STATSTG st{};

@@ -501,7 +501,7 @@ void tick(double now);
 namespace aster     { int buildMenu(); void tick(double now); void draw(); }  // the energy fighter (aster.cpp, 1.31.0)
 // Lines spoken with the voices Windows has installed, on a thread of its own (voice.cpp, 1.30.0).
 namespace voice {
-enum class Who { Dispatch, Officer, Victim, Assistant };  // the radio; your character; someone who calls for help; the assistant
+enum class Who { Dispatch, Officer, Victim, Assistant, Suspect };  // the radio; your character; someone who calls for help; the assistant
 void say(Who who, const std::string& text, int volume);  // text in the menu's language; volume 0 to 100
 void hush();
 }

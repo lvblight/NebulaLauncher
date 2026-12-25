@@ -1,5 +1,17 @@
 # Kerosene changelog
 
+## 1.35.0 (2026-12-25)
+
+**Police Mode: scenes that live, real pursuits, papers you judge yourself.**
+
+- Robberies: one robber threatens the hostages, one fills the bag, the others keep watch. They see you coming, talk back, then give up, shoot, or run for a getaway car. Inside the banks and stores you can walk into, in front of the building elsewhere.
+- Fixed: people sunk into the pavement when space was short; suspects standing still and facing anywhere.
+- Pursuits: the driver runs from you by road, police cars join, and it ends with a crash, a stop, or on foot. Some drivers flee a traffic stop.
+- Roadside checks: the vehicle pulls over at the edge of the road; talk, ask for the papers (real or fake), search the vehicle. L2 or Alt with the arrows, without the menu.
+- Stun gun, service weapons and radar as soon as you go on duty or put on a uniform. 23 more police vehicles, 28 more uniforms and characters, Mendez among them.
+- The city's police are blue on the map; talk to them, take them along. Stations: you arrive in the street, and go inside where there are rooms.
+- Not tried in game yet.
+
 ## 1.34.1 (2026-12-24)
 
 - The texts name Nebula Engine instead of Vodka, in every language. Nothing else changes.
