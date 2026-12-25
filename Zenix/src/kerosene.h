@@ -693,6 +693,7 @@ namespace weapons  {
 int buildMenu();
 std::vector<uint32_t> carriedList(const Ped& p);  // the weapons on p's body (what its wheel shows)
 bool giveTo(const Ped& p, uint32_t weapon);        // worker fiber: one weapon onto p's body (no swap, nothing thrown)
+std::vector<uint32_t> kitOn(const Ped& p, const std::vector<uint32_t>& kit);  // worker fiber: a kit in the free places; full handgun places are cleared first and returned
 void tick(double now);
 std::string inventory(const Ped& p);
 void testImpact(int mode);

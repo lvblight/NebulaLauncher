@@ -12,6 +12,7 @@
 #include "kerosene.h"
 
 #include <algorithm>
+#include <fstream>
 #include <cmath>
 #include <deque>
 
@@ -146,6 +147,18 @@ struct Ally { Ped p; int blip = 0; };
 std::vector<Ally> g_allies;
 double g_allyAt = 0;
 int g_pick = 0;               // the choice shown near a person
+// 1.36.0: what you and the suspect play together: 1 the handcuffs, 2 into the cell.
+struct Motion { int kind = 0, stage = 0; double at = 0, still = 0; Ped p; Vector3 door{}, last{}; };
+Motion g_motion;
+float g_black = 0.f;          // the screen, while the cell door closes
+std::string g_card;
+double g_cardUntil = 0;
+struct Post { Vehicle v; Ped cop[2]; int blip[2] = {}; double told = 0; };
+std::vector<Post> g_cordon;   // the police cars around a scene
+double g_cordonAt = 0, g_askAt = -60;
+std::vector<uint32_t> g_putAway;  // your own handguns, given back when you go off duty
+void dropCordon();
+void makeCordon();
 void roles();
 void startGetaway();
 bool startChase(const Ped& drv);
@@ -176,17 +189,42 @@ constexpr int kCalmStyle = 786603;                               // Auto Drive's
 
 struct Weapon { uint32_t hash; const char* name; };
 const Weapon kServiceWeapons[] = {
-    {0x304358EDu, "Baton"}, {0xC911BFE8u, "Compact Pistol"}, {0xF83634D3u, "Combat Shotgun"}, {0xB4CEB6BDu, "Carbine Rifle"},
-    {0x5BCC9B46u, "Stun Gun"}, {0xEBA4BBDEu, "Flashlight"},
+    {0x5BCC9B46u, "Stun Gun"}, {0xC911BFE8u, "Compact Pistol"}, {0x304358EDu, "Baton"}, {0xF83634D3u, "Combat Shotgun"}, {0xB4CEB6BDu, "Carbine Rifle"},
+    {0xEBA4BBDEu, "Flashlight"},
 };
 constexpr int kServiceCount = int(sizeof kServiceWeapons / sizeof kServiceWeapons[0]);
-// Worker fiber: what an officer carries. What you have already is left alone.
+// Worker fiber: what an officer carries. The body has two places for handguns: yours are put away for the shift and given
+// back when you go off duty (also after a restart). Long guns and melee go only in free places.
+std::wstring putAwayPath() { return util::dataDir() + L"police_put_away.txt"; }
+void loadPutAway() {
+    if (!g_putAway.empty()) return;
+    std::ifstream in(putAwayPath());
+    uint32_t w = 0;
+    while (in >> w) if (w) g_putAway.push_back(w);
+}
 void giveService(bool tell) {
+    loadPutAway();
+    std::vector<uint32_t> kit;
+    for (const Weapon& w : kServiceWeapons) kit.push_back(w.hash);
+    const std::vector<uint32_t> away = weapons::kitOn(game::me(), kit);
+    for (uint32_t w : away) if (std::find(g_putAway.begin(), g_putAway.end(), w) == g_putAway.end()) g_putAway.push_back(w);
+    if (!away.empty()) {
+        std::ofstream out(putAwayPath());
+        for (uint32_t w : g_putAway) out << w << "\n";
+    }
     const std::vector<uint32_t> have = weapons::carriedList(game::me());
     int n = 0;
-    for (const Weapon& w : kServiceWeapons)
-        n += std::find(have.begin(), have.end(), w.hash) != have.end() || weapons::giveTo(game::me(), w.hash) ? 1 : 0;
+    for (uint32_t w : kit) n += std::find(have.begin(), have.end(), w) != have.end() ? 1 : 0;
     if (tell || n) util::notify("Service weapons: %d of %d (stun gun included)", n, kServiceCount);
+}
+void giveBack() {
+    loadPutAway();
+    if (g_putAway.empty()) return;
+    weapons::kitOn(game::me(), g_putAway);
+    const std::vector<uint32_t> have = weapons::carriedList(game::me());
+    for (uint32_t w : g_putAway) if (std::find(have.begin(), have.end(), w) == have.end()) return;  // not all: tried again next time
+    g_putAway.clear();
+    DeleteFileW(putAwayPath().c_str());
 }
 
 struct Car { const char* name; uint64_t key; uint32_t preset; };
@@ -420,6 +458,7 @@ void clearRobbery(bool notify, const char* why = nullptr) {
     g_hostage = Ped{};
     g_robbery = g_sceneSpawned = g_sceneSpawning = g_hostageSafe = false;
     g_robberyName.clear();
+    dropCordon();
     if (notify) util::notify("Call %s", i18n::tr(why ? why : "cleared").c_str());
 }
 void finishRobberyIfReady();
@@ -613,6 +652,16 @@ void cuff() {
     if (distTo(g_sus) > 4.f) return util::notify("Get closer to cuff them (4 m)");
     if (engine::ped::inAnyVehicle(toHandle(g_sus))) return util::notify("Get them out of the vehicle first");
     if (g_step < 1) return util::notify("They haven't surrendered: give the next warning");
+    if (g_motion.kind) return;
+    g_motion = Motion{};
+    g_motion.kind = 1;
+    g_motion.at = util::now();
+    g_motion.p = g_sus;
+    shout("Turn around! Hands behind your back!");
+    if (onFoot() && distTo(g_sus) > 1.1f) TASK::TASK_GO_TO_ENTITY(game::me(), g_sus, 2500, 0.7f, 1.f);
+}
+// The handcuffs close: called once you stand behind them.
+void cuffsOn() {
     engine::ped::clearTasks(toHandle(g_sus), false);
     hold(g_sus);
     neverFlee(g_sus);
@@ -622,13 +671,13 @@ void cuff() {
     g_cuffCheck = util::now() + 0.6;
     g_orderAt = util::now();
     g_step = 2;
-    gesture("Cuff");
     shout("You are under arrest.");
     util::notify("In handcuffs. Escort them or put them in your vehicle");
 }
 
 void escort() {
     if (!needSuspect()) return;
+    if (g_motion.kind) return;
     if (g_step < 2) return util::notify("Cuff them first");
     engine::ped::clearTasks(toHandle(g_sus), false);
     hold(g_sus);
@@ -672,6 +721,7 @@ void putInCar() {
     util::notify("No free passenger seat in that vehicle");
 }
 
+Vector3 frontOf(const Vector3& site, const Vector3& street);
 int64_t papersBonus(const Ped& p);  // 1.34.0, with the career
 int64_t rankPay(int64_t amount);
 
@@ -725,8 +775,20 @@ void book() {
     if (!nearestStation(&st, &d) || d > kStationRange)
         return util::notify("Book them at a police station: drive within 60 m of one (Police Stations)");
     if (distTo(g_sus) > 25.f) return util::notify("Bring them with you (within 25 m)");
-    if (!bookPerson(g_sus, st.name)) return util::notify("The game kept them: try again in a moment");
-    forgetSuspect();
+    if (g_motion.kind) return;
+    g_motion = Motion{};
+    g_motion.kind = 2;
+    g_motion.at = g_motion.still = util::now();
+    g_motion.p = g_sus;
+    Vector3 street;
+    g_motion.door = game::offset(game::me(), 0.f, 7.f, 0.f);
+    if (streetSpot(st.pos, &street)) {
+        const Vector3 at = frontOf(st.pos, street);
+        if (flatDist(at, myPos()) < 45.f && std::fabs(at.z - myPos().z) < 6.f) g_motion.door = at;
+    }
+    if (engine::ped::inAnyVehicle(toHandle(g_sus))) engine::ped::leaveVehicle(toHandle(g_sus));
+    if (!onFoot()) engine::ped::leaveVehicle(toHandle(game::me()));
+    util::notify("Take them to the door: into the cell");
 }
 
 void release() {
@@ -756,6 +818,10 @@ void dutyChanged() {
         s.policeIgnore = g_prevIgnore;
         PLAYER::SET_POLICE_IGNORE_PLAYER(game::me(), s.policeIgnore ? TRUE : FALSE);
         voice::hush();
+        g_motion = Motion{};
+        g_black = 0.f;
+        dropCordon();
+        jobs::post("Your weapons", [] { giveBack(); });
         util::notify("Off duty. Arrests this shift: %d, callouts: %d", g_arrests, g_callsDone);
     }
 }
@@ -1198,6 +1264,7 @@ void spawnRobberyScene() {
     if (g_op == kSwat && backupAlive() < 2) callTeam(1, (std::max)(g_teamSize, 4));
     util::log("police: %s at %s: %s, %zu free places, suspects %d of %d (%d armed), hostages %d, passers-by %zu", op.title, g_robberyName.c_str(),
               g_inside ? "inside" : "in the street", found, made, suspects, armed, int(alive(g_hostage)) + int(g_crowd.size()), g_victims.size());
+    makeCordon();
     util::notify(op.armed ? "%s: %d armed suspects" : "%s: %d suspects, no weapon seen", g_robberyName.c_str(), made);
     if (g_op == kSwat) util::notify("Your team is in place. Next Step gives the assault");
 }
@@ -2503,6 +2570,14 @@ void pullTick(double now) {
     util::notify("They have pulled over. Walk up to the window: talk, ask for the papers, search");
 }
 // Worker fiber: your police car at the roadside, two officers, and the radar on.
+void radarInHand() {  // the game has no radar gun: the flashlight is held out, the reading is on the screen
+    g_radar = true;
+    const std::vector<uint32_t> have = weapons::carriedList(game::me());
+    for (uint32_t w : {0xEBA4BBDEu, 0x5BCC9B46u})
+        if (std::find(have.begin(), have.end(), w) != have.end()) { WEAPON::SET_CURRENT_PED_WEAPON(game::me(), w, TRUE, 0, FALSE, FALSE, 0); break; }
+    gesture("Point");
+    util::notify("Radar on: aim at a vehicle to read its speed");
+}
 void roadside() {
     if (!onFoot()) return util::notify("Get out and stand at the edge of the road first");
     const Car& c = kCars[0];
@@ -2514,7 +2589,7 @@ void roadside() {
         vpresets::applyKeepingBody(v, c.preset);
     }
     game::releaseModel(c.key);
-    g_radar = true;
+    radarInHand();
     if (backupAlive() < 2) callTeam(0, 2);
     util::notify("Roadside check in place. Face the traffic: the radar reads each car, Next Step pulls one over");
 }
@@ -2549,6 +2624,7 @@ void allyTick(double now) {
         if (!alive(p) || p == game::me() || in(g_backup, p) || in(g_victims, p) || p == g_deskOfficer || p == g_sus || robber(p) || !policeModel(game::modelOf(p))) continue;
         if (std::any_of(g_allies.begin(), g_allies.end(), [&](const Ally& a) { return a.p == p; })) continue;
         if (std::any_of(g_units.begin(), g_units.end(), [&](const Unit& u) { return u.cop[0] == p || u.cop[1] == p; })) continue;
+        if (std::any_of(g_cordon.begin(), g_cordon.end(), [&](const Post& c) { return c.cop[0] == p || c.cop[1] == p; })) continue;
         Ally a;
         a.p = p;
         blipFollow(p, a.blip, "blip_style_cop_persistent", "blip_npc");
@@ -2561,6 +2637,7 @@ Ped allyNear() {
     const auto look = [&](const Ped& p) { if (alive(p) && distTo(p) < d && !engine::ped::inAnyVehicle(toHandle(p))) { d = distTo(p); best = p; } };
     for (const Ally& a : g_allies) look(a.p);
     for (const Ped& p : g_backup) look(p);
+    for (const Post& c : g_cordon) for (const Ped& p : c.cop) look(p);
     look(g_deskOfficer);
     return best;
 }
@@ -2579,9 +2656,261 @@ void takeAlong() {
     if (!alive(p) || in(g_backup, p) || p == g_deskOfficer) return util::notify("No other officer within 5 m (blue on the map)");
     if (int(g_backup.size()) >= kTeamMax) return util::notify("Your team is full (%d officers)", kTeamMax);
     engine::ped::clearTasks(toHandle(p), false);
+    for (Post& c : g_cordon) for (int i = 0; i < 2; ++i) if (c.cop[i] == p) { dropBlip(c.blip[i]); c.cop[i] = Ped{}; }
     joinTeam(p);
     followMe(g_backup.size() - 1);
     util::notify("The officer comes with you");
+}
+
+// ---- 1.36.0: police cars close the street around a scene, their officers behind them, weapons on the building -----------
+int cordonAlive() { int n = 0; for (const Post& c : g_cordon) for (const Ped& p : c.cop) n += alive(p) ? 1 : 0; return n; }
+void dropCordon() {
+    for (Post& c : g_cordon) {
+        const bool far_ = !game::exists(c.v) || game::dist(game::coords(c.v), myPos()) > 90.f;
+        for (int i = 0; i < 2; ++i) {
+            dropBlip(c.blip[i]);
+            const Ped p = c.cop[i];
+            if (!game::exists(p) || in(g_backup, p)) continue;
+            if (far_) { Entity e = p; game::deleteEntity(e); continue; }
+            if (alive(p)) { engine::ped::clearTasks(toHandle(p), false); TASK::TASK_WANDER_STANDARD(p, 10.f, 10); }
+            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, FALSE, TRUE);
+        }
+        if (!game::exists(c.v)) continue;
+        if (far_ && !(c.v == game::vehicle())) { Entity e = c.v; game::deleteEntity(e); }
+        else ENTITY::SET_ENTITY_AS_MISSION_ENTITY(c.v, FALSE, TRUE);
+    }
+    g_cordon.clear();
+}
+// Worker fiber, at the end of the scene's own making.
+void makeCordon() {
+    if (g_op == kThief || g_op == kBrawl || g_op == kOfficer || !g_cordon.empty()) return;
+    const int cars = g_op == kBank || g_op == kSwat || g_op == kAttack ? 3 : g_op == kStore ? 2 : 1;
+    const Vector3 c = g_robberySite;
+    std::vector<Vector3> used;
+    for (int k = 0; k < 8 && int(g_cordon.size()) < cars; ++k) {
+        const float a = float(k) * 0.785f + 0.3f;
+        Vector3 at;
+        float h = 0;
+        if (!nodeNear(game::vec(c.x + std::cos(a) * 26.f, c.y + std::sin(a) * 26.f, c.z), &at, &h)) continue;
+        const float d = flatDist(at, c);
+        if (d < 12.f || d > 48.f || std::fabs(at.z - c.z) > 7.f || flatDist(at, myPos()) < 8.f) continue;
+        if (std::any_of(used.begin(), used.end(), [&](const Vector3& u) { return flatDist(u, at) < 11.f; })) continue;
+        const Car& car = kCars[g_cordon.size() % 2 ? 5 : 0];
+        Post p;
+        const bool made = game::loadModel(car.key, 5000) && game::createVehicle(car.key, at, h, &p.v);
+        game::releaseModel(car.key);
+        if (!made) continue;
+        used.push_back(at);
+        for (int i = 0; i < 3; ++i) WAIT(0);
+        vpresets::applyKeepingBody(p.v, car.preset);
+        ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p.v, TRUE, TRUE);
+        const float across = headingTo(at, c) + 1.571f;  // side on to the scene: a shield, and the road is closed
+        ENTITY::SET_ENTITY_HEADING(p.v, across);
+        VEHICLE::SET_VEHICLE_ENGINE_ON(p.v, TRUE, TRUE, FALSE);
+        static const bool s_siren = game::nativeOk(0x313396396BBC68B5ull);
+        if (s_siren) VEHICLE::SET_VEHICLE_ACT_AS_IF_HAS_SIREN_ON(p.v, TRUE);
+        const float ux = (at.x - c.x) / d, uy = (at.y - c.y) / d;
+        for (int i = 0; i < 2; ++i) {
+            const float side = i ? 1.5f : -1.5f;
+            Vector3 stand = game::vec(at.x + ux * 2.4f - uy * side, at.y + uy * 2.4f + ux * side, at.z), floor;
+            if (floorUnder(game::vec(stand.x, stand.y, stand.z + 1.5f), &floor)) stand = floor;
+            const bool heavy = g_op == kSwat || (g_op == kBank && g_cordon.empty());
+            if (!createRobberyPed({heavy ? "s_m_x_aa_armoredswat_00" : i ? "s_f_x_vc_policedispatch_00" : "s_m_x_vc_policedispatch_00", "s_m_x_vd_policedispatch_00"},
+                                  game::vec(stand.x, stand.y, stand.z + 0.15f), &p.cop[i])) continue;
+            const Ped cop = p.cop[i];
+            settle(cop, stand.z);
+            ENTITY::SET_ENTITY_AS_MISSION_ENTITY(cop, TRUE, TRUE);
+            bodyguards::ours(cop, g_shield);
+            hold(cop);
+            neverFlee(cop);
+            arm(cop, heavy);
+            ENTITY::SET_ENTITY_HEADING(cop, headingTo(stand, c));
+            blipFollow(cop, p.blip[i], "blip_style_cop_persistent", "blip_npc");
+            walkAiming(cop, stand, c);
+        }
+        g_cordon.push_back(p);
+        if (!g_robbery) return dropCordon();  // cancelled meanwhile
+    }
+    util::log("police: cordon: %zu cars, %d officers around %s", g_cordon.size(), cordonAlive(), g_robberyName.c_str());
+    if (!g_cordon.empty()) {
+        radio(util::fmt(i18n::tr("Units on site. %d officers hold the perimeter.").c_str(), cordonAlive()));
+        util::notify("Perimeter in place: %d officers around the scene (blue on the map). Talk to one of them", cordonAlive());
+    }
+}
+void cordonTick(double now) {
+    if (g_cordon.empty() || now - g_cordonAt < 2.0) return;
+    g_cordonAt = now;
+    if (!g_robbery) return dropCordon();
+    if (g_getaway == 2 && alive(g_pursuit)) {  // the suspects drive off: the perimeter becomes the pursuit
+        for (Post& c : g_cordon) {
+            if (g_units.size() >= 3 || !game::exists(c.v) || !alive(c.cop[0])) continue;
+            Unit u;
+            u.v = c.v;
+            for (int i = 0; i < 2; ++i) {
+                dropBlip(c.blip[i]);
+                u.cop[i] = c.cop[i];
+                if (!alive(c.cop[i])) continue;
+                engine::ped::clearTasks(toHandle(c.cop[i]), false);
+                engine::ped::putInVehicle(toHandle(c.cop[i]), toHandle(c.v), i - 1);
+            }
+            blipFollow(u.cop[0], u.blip, "blip_style_cop_persistent", "blip_npc");
+            g_units.push_back(u);
+            g_unitsAsked = true;
+            c = Post{};
+        }
+        g_cordon.erase(std::remove_if(g_cordon.begin(), g_cordon.end(), [](const Post& c) { return !c.v.valid(); }), g_cordon.end());
+        return util::notify("The perimeter cars join the pursuit");
+    }
+    std::vector<Ped> loose;
+    for (const Ped& r : robbers()) if (alive(r) && !inCustody(r) && !(r == g_sus)) loose.push_back(r);
+    size_t k = 0;
+    for (Post& c : g_cordon)
+        for (int i = 0; i < 2; ++i) {
+            const Ped cop = c.cop[i];
+            if (!alive(cop)) { dropBlip(c.blip[i]); continue; }
+            if (!g_yield.empty() && g_teamArrests && backupAlive() < 2) {  // somebody gave up: two of them come and arrest
+                dropBlip(c.blip[i]);
+                c.cop[i] = Ped{};
+                engine::ped::clearTasks(toHandle(cop), false);
+                joinTeam(cop);
+                continue;
+            }
+            if (loose.empty()) continue;
+            const Ped r = loose[k++ % loose.size()];
+            if (g_fight && !g_inside) {
+                if (now - c.told > 6.0 && !PED::IS_PED_IN_COMBAT(cop, r)) { bodyguards::fighter(cop, true); TASK::TASK_COMBAT_PED(cop, r, 0, 0, 0, 0); }
+            } else if (now - c.told > 12.0) walkAiming(cop, game::coords(cop), game::coords(r));
+        }
+    for (Post& c : g_cordon) if (now - c.told > 12.0 || (g_fight && now - c.told > 6.0)) c.told = now;
+}
+// "Come out with your hands up": each call may bring one of them out; the more police around, the better it works.
+void askSurrender() {
+    const double now = util::now();
+    if (!g_robbery || !g_sceneSpawned || !robbersFree()) return util::notify("Nobody to call out to here");
+    if (nearestLoose() > 60.f) return util::notify("Get closer to the scene (60 m)");
+    if (now - g_askAt < 9.0) return util::notify("Give them a moment to think");
+    g_askAt = now;
+    gesture("Halt");
+    shout("You are surrounded! Come out with your hands up!");
+    const int police = cordonAlive() + backupAlive();
+    for (const Ped& r : robbers()) {
+        if (!alive(r) || inCustody(r) || !roll((g_fight ? 6 : 14) + 3 * police)) continue;
+        yield(r);
+        return util::notify("One of them gives up: %d left", robbersFree());
+    }
+    suspectSays("Never! Stay back!");
+    util::notify("They refuse. Try again, or move in with your team");
+}
+void situation() {
+    const Ped p = allyNear();
+    if (alive(p)) TASK::TASK_TURN_PED_TO_FACE_ENTITY(p, game::me(), 3000, 0.f, 0.f, 0.f);
+    gesture("Signal");
+    std::string line;
+    if (g_robbery && g_sceneSpawned && robbersFree() > 0)
+        line = util::fmt(i18n::tr(alive(g_hostage) && !g_hostageSafe ? "%d suspects, and they have hostages. We hold the street, you give the order."
+                                                                 : "%d suspects. We hold the street, you give the order.").c_str(), robbersFree());
+    else if (g_robbery && !g_sceneSpawned) line = util::fmt(i18n::tr("We are expected at %s. Let's go!").c_str(), g_robberyName.c_str());
+    else if (g_robbery) line = i18n::tr("The scene is secure. Let's take them to the station.");
+    else if (alive(g_pursuit)) line = i18n::tr("The suspect is on the run. Stay on him, we cut him off!");
+    else line = util::fmt(i18n::tr("All quiet. %d arrests this shift, good work.").c_str(), g_arrests);
+    util::notify("\"%s\"", line.c_str());
+    if (g_voice) voice::say(voice::Who::Officer, line, 80);
+}
+// ---- 1.36.0: the handcuffs and the cell, played with the suspect ---------------------------------------------------------
+float turnTo(float from, float to, float most) {
+    const float d = std::remainder(to - from, 6.2831853f);
+    return from + std::clamp(d, -most, most);
+}
+void motionTick(double now) {
+    static double s_last = 0;
+    const float dt = float(std::clamp(now - s_last, 0.0, 0.1));
+    s_last = now;
+    Motion& m = g_motion;
+    if (!m.kind) { if (g_black > 0.f) g_black = (std::max)(0.f, g_black - dt * 1.6f); return; }
+    const Ped me = game::me();
+    const double t = now - m.at;
+    const auto next = [&] { ++m.stage; m.at = m.still = now; };
+    const auto end = [&] { if (onFoot()) engine::ped::clearTasks(toHandle(me), false); m = Motion{}; };
+    if (!alive(me) || !alive(m.p) || (!(m.p == g_sus)) || distTo(m.p) > 60.f) return end();
+    const auto away = [&] {  // both look the same way: they turn their back to you
+        const float h = headingTo(myPos(), game::coords(m.p));
+        ENTITY::SET_ENTITY_HEADING(m.p, turnTo(game::heading(m.p), h, dt * 4.5f));
+        ENTITY::SET_ENTITY_HEADING(me, turnTo(game::heading(me), h, dt * 7.f));
+        return std::fabs(std::remainder(game::heading(m.p) - h, 6.2831853f)) < 0.15f;
+    };
+    if (m.kind == 1) {
+        if (distTo(m.p) > 8.f) return end();
+        if (m.stage == 0) {
+            const bool back = away();
+            if ((back && distTo(m.p) < 1.35f) || t > 2.8) {
+                if (onFoot()) engine::ped::clearTasks(toHandle(me), false);
+                gesture("Cuff");
+                next();
+            }
+        } else {
+            away();
+            if (m.stage == 1 && t > 0.75) { const Ped p = m.p; cuffsOn(); ENTITY::SET_ENTITY_HEADING(p, game::heading(p)); next(); }
+            else if (m.stage == 2 && t > 0.6) m = Motion{};
+        }
+        return;
+    }
+    static const bool s_walk = game::nativeOk(0xB0E190742894A84Bull);
+    if (m.stage == 0) {  // out of the vehicle
+        const bool in_ = engine::ped::inAnyVehicle(toHandle(m.p)) || !onFoot();
+        if (in_ && t < 8.0) return;
+        if (in_) { util::notify("Get out of the vehicle, then try again"); return end(); }
+        engine::ped::clearTasks(toHandle(m.p), false);
+        hold(m.p);
+        if (s_walk) TASK::TASK_GO_STRAIGHT_TO_COORD(m.p, m.door.x, m.door.y, m.door.z, 1.f, Any(20000), 0, Any(0), 0.5f, 0.f, 0);
+        TASK::TASK_GO_TO_ENTITY(me, m.p, 20000, 1.1f, 1.f);
+        m.last = game::coords(m.p);
+        next();
+    } else if (m.stage == 1) {  // to the door, you behind them
+        const Vector3 at = game::coords(m.p);
+        if (flatDist(at, m.last) > 0.35f) { m.last = at; m.still = now; }
+        if (flatDist(at, m.door) > 1.8f && now - m.still < 2.5 && t < 20.0) return;
+        engine::ped::clearTasks(toHandle(m.p), false);
+        engine::ped::clearTasks(toHandle(me), false);
+        hold(m.p);
+        next();
+    } else if (m.stage == 2) {
+        away();
+        if (t < 0.5) return;
+        gesture("Fling");
+        shout("In the cell! Move!");
+        next();
+    } else if (m.stage == 3) {  // the push, then the door closes
+        if (t < 0.45) return;
+        const float h = game::heading(me);
+        static const bool s_push = game::nativeOk(0x91692E90E3664484ull);
+        if (s_push) ENTITY::SET_ENTITY_VELOCITY(m.p, game::vec(-std::sin(h) * 4.5f, std::cos(h) * 4.5f, 0.8f));
+        g_card = papersOf(m.p).name;
+        next();
+    } else if (m.stage == 4) {
+        if (t < 0.5) return;
+        g_black = (std::min)(1.f, g_black + dt * 2.2f);
+        if (g_black < 1.f) return;
+        locations::Place st;
+        float d = 0;
+        nearestStation(&st, &d);
+        if (!bookPerson(m.p, st.name)) { util::notify("The game kept them: try again in a moment"); g_card.clear(); return end(); }
+        forgetSuspect();
+        engine::ped::clearTasks(toHandle(me), false);
+        const double at = now;
+        m = Motion{};
+        g_cardUntil = at + 2.2;
+    }
+}
+void drawCell() {
+    const double now = util::now();
+    if (now < g_cardUntil) g_black = 1.f;
+    if (g_black <= 0.f) return;
+    ui::rect(0.f, 0.f, 1.f, 1.f, uint32_t(g_black * 255.f));
+    if (now >= g_cardUntil) return;
+    for (int i = 0; i < 9; ++i) ui::rect(0.30f + 0.05f * float(i), 0.f, 0.006f, 1.f, 0x2A2D36FF);
+    ui::rect(0.30f, 0.44f, 0.41f, 0.13f, 0x0A0713F0);
+    ui::text(i18n::tr("IN CUSTODY"), 0.505f, 0.485f, 0.034f, 0xFFFFFFFF, 1);
+    ui::text(g_card, 0.505f, 0.535f, 0.022f, 0x9FD0FFFF, 1);
 }
 
 // The stun gun: whoever it brings down has given up.
@@ -2670,6 +2999,7 @@ void sceneTick(double now) {
 
 // Every half second, for the person you're dealing with.
 void suspectTick(double now) {
+    if (g_motion.kind) return;
     if (g_step == 0) {
         if (g_answerAt > 0 && now >= g_answerAt) answer();
         return;
@@ -2771,6 +3101,17 @@ int buildStations() {
     return id;
 }
 
+// The uniform puts you on duty, with the service weapons and the radar.
+void becomeOfficer(const std::string& model) {
+    jobs::post("Police uniform", [model] {
+        wardrobe::becomeInLook(util::modelKey(model), -1);
+        if (game::modelOf(game::me()) != util::modelKey(model)) return;
+        WAIT(300);
+        if (g_duty) return giveService(true);
+        g_duty = true;
+        dutyChanged();
+    });
+}
 int buildLocker() {
     const int uniforms = ui::create("Uniform", "police_uniform");
     ui::get(uniforms).rebuild = [](ui::Menu& m) {
@@ -2780,12 +3121,7 @@ int buildLocker() {
                              "brings you back (do it before a story mission).",
                      [model] {
                          if (!atStation(true)) return;
-                         jobs::post("Police uniform", [model] {
-                             wardrobe::becomeInLook(util::modelKey(model), -1);
-                             if (game::modelOf(game::me()) != util::modelKey(model)) return;
-                             WAIT(300);
-                             giveService(true);
-                         });
+                         becomeOfficer(model);
                      });
         }
         m.action("Back to My Character", "Your story character again (the same as Player > Restore Original Character).", [] {
@@ -2907,6 +3243,7 @@ int buildMenu() {
                              "A key can be set in Settings > Key Bindings.",
                 [] { nextStep(); }).markNew("1.29.0")
         .val([] { return i18n::tr(nextText()); })
+        .action("Become Officer Mendez", "Mendez, on duty at once, with the service weapons and the radar.", [] { becomeOfficer("cs_mendez"); }).markNew("1.36.0")
         .toggle("Arrest Assist", &g_assist, "An escorted suspect gets in when you do, and is booked when you stop at a station.")
         .markNew("1.29.0")
         .link("Police Stations", stations, "Every police and sheriff station, nearest first: teleport there.")
@@ -2981,26 +3318,74 @@ void drawCall() {
 // 1.35.0: what you can do with the person in front of you, without the menu: L2 + Up / Down chooses, L2 + Right does it
 // (keyboard: Alt + the arrows).
 struct Choice { const char* label; void (*fn)(); };
+bool asking() {  // L2 / LT or Alt held: every choice, even with nobody in front of you
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return ui::padHeld(ui::kPadLT) || (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_MENU) & 0x8000));
+}
+void policeCar() {
+    vpresets::Setup set;
+    const Car& c = kCars[0];
+    set.name = c.name;
+    set.preset = c.preset;
+    vehicles::spawnWith(c.key, c.name, vpresets::encode(set), {});
+}
 std::vector<Choice> choices() {
     std::vector<Choice> v;
-    if (!g_duty || atDoor() || atAssault()) return v;
-    if (alive(g_sus) && g_step == 1 && distTo(g_sus) <= 8.f && !robber(g_sus)) {
-        const Papers& f = papersOf(g_sus);
-        const bool showing = f.shown && !f.judged;
-        if (showing) { v.push_back({"The papers are real", [] { judge(false); }}); v.push_back({"The papers are fake", [] { judge(true); }}); }
-        else if (!f.shown) v.push_back({"Ask for the papers", askPapers});
-        v.push_back({"Talk", talkTo});
-        v.push_back({"Call dispatch about the name", checkPapers});
-        v.push_back({"Breath test", breathTest});
-        if (game::exists(g_stopCar) && !f.searched) v.push_back({"Search the vehicle", searchCar});
-        if (game::exists(carOf(g_sus))) v.push_back({"Order out", orderOut});
-        else { v.push_back({"Search the person", search}); v.push_back({"Cuff", cuff}); }
-        v.push_back({"Give a ticket", giveTicket});
-        v.push_back({"Let them go", release});
-    } else if (!alive(g_sus) && alive(allyNear()) && !atEvidence() && !(g_robbery && g_sceneSpawned && robbersFree())) {
-        v.push_back({"Talk to the officer", talkAlly});
-        v.push_back({"Take the officer along", takeAlong});
+    if (!g_duty || g_motion.kind || atDoor() || atAssault()) return v;
+    const bool held = asking();
+    if (alive(g_sus)) {
+        const float d = distTo(g_sus);
+        if (g_step == 1 && d <= 8.f && !robber(g_sus)) {
+            const Papers& f = papersOf(g_sus);
+            const bool showing = f.shown && !f.judged;
+            if (showing) { v.push_back({"The papers are real", [] { judge(false); }}); v.push_back({"The papers are fake", [] { judge(true); }}); }
+            else if (!f.shown) v.push_back({"Ask for the papers", askPapers});
+            v.push_back({"Talk", talkTo});
+            v.push_back({"Call dispatch about the name", checkPapers});
+            v.push_back({"Breath test", breathTest});
+            if (game::exists(g_stopCar) && !f.searched) v.push_back({"Search the vehicle", searchCar});
+            if (game::exists(carOf(g_sus))) v.push_back({"Order out", orderOut});
+            else { v.push_back({"Search the person", search}); v.push_back({"Cuff", cuff}); }
+            v.push_back({"Give a ticket", giveTicket});
+            v.push_back({"Let them go", release});
+        } else if (g_step == 1 && d <= 8.f) {
+            v.push_back({"Cuff", cuff});
+            v.push_back({"Search the person", search});
+        } else if ((g_step == 2 || g_step == 3) && (d <= 8.f || held)) {
+            if (robbersFree() > 0 && nearestLoose() < 40.f) v.push_back({"Arrest the next one", stopPerson});
+            if (nearStation()) v.push_back({"Put in the cell", book});
+            if (g_step == 2) v.push_back({"Escort", escort});
+            v.push_back({"Put in the vehicle", putInCar});
+            v.push_back({"Search the person", search});
+            v.push_back({"Let them go", release});
+        } else if (g_step == 4 && nearStation()) v.push_back({"Put in the cell", book});
+        return v;
     }
+    if (atEvidence()) return v;
+    const bool scene = g_robbery && g_sceneSpawned && robbersFree() > 0 && nearestLoose() < 60.f;
+    const Ped ally = allyNear();
+    if (alive(ally) && (held || !in(g_backup, ally)) && (!scene || nearestLoose() > 9.f)) {
+        v.push_back({"Ask about the situation", situation});
+        if (!scene) v.push_back({"Talk to the officer", talkAlly});
+        if (!in(g_backup, ally) && !(ally == g_deskOfficer)) v.push_back({"Take the officer along", takeAlong});
+    }
+    if (!held) return v;
+    if (scene) {
+        v.insert(v.begin(), Choice{"Stop someone", nextStep});
+        v.push_back({"Order them to come out", askSurrender});
+        if (backupAlive()) v.push_back({"Send the team in", backupEngage});
+        v.push_back({"Throw a flashbang", flashbang});
+    } else v.push_back({"Stop someone", nextStep});
+    if (backupAlive()) { if (g_teamHold) v.push_back({"Team: follow me", backupFollow}); else v.push_back({"Team: hold here", teamHold}); }
+    else v.push_back(Choice{"Call my team", [] { team(false); }});
+    if (scene) return v;
+    v.push_back({"Radar in hand", radarInHand});
+    if (onFoot()) {
+        v.push_back({"Roadside check", [] { jobs::post("Roadside check", [] { roadside(); }); }});
+        v.push_back({"Bring me a police car", policeCar});
+    }
+    if (!g_robbery && !alive(g_pursuit)) v.push_back({"Take a callout", callout});
     return v;
 }
 bool altKey(int vk) {
@@ -3034,10 +3419,11 @@ void drawChoices() {
         if (i == pick) ui::rect(x, y + h * float(i), w, h, ui::accent());
         ui::text(i18n::tr(v[size_t(i)].label), x + w * 0.5f, y + h * (float(i) + 0.53f), 0.016f, 0xFFFFFFFF, 1);
     }
-    ui::text(i18n::tr("L2 (or Alt) + Up / Down: choose, Right: do it"), x + w * 0.5f, y + h * float(v.size()) + 0.016f, 0.012f, 0xFFFFFFB0, 1);
+    ui::text(i18n::tr("L2 / LT (or Alt) + Up / Down: choose, Right: do it"), x + w * 0.5f, y + h * float(v.size()) + 0.016f, 0.012f, 0xFFFFFFB0, 1);
 }
 
 void draw() {
+    drawCell();
     if (!g_duty || ui::isOpen()) return;
     drawCall();
     drawPapers();
@@ -3075,7 +3461,11 @@ void tick(double now) {
             if (go && n) { const auto fn = v[size_t(g_pick)].fn; g_pick = 0; fn(); }
             else if (go) nextStep();
         }
-    }
+        static size_t s_n = 0;
+        const size_t n = choices().size();
+        if (n != s_n) { s_n = n; g_pick = 0; }  // another list: from its first line
+    } else if (!g_duty && !ui::isOpen() && alive(game::me()) && (ui::padComboPressed(kStepCombo) || altKey(VK_RIGHT)) && policeModel(game::modelOf(game::me()))) nextStep();
+    motionTick(now);
     radarTick(now);
     if (now < g_nextTick) return;
     g_nextTick = now + 0.5;
@@ -3173,6 +3563,7 @@ void tick(double now) {
     }
     careerTick();
     chaseTick(now);
+    cordonTick(now);
     allyTick(now);
     stunTick();
     cuffLooks(now);
@@ -3191,6 +3582,9 @@ bool onDuty() { return g_duty; }
 
 void reset() {
     g_radar = false;
+    g_motion = Motion{};
+    g_black = 0.f;
+    dropCordon();
     g_radarCar = g_caught = Vehicle{};
     dropAllies();
     g_pursuit = Ped{};

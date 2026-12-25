@@ -1,6 +1,6 @@
 # Notes de version
 
-## 1.42.0 — Mode police refait (Zenix 1.35.0)
+## 1.42.0 — Mode police refait (Zenix 1.36.0)
 
 - Braquages vivants : un braqueur menace les otages, un autre remplit le sac, les autres font le guet. Ils te voient arriver, répondent, puis se rendent, tirent ou partent en voiture. À l'intérieur dans les banques et magasins où l'on peut entrer, devant le bâtiment ailleurs.
 - Corrigé : personnages enfoncés dans le trottoir, suspects immobiles et tournés n'importe où.
@@ -8,6 +8,10 @@
 - Contrôle routier : le véhicule se gare au bord, tu parles au conducteur, tu juges ses papiers (vrais ou faux) et tu fouilles le véhicule. L2 ou Alt avec les flèches, sans ouvrir le menu.
 - Pistolet paralysant, armes et radar donnés dès la prise de service ou l'uniforme. 23 véhicules de police et 28 tenues ou personnages de plus, dont Mendez.
 - Policiers de la ville en bleu sur la carte : on peut leur parler et les emmener. Commissariats : arrivée dans la rue, entrée quand le jeu a un intérieur.
+- Menottage et mise en cellule joués avec le suspect : il se retourne, tu lui passes les menottes, puis tu le pousses en cellule au commissariat.
+- Tout sans ouvrir le menu : maintiens L2 / LT ou Alt, choisis avec Haut / Bas, valide avec Droite.
+- Périmètre de police autour des scènes : une à trois voitures et leurs policiers, en bleu sur la carte. On peut leur parler de l'opération, et ils rejoignent la poursuite.
+- Corrigé : une seule arme de service sur quatre quand tes places étaient prises. Tes pistolets te sont rendus à la fin du service.
 - Moins de travail par image sur toutes les cartes quand « Diagnostic des crashs GPU » est allumé : le moteur n'écrit plus un texte pour chaque objet dessiné et regroupe de nouveau ses barrières. Le rapport de crash reste, sans le nom du programme de chaque dessin. Mesuré hors du jeu (11 000 dessins) : de 4,7 à 3,5 ms, contre 2,0 ms éteint.
 - Contrôlé hors du jeu, pas encore en partie.
 

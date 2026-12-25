@@ -852,4 +852,24 @@ void tick(double now) {
 // The ped you become (asplayer.cpp, 0.11.0): your carried weapons go with you.
 std::vector<uint32_t> carriedList(const Ped& p) { return game::exists(p) ? carriedAll(p) : std::vector<uint32_t>{}; }
 bool giveTo(const Ped& p, uint32_t w) { return game::exists(p) && give(p, w, false); }
+std::vector<uint32_t> kitOn(const Ped& p, const std::vector<uint32_t>& kit) {
+    std::vector<uint32_t> away;
+    if (!game::exists(p)) return away;
+    std::vector<uint32_t> want[kKinds];
+    plan(kit, want, nullptr);
+    const std::vector<uint32_t> hand = carriedOfKind(p, kHand);
+    int missing = 0;
+    for (uint32_t w : want[kHand]) missing += std::find(hand.begin(), hand.end(), w) == hand.end() ? 1 : 0;
+    std::string note;
+    if (missing && int(hand.size()) + missing > kKindCap[kHand] && clearKind(p, kHand, &note))
+        for (uint32_t h : hand) if (std::find(kit.begin(), kit.end(), h) == kit.end()) away.push_back(h);
+    for (int k = 0; k < kKinds; ++k)
+        for (uint32_t w : want[k]) {
+            const std::vector<uint32_t> mine = carriedOfKind(p, k);
+            if (std::find(mine.begin(), mine.end(), w) != mine.end()) { fillAmmo(p, w); continue; }
+            if (int(mine.size()) < kKindCap[k]) give(p, w, false);
+        }
+    for (uint32_t w : kit) if (find(w) && kindOf(w) == kOther && !onBody(p, w)) giveOne(p, w, Fit::Keep, &note);
+    return away;
+}
 }  // namespace weapons

@@ -1,5 +1,18 @@
 # Kerosene changelog
 
+## 1.36.0 (2026-12-25)
+
+**Police Mode without the menu, played with the suspect.**
+
+- Handcuffs: they turn their back, you step up behind them, then the handcuffs close. At the station you walk them to the door, push them in, and the cell closes on the screen.
+- Hold L2 / LT or Alt: every action is there, on foot, at a scene or with a suspect. Arrest, escort, vehicle, cell, team orders, radar, police car, callouts.
+- Scenes: one to three police cars close the street, officers behind them (blue on the map). They fight, arrest whoever gives up, and join the pursuit when the suspects drive off.
+- Talk to any of them about the operation, take them along, order the suspects to come out.
+- A uniform puts you on duty at once. Officer Mendez has his own row.
+- Fixed: 1 service weapon out of 4 when both handgun places were full. Your own handguns are put away for the shift and given back afterwards.
+- The game has no radar gun: the flashlight is held in its place, the speed is on the screen.
+- Not tried in game yet.
+
 ## 1.35.0 (2026-12-25)
 
 **Police Mode: scenes that live, real pursuits, papers you judge yourself.**
