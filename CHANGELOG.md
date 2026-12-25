@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.42.1 — Nebula s'ouvre même sans moteur
+
+- Corrigé : sur un PC sans moteur, Nebula affichait « Nebula ne peut pas démarrer » et se fermait. Il s'ouvre maintenant, dit ce qui manque, et le bouton « Choisir mon moteur » permet d'indiquer un moteur déjà présent sur le PC.
+- Rappel : Nebula ne fournit ni le jeu ni le moteur. Zenix s'installe une fois le moteur choisi.
+
 ## 1.42.0 — Mode police refait (Zenix 1.36.0)
 
 - Braquages vivants : un braqueur menace les otages, un autre remplit le sac, les autres font le guet. Ils te voient arriver, répondent, puis se rendent, tirent ou partent en voiture. À l'intérieur dans les banques et magasins où l'on peut entrer, devant le bâtiment ailleurs.
