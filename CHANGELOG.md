@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.41.0 — Mise à jour depuis l'accueil
+
+- Quand une nouvelle version est publiée, l'accueil l'affiche en haut : « Une nouvelle mise à jour est disponible. Voulez-vous la faire ? ». Oui la télécharge avec sa progression, vérifie son empreinte, l'installe et rouvre Nebula. Non laisse la version actuelle jusqu'au prochain démarrage.
+- Nebula s'ouvre sans attendre la réponse d'internet. La fenêtre qui s'affichait avant l'ouverture n'existe plus.
+- Si le téléchargement échoue ou n'est pas complet, rien n'est remplacé et l'accueil le dit.
+
 ## 1.40.1 — x3 et x4 de nouveau possibles, DLSS 5 corrigé
 
 - RTX 40 : MFG-Unlocker (fichier vérifié) est chargé tout seul. Frame Generation 2×, 3× et 4× au choix, dans Nebula et dans F10.

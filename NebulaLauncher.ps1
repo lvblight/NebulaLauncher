@@ -3078,10 +3078,87 @@ function Start-CpuHogCheck {
 }
 $script:CpuHogs=@(); $script:HogJob=$null; $script:HogAt=[DateTime]::MinValue; $script:HogHost=$null
 
+# The update the program around this window found (NebulaLauncherHost.cs, ServeUpdate): it writes offer.txt, this page
+# answers with "yes", it downloads and says how far in status.txt. "restart" has it put the new version in place once
+# this window is closed, then open it.
+$script:UpdateState = 'none'; $script:UpdateVersion = ''; $script:UpdateHost = $null; $script:UpdateBar = $null; $script:UpdateLine = $null
+
+function Read-UpdateFile([string]$Name) {
+    try { $file = Join-Path $env:NEBULA_UPDATE_DIR $Name; if (Test-Path -LiteralPath $file -PathType Leaf) { return [System.IO.File]::ReadAllText($file).Trim() } } catch { }
+    return ''
+}
+
+function Show-UpdateBanner {
+    if ($null -eq $script:UpdateHost) { return }
+    $script:UpdateHost.Children.Clear(); $script:UpdateBar=$null; $script:UpdateLine=$null
+    if ($script:UpdateState -in @('none','no')) { return }
+    $card=New-Object System.Windows.Controls.Border; $card.CornerRadius=[System.Windows.CornerRadius]::new(16); $card.Padding=[System.Windows.Thickness]::new(22,14,16,14); $card.BorderThickness=[System.Windows.Thickness]::new(1)
+    $card.Background=[System.Windows.Media.SolidColorBrush]::new((ThemeColor @(238,24,20,46))); $card.BorderBrush=[System.Windows.Media.SolidColorBrush]::new((ThemeColor @(150,139,108,255)))
+    $dock=New-Object System.Windows.Controls.DockPanel
+    $words=New-Object System.Windows.Controls.StackPanel; $words.VerticalAlignment='Center'
+    if ($script:UpdateState -in @('offer','error')) {
+        $row=New-Object System.Windows.Controls.StackPanel; $row.Orientation='Horizontal'; $row.VerticalAlignment='Center'; $row.Margin=[System.Windows.Thickness]::new(18,0,0,0)
+        $yes=Button $(if ($script:UpdateState -eq 'error') { 'Réessayer' } else { 'Oui' }) { Start-NebulaUpdate } $true; $yes.Margin=[System.Windows.Thickness]::new(0,0,8,0); $yes.Padding=[System.Windows.Thickness]::new(28,9,28,9)
+        $no=Button $(if ($script:UpdateState -eq 'error') { 'Plus tard' } else { 'Non' }) { $script:UpdateState='no'; Show-UpdateBanner }; $no.Margin=[System.Windows.Thickness]::new(0); $no.Padding=[System.Windows.Thickness]::new(24,9,24,9)
+        [void]$row.Children.Add($yes); [void]$row.Children.Add($no); [System.Windows.Controls.DockPanel]::SetDock($row,'Right'); [void]$dock.Children.Add($row)
+    }
+    if ($script:UpdateState -eq 'offer') {
+        [void]$words.Children.Add((Txt 'Une nouvelle mise à jour est disponible. Voulez-vous la faire ?' 16 '#FFFFFF' 'SemiBold'))
+        $script:UpdateLine=Txt ('Version ' + $script:UpdateVersion + '. Nebula redémarre tout seul, tes réglages et tes sauvegardes ne changent pas.') 13 '#D8E0E9'
+    } elseif ($script:UpdateState -eq 'error') {
+        [void]$words.Children.Add((Txt 'La mise à jour n''a pas pu être téléchargée.' 16 '#FFFFFF' 'SemiBold'))
+        $script:UpdateLine=Txt 'Vérifie ta connexion. Ta version actuelle n''a pas changé.' 13 '#D8E0E9'
+    } else {
+        [void]$words.Children.Add((Txt ('Mise à jour vers la version ' + $script:UpdateVersion) 16 '#FFFFFF' 'SemiBold'))
+        $script:UpdateLine=Txt 'Téléchargement...' 13 '#D8E0E9'
+    }
+    $script:UpdateLine.TextWrapping='Wrap'; [void]$words.Children.Add($script:UpdateLine)
+    if ($script:UpdateState -eq 'loading') {
+        $track=New-Object System.Windows.Controls.ProgressBar; $track.Height=6; $track.Maximum=100; $track.BorderThickness=[System.Windows.Thickness]::new(0); $track.Margin=[System.Windows.Thickness]::new(0,10,0,2)
+        $track.Background=[System.Windows.Media.SolidColorBrush]::new((ThemeColor @(60,255,255,255))); $track.Foreground=[System.Windows.Media.SolidColorBrush]::new((ThemeColor @(255,139,108,255)))
+        $script:UpdateBar=$track; [void]$words.Children.Add($track)
+    }
+    [void]$dock.Children.Add($words); $card.Child=$dock; [void]$script:UpdateHost.Children.Add($card)
+}
+
+function Start-NebulaUpdate {
+    if (@(Get-Process -Name 'vodka','game_scarlett_master' -ErrorAction SilentlyContinue).Count -gt 0) {
+        if ($null -ne $script:UpdateLine) { $script:UpdateLine.Text='Ferme d''abord le jeu, puis clique encore sur Oui.' }
+        return
+    }
+    try { [System.IO.File]::Delete((Join-Path $env:NEBULA_UPDATE_DIR 'status.txt')) } catch { }
+    [System.IO.File]::WriteAllText((Join-Path $env:NEBULA_UPDATE_DIR 'yes'),'yes')
+    $script:UpdateState='loading'; Show-UpdateBanner
+}
+
+function Update-NebulaBanner {
+    if ($script:UpdateState -eq 'none') {
+        $found=Read-UpdateFile 'offer.txt'; if (-not $found) { return }
+        $script:UpdateVersion=$found; $script:UpdateState='offer'; Show-UpdateBanner; return
+    }
+    if ($script:UpdateState -ne 'loading') { return }
+    $said=Read-UpdateFile 'status.txt'
+    if ($said -eq 'error') { $script:UpdateState='error'; Show-UpdateBanner; return }
+    if ($said -eq 'ready') {
+        $script:UpdateState='restart'; $script:UpdateTimer.Stop()
+        [System.IO.File]::WriteAllText((Join-Path $env:NEBULA_UPDATE_DIR 'restart'),'restart')
+        $script:Window.Close(); return
+    }
+    if ($said -match '^\d+$' -and $null -ne $script:UpdateBar) { $script:UpdateBar.Value=[int]$said; $script:UpdateLine.Text='Téléchargement : ' + $said + ' %. Nebula redémarre ensuite tout seul.' }
+}
+
+function Start-UpdateWatch {
+    if ([string]::IsNullOrWhiteSpace($env:NEBULA_UPDATE_DIR) -or -not (Test-Path -LiteralPath $env:NEBULA_UPDATE_DIR -PathType Container)) { return }
+    $script:UpdateTimer=New-Object System.Windows.Threading.DispatcherTimer; $script:UpdateTimer.Interval=[TimeSpan]::FromMilliseconds(500)
+    $script:UpdateTimer.Add_Tick({ try { Update-NebulaBanner } catch { Write-NebulaLog ('Mise à jour : ' + $_.Exception.Message) } })
+    $script:UpdateTimer.Start()
+}
+
 function Page-Home {
     $session = $null; try { $session = Get-LastSessionReport } catch { Write-NebulaLog ('Analyse de session impossible : ' + $_.Exception.Message) }
     $script:HeroHost.Height=$(if ($null -ne $session) { 640 } else { 560 }); $script:HeroHost.ClipToBounds=$true
     [void]$script:HeroHost.Children.Add((New-CinematicBackdrop $session))
+    $script:UpdateHost=New-Object System.Windows.Controls.StackPanel; $script:UpdateHost.VerticalAlignment='Top'; $script:UpdateHost.Margin=[System.Windows.Thickness]::new(30,58,30,0); [void]$script:HeroHost.Children.Add($script:UpdateHost); Show-UpdateBanner
     $script:HogHost=New-Object System.Windows.Controls.StackPanel; $script:HogHost.Margin=[System.Windows.Thickness]::new(0,14,0,0); [void]$script:Stack.Children.Add($script:HogHost); Show-CpuHogs; Start-CpuHogCheck
     # Simple mode: three plain choices; each opens GRAPHIQUES with the values selected, nothing is written before « Appliquer ».
     $simple=Panel 18; $simple.Background=[System.Windows.Media.Brushes]::Transparent; $simple.BorderThickness=[System.Windows.Thickness]::new(0); $simple.Padding=[System.Windows.Thickness]::new(0,8,0,8); $sv=New-Object System.Windows.Controls.StackPanel
@@ -5424,6 +5501,7 @@ try {
     Set-Page 'home'
     try { Initialize-LauncherState } catch { Write-NebulaLog ('État du launcher non affiché : ' + $_.Exception.Message) }
     try { Initialize-Parallax } catch { Write-NebulaLog ('Parallaxe non active : ' + $_.Exception.Message) }
+    try { Start-UpdateWatch } catch { Write-NebulaLog ('Mise à jour non vérifiée : ' + $_.Exception.Message) }
     [void]$script:Window.ShowDialog()
     Stop-HwMonitor
 } catch {

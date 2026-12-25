@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Net;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 using System.Web.Script.Serialization;
 
@@ -23,16 +24,11 @@ internal static class NebulaLauncherHost
         string localRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NebulaLauncher", "runtime");
         string appRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NebulaLauncher");
         string script = Path.Combine(localRoot, "NebulaLauncher-" + Process.GetCurrentProcess().Id + ".ps1");
+        string updateDir = Path.Combine(localRoot, "update-" + Process.GetCurrentProcess().Id);
         try
         {
             Directory.CreateDirectory(localRoot);
             AppendLog(appRoot, "Démarrage EXE " + Assembly.GetExecutingAssembly().GetName().Version.ToString());
-            if (TryInstallUpdate())
-            {
-                AppendLog(appRoot, "Mise à jour téléchargée; application après fermeture du processus.");
-                return 0;
-            }
-
             ExtractEmbeddedArt(appRoot, "NebulaHeroArt", "jason-lucia-robbery.jpg");
             ExtractEmbeddedArt(appRoot, "NebulaSpaceArt", "nebula-space.jpg");
             ExtractEmbeddedArt(appRoot, "NebulaEmblem", "nebula-emblem.png");
@@ -64,6 +60,14 @@ internal static class NebulaLauncherHost
             start.RedirectStandardError = true;
 
             File.WriteAllBytes(script, scriptBytes);
+            // The home page offers the update and shows its progress; this process looks for it, downloads it
+            // and puts it in place once the window is closed.
+            CleanUpdateFolders(localRoot);
+            Directory.CreateDirectory(updateDir);
+            start.EnvironmentVariables["NEBULA_UPDATE_DIR"] = updateDir;
+            Thread updater = new Thread(delegate() { ServeUpdate(appRoot, updateDir); });
+            updater.IsBackground = true;
+            updater.Start();
             using (Process process = new Process())
             {
                 StringBuilder stdout = new StringBuilder();
@@ -81,6 +85,12 @@ internal static class NebulaLauncherHost
                 lock (stdout) outputText = stdout.ToString();
                 lock (stderr) errorText = stderr.ToString();
                 AppendLog(appRoot, "PowerShell terminé; code=" + exitCode + Environment.NewLine + "STDOUT:" + Environment.NewLine + outputText + "STDERR:" + Environment.NewLine + errorText);
+                if (File.Exists(Path.Combine(updateDir, "restart")) && stagedUpdate != null)
+                {
+                    AppendLog(appRoot, "Mise à jour téléchargée; application après fermeture du processus.");
+                    ApplyUpdate(appRoot, stagedUpdate);
+                    return 0;
+                }
                 if (exitCode != 0)
                     MessageBox.Show("Nebula s’est arrêté avant d’afficher son interface (code " + exitCode + ").\nJournal : " + Path.Combine(appRoot, "startup-errors.log"), "Nebula Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return exitCode;
@@ -95,6 +105,7 @@ internal static class NebulaLauncherHost
         finally
         {
             try { if (File.Exists(script)) File.Delete(script); } catch { }
+            try { if (Directory.Exists(updateDir)) Directory.Delete(updateDir, true); } catch { }
         }
     }
 
@@ -188,63 +199,136 @@ internal static class NebulaLauncherHost
             AppendLog(appRoot, "Extraction locale du paquet Zenix ignorée : " + ex.Message);
         }
     }
-    private static bool TryInstallUpdate()
+    /// <summary>The checked download, once it is whole; the window has closed before it is put in place.</summary>
+    private static volatile string stagedUpdate;
+
+    private sealed class UpdateOffer { public string Version; public string ExeUrl; public string Sha256; }
+
+    /// <summary>What an interrupted run left: only folders of ours whose process is gone.</summary>
+    private static void CleanUpdateFolders(string localRoot)
     {
-        string localRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NebulaLauncher");
-        string feedFile = Path.Combine(localRoot, "update-feed.json");
         try
         {
-            Directory.CreateDirectory(localRoot);
-            if (!File.Exists(feedFile))
+            foreach (string old in Directory.GetDirectories(localRoot, "update-*"))
             {
-                File.WriteAllText(feedFile, "{\"manifestUrl\":\"" + DefaultManifestUrl + "\"}" + Environment.NewLine, new UTF8Encoding(false));
-                if (String.IsNullOrWhiteSpace(DefaultManifestUrl)) return false;
+                int id;
+                if (!Int32.TryParse(Path.GetFileName(old).Substring(7), out id)) continue;
+                try { using (Process.GetProcessById(id)) { } }
+                catch (ArgumentException) { try { Directory.Delete(old, true); } catch { } }
             }
-            JavaScriptSerializer serializer = new JavaScriptSerializer();
-            var feed = serializer.DeserializeObject(File.ReadAllText(feedFile, Encoding.UTF8)) as System.Collections.Generic.Dictionary<string, object>;
-            if (feed == null || !feed.ContainsKey("manifestUrl")) return false;
-            string manifestUrl = Convert.ToString(feed["manifestUrl"]);
-            if (String.IsNullOrWhiteSpace(manifestUrl)) manifestUrl = DefaultManifestUrl;
-            if (String.IsNullOrWhiteSpace(manifestUrl) || !manifestUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
-            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-            string manifestText = ReadHttpsText(manifestUrl);
-            if (String.IsNullOrWhiteSpace(manifestText)) return false;
-            var manifest = serializer.DeserializeObject(manifestText) as System.Collections.Generic.Dictionary<string, object>;
-            if (manifest == null || !manifest.ContainsKey("version") || !manifest.ContainsKey("exeUrl") || !manifest.ContainsKey("sha256")) return false;
-            Version latest, current = Assembly.GetExecutingAssembly().GetName().Version;
-            if (!Version.TryParse(Convert.ToString(manifest["version"]), out latest) || latest <= current) return false;
-            DialogResult choice = MessageBox.Show(
-                "Une mise à jour Nebula Launcher " + latest.ToString() + " est disponible (version actuelle : " + current.ToString() + ").\r\n\r\nOui : télécharger, installer puis relancer Nebula.\r\nNon : ouvrir cette version pour l'instant.",
-                "Mise à jour Nebula disponible", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2);
-            if (choice != DialogResult.Yes) return false;
-            string exeUrl = Convert.ToString(manifest["exeUrl"]);
-            string expectedHash = Convert.ToString(manifest["sha256"]).Trim().ToUpperInvariant();
-            if (!exeUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || expectedHash.Length != 64) return false;
-            string targetExe = Process.GetCurrentProcess().MainModule.FileName;
-            string stagedExe = targetExe + ".download";
-            if (!DownloadHttpsFile(exeUrl, stagedExe)) return false;
-            string actualHash;
-            using (SHA256 sha = SHA256.Create())
-            using (FileStream stream = File.OpenRead(stagedExe))
-                actualHash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
-            if (!String.Equals(expectedHash, actualHash, StringComparison.OrdinalIgnoreCase)) { try { File.Delete(stagedExe); } catch { } return false; }
-            string helper = Path.Combine(localRoot, "apply-update.ps1");
-            string helperText = "param([int]$ParentPid,[string]$TargetExe,[string]$StagedExe)\r\n" +
-                "$deadline=(Get-Date).AddSeconds(120)\r\n" +
-                "while((Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline){Start-Sleep -Milliseconds 250}\r\n" +
-                "$backup=$TargetExe+'.previous';$next=$TargetExe+'.new'\r\n" +
-                "try{Copy-Item -LiteralPath $StagedExe -Destination $next -Force;if(Test-Path -LiteralPath $TargetExe){Move-Item -LiteralPath $TargetExe -Destination $backup -Force};Move-Item -LiteralPath $next -Destination $TargetExe -Force;Remove-Item -LiteralPath $StagedExe -Force -ErrorAction SilentlyContinue;Start-Process -FilePath $TargetExe -WorkingDirectory (Split-Path -Parent $TargetExe)}catch{if((Test-Path -LiteralPath $backup) -and -not (Test-Path -LiteralPath $TargetExe)){Move-Item -LiteralPath $backup -Destination $TargetExe -Force}}\r\n";
-            File.WriteAllText(helper, helperText, new UTF8Encoding(false));
-            string powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-            if (!File.Exists(powershell)) powershell = "powershell.exe";
-            ProcessStartInfo apply = new ProcessStartInfo();
-            apply.FileName = powershell;
-            apply.Arguments = "-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File " + Quote(helper) + " -ParentPid " + Process.GetCurrentProcess().Id + " -TargetExe " + Quote(targetExe) + " -StagedExe " + Quote(stagedExe);
-            apply.WorkingDirectory = localRoot; apply.UseShellExecute = false; apply.CreateNoWindow = true; apply.WindowStyle = ProcessWindowStyle.Hidden;
-            Process.Start(apply);
-            return true;
         }
-        catch (Exception ex) { AppendLog(localRoot, "Vérification de mise à jour ignorée : " + ex.Message); return false; }
+        catch { }
+    }
+
+    /// <summary>
+    /// Beside the window: writes offer.txt (the version) when a newer one is published, waits for the page's
+    /// "yes" file, then says in status.txt how far the download is (0 to 100), "ready" or "error".
+    /// </summary>
+    private static void ServeUpdate(string appRoot, string updateDir)
+    {
+        try
+        {
+            UpdateOffer offer = FindUpdate(appRoot);
+            if (offer == null) return;
+            WriteWhole(updateDir, "offer.txt", offer.Version);
+            string yes = Path.Combine(updateDir, "yes");
+            while (true)
+            {
+                while (!File.Exists(yes)) { if (!Directory.Exists(updateDir)) return; Thread.Sleep(200); }
+                File.Delete(yes);
+                string staged = Process.GetCurrentProcess().MainModule.FileName + ".download";
+                try
+                {
+                    WriteWhole(updateDir, "status.txt", "0");
+                    int said = 0;
+                    DownloadHttpsFile(offer.ExeUrl, staged, delegate(int percent)
+                    {
+                        if (percent <= said) return;
+                        said = percent; WriteWhole(updateDir, "status.txt", percent.ToString());
+                    });
+                    string actualHash;
+                    using (SHA256 sha = SHA256.Create())
+                    using (FileStream stream = File.OpenRead(staged))
+                        actualHash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+                    if (!String.Equals(offer.Sha256, actualHash, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Le contrôle SHA-256 de la mise à jour a échoué.");
+                    stagedUpdate = staged;
+                    WriteWhole(updateDir, "status.txt", "ready");
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    AppendLog(appRoot, "Mise à jour non installée : " + ex.Message);
+                    try { File.Delete(staged); } catch { }
+                    WriteWhole(updateDir, "status.txt", "error");
+                }
+            }
+        }
+        catch (Exception ex) { if (Directory.Exists(updateDir)) AppendLog(appRoot, "Vérification de mise à jour ignorée : " + ex.Message); }
+    }
+
+    /// <summary>Never leaves a half-written file for the page to read.</summary>
+    private static void WriteWhole(string dir, string name, string text)
+    {
+        string path = Path.Combine(dir, name), next = path + ".new";
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.WriteAllText(next, text, new UTF8Encoding(false));
+                if (File.Exists(path)) File.Replace(next, path, null); else File.Move(next, path);
+                return;
+            }
+            catch (IOException) { if (attempt == 20 || !Directory.Exists(dir)) throw; Thread.Sleep(25); }
+        }
+    }
+
+    private static UpdateOffer FindUpdate(string localRoot)
+    {
+        string feedFile = Path.Combine(localRoot, "update-feed.json");
+        if (!File.Exists(feedFile))
+            File.WriteAllText(feedFile, "{\"manifestUrl\":\"" + DefaultManifestUrl + "\"}" + Environment.NewLine, new UTF8Encoding(false));
+        JavaScriptSerializer serializer = new JavaScriptSerializer();
+        var feed = serializer.DeserializeObject(File.ReadAllText(feedFile, Encoding.UTF8)) as System.Collections.Generic.Dictionary<string, object>;
+        if (feed == null || !feed.ContainsKey("manifestUrl")) return null;
+        string manifestUrl = Convert.ToString(feed["manifestUrl"]);
+        if (String.IsNullOrWhiteSpace(manifestUrl)) manifestUrl = DefaultManifestUrl;
+        if (String.IsNullOrWhiteSpace(manifestUrl) || !manifestUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return null;
+        ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+        string manifestText = ReadHttpsText(manifestUrl);
+        if (String.IsNullOrWhiteSpace(manifestText)) return null;
+        var manifest = serializer.DeserializeObject(manifestText) as System.Collections.Generic.Dictionary<string, object>;
+        if (manifest == null || !manifest.ContainsKey("version") || !manifest.ContainsKey("exeUrl") || !manifest.ContainsKey("sha256")) return null;
+        Version latest, current = Assembly.GetExecutingAssembly().GetName().Version;
+        if (!Version.TryParse(Convert.ToString(manifest["version"]), out latest)) return null;
+        // 1.41.0 and 1.41.0.0 are the same version: a missing number counts as zero.
+        latest = new Version(latest.Major, latest.Minor, Math.Max(latest.Build, 0), Math.Max(latest.Revision, 0));
+        if (latest <= current) return null;
+        UpdateOffer offer = new UpdateOffer();
+        offer.Version = latest.Revision > 0 ? latest.ToString() : latest.ToString(3);
+        offer.ExeUrl = Convert.ToString(manifest["exeUrl"]);
+        offer.Sha256 = Convert.ToString(manifest["sha256"]).Trim();
+        if (!offer.ExeUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || offer.Sha256.Length != 64) return null;
+        return offer;
+    }
+
+    private static void ApplyUpdate(string localRoot, string stagedExe)
+    {
+        string targetExe = Process.GetCurrentProcess().MainModule.FileName;
+        string helper = Path.Combine(localRoot, "apply-update.ps1");
+        string helperText = "param([int]$ParentPid,[string]$TargetExe,[string]$StagedExe)\r\n" +
+            "$deadline=(Get-Date).AddSeconds(120)\r\n" +
+            "while((Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline){Start-Sleep -Milliseconds 250}\r\n" +
+            "$backup=$TargetExe+'.previous';$next=$TargetExe+'.new'\r\n" +
+            "try{Copy-Item -LiteralPath $StagedExe -Destination $next -Force;if(Test-Path -LiteralPath $TargetExe){Move-Item -LiteralPath $TargetExe -Destination $backup -Force};Move-Item -LiteralPath $next -Destination $TargetExe -Force;Remove-Item -LiteralPath $StagedExe -Force -ErrorAction SilentlyContinue;Start-Process -FilePath $TargetExe -WorkingDirectory (Split-Path -Parent $TargetExe)}catch{if((Test-Path -LiteralPath $backup) -and -not (Test-Path -LiteralPath $TargetExe)){Move-Item -LiteralPath $backup -Destination $TargetExe -Force}}\r\n";
+        File.WriteAllText(helper, helperText, new UTF8Encoding(false));
+        string powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+        if (!File.Exists(powershell)) powershell = "powershell.exe";
+        ProcessStartInfo apply = new ProcessStartInfo();
+        apply.FileName = powershell;
+        apply.Arguments = "-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File " + Quote(helper) + " -ParentPid " + Process.GetCurrentProcess().Id + " -TargetExe " + Quote(targetExe) + " -StagedExe " + Quote(stagedExe);
+        apply.WorkingDirectory = localRoot; apply.UseShellExecute = false; apply.CreateNoWindow = true; apply.WindowStyle = ProcessWindowStyle.Hidden;
+        Process.Start(apply);
     }
 
     private static string ReadHttpsText(string url)
@@ -256,7 +340,7 @@ internal static class NebulaLauncherHost
         using (StreamReader reader = new StreamReader(stream, Encoding.UTF8)) return reader.ReadToEnd();
     }
 
-    private static bool DownloadHttpsFile(string url, string path)
+    private static bool DownloadHttpsFile(string url, string path, Action<int> progress)
     {
         HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
         request.Method = "GET"; request.Timeout = 20000; request.ReadWriteTimeout = 20000; request.UserAgent = "NebulaLauncher/" + Assembly.GetExecutingAssembly().GetName().Version.ToString();
@@ -264,8 +348,9 @@ internal static class NebulaLauncherHost
         using (Stream input = response.GetResponseStream())
         using (FileStream output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            byte[] buffer = new byte[65536]; int read; long total = 0;
-            while ((read = input.Read(buffer, 0, buffer.Length)) > 0) { total += read; if (total > 150L * 1024L * 1024L) throw new InvalidDataException("Update package is too large."); output.Write(buffer, 0, read); }
+            byte[] buffer = new byte[65536]; int read; long total = 0, length = response.ContentLength;
+            while ((read = input.Read(buffer, 0, buffer.Length)) > 0) { total += read; if (total > 150L * 1024L * 1024L) throw new InvalidDataException("Update package is too large."); output.Write(buffer, 0, read); if (length > 0) progress((int)Math.Min(99, total * 100 / length)); }
+            if (length > 0 && total != length) throw new InvalidDataException("Le téléchargement est incomplet.");
         }
         return File.Exists(path) && new FileInfo(path).Length > 0;
     }
