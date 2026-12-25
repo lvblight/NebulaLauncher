@@ -3252,7 +3252,7 @@ function New-EngineOrbit {
         @('larp','#F472B6','Le cœur graphique','La base ouverte sur laquelle tous ces moteurs sont construits.',1,1,222,104,18),
         @('Nebula','#FBBF24','Anti-crash','Une donnée 3D disparue est ignorée au lieu de fermer le jeu.',1,2,262,146,62)
     )
-    if ([string]$script:EngineName -ne 'Nebula Engine') { $parts = @(
+    if ([string]$script:EngineName -notin @('Nebula Engine',$script:MainEngineName)) { $parts = @(
         @('Nebula','#C4B0FF','Anti-crash','Une donnée 3D disparue est ignorée au lieu de fermer le jeu.',1,0,262,146,322),
         @('Nebula','#34D399','Protections','Ray tracing réglé pour les RTX 20, 30 et 40, textures suivies en conduite.',1,2,262,146,62)
     ) }
