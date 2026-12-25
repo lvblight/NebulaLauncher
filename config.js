@@ -4,6 +4,8 @@ window.NEBULA = {
   nom: "Nebula Launcher",
   version: "1.40.1",
   depot: "https://github.com/lvblight/NebulaLauncher",
+  // Avant cette heure, les boutons du .exe sont bloqués. Mets "" pour ouvrir tout de suite.
+  ouverture: "2026-12-25T23:30:00+01:00",
   telechargements: [
     {
       nom: "Nebula Launcher",

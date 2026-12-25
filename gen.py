@@ -35,7 +35,7 @@ def page(fichier,titre,desc,corps,plus=""):
   <p>Projet de fans indépendant, sans lien avec Rockstar Games ni Take-Two Interactive. Aucun fichier du jeu n'est fourni. Zenix est basé sur Kerosene et ViceHook (licence MIT).</p>
   <ul><li><a href="{b}#telecharger">Téléchargement</a></li><li><a href="{DEPOT}">Code source</a></li><li><a href="{DEPOT}/blob/main/CHANGELOG.md">Notes de version</a></li><li><a href="{DEPOT}/issues">Signaler un problème</a></li><li><a href="developpeurs.html">Développeurs</a></li></ul>
 </div></footer>
-<script src="config.js"></script><script src="site.js"></script>
+<script src="config.js?v=2"></script><script src="site.js?v=2"></script>
 </body>
 </html>
 ''')

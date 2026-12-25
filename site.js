@@ -13,15 +13,29 @@
   addEventListener("keydown", e => { if (e.key === "Escape" && liens.classList.contains("ouvert")) { ouvrir(false); menu.focus(); } });
 
   // Boutons de téléchargement, réglés par config.js
+  const heure = Date.parse(C.ouverture || "") || 0;
+  let ecart = 0; // écart entre l'horloge du visiteur et celle du serveur
+  const ferme = () => Date.now() + ecart < heure;
+  const attente = () => {
+    const s = Math.max(0, Math.ceil((heure - Date.now() - ecart) / 1000)), n = v => String(v).padStart(2, "0");
+    return `Ouverture dans ${n(Math.floor(s / 3600))}:${n(Math.floor(s / 60) % 60)}:${n(s % 60)}`;
+  };
+  const quand = () => "Disponible à " + new Date(heure).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }).replace(":", "h");
   const bouton = f => {
+    const bloque = f.url && ferme();
     const a = d.createElement("a"); a.className = "touche";
     a.innerHTML = `<span class="ombre"></span><span class="tranche"></span><span class="dessus"><span class="rond"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fleche" d="M12 4v11m-4.5-4.5L12 15l4.5-4.5"/><path d="M4.5 19.5h15"/></svg></span><span><b></b><small></small></span></span>`;
-    $("b", a).textContent = f.url ? "Télécharger .exe" : "Téléchargement indisponible";
-    $("small", a).textContent = f.url ? `${f.nom}, ${f.taille}` : "Le fichier n'est pas encore en ligne";
-    if (f.url) a.href = f.url; else { a.setAttribute("role", "link"); a.setAttribute("aria-disabled", "true"); a.tabIndex = 0; }
+    $("b", a).textContent = bloque ? quand() : f.url ? "Télécharger .exe" : "Téléchargement indisponible";
+    $("small", a).textContent = bloque ? attente() : f.url ? `${f.nom}, ${f.taille}` : "Le fichier n'est pas encore en ligne";
+    if (bloque) $("small", a).dataset.attente = "";
+    if (f.url && !bloque) a.href = f.url; else { a.setAttribute("role", "link"); a.setAttribute("aria-disabled", "true"); a.tabIndex = 0; }
     return a;
   };
-  $$("[data-bouton]").forEach(e => e.replaceChildren(bouton(C.telechargements[0])));
+  const poser = () => {
+    $$("[data-bouton]").forEach(e => e.replaceChildren(bouton(C.telechargements[0])));
+    $$(".fichier > .touche").forEach((e, i) => e.replaceWith(bouton(C.telechargements[i])));
+  };
+  poser();
   $$("[data-version]").forEach(e => e.textContent = C.version);
   $$("[data-source]").forEach(e => e.href = C.source);
   const liste = $("[data-fichiers]");
@@ -36,6 +50,21 @@
     if (f.sha256) { const e = d.createElement("div"); e.className = "empreinte"; e.append("Empreinte SHA-256, pour vérifier que ton fichier est le bon", Object.assign(d.createElement("code"), { textContent: f.sha256 })); art.append(e); }
     return art;
   }));
+
+  // Compte à rebours, puis ouverture sans recharger la page
+  if (heure) {
+    const battre = () => {
+      if (ferme()) { $$("[data-attente]").forEach(e => e.textContent = attente()); setTimeout(battre, 1000); }
+      else if ($("[data-attente]")) poser();
+    };
+    battre();
+    fetch("config.js", { method: "HEAD", cache: "no-store" }).then(x => {
+      const t = Date.parse(x.headers.get("date") || ""), avant = ferme();
+      if (!t || Math.abs(t - Date.now()) < 5000) return;
+      ecart = t - Date.now();
+      if (avant !== ferme()) { poser(); battre(); }
+    }).catch(() => {});
+  }
 
   // Visite du launcher
   const onglets = $$(".onglets button"), vue = $("#vue"), legende = $(".legende");
