@@ -1550,7 +1550,7 @@ function Get-LaunchPreflight([hashtable]$Ini) {
         if (-not $fw.Ready) { [void]$issues.Add('Reflex 2 Frame Warp est activé mais ' + $fw.Hint) }
         if ($fg -notin @('off','default') -and $gen -in @('fsr','xess')) { [void]$issues.Add("Reflex 2 Frame Warp ne marche pas avec la Frame Generation $($gen.ToUpper()) : Nebula Engine le bloquera. Choisis la Frame Generation DLSS.") }
     }
-    if ($fg -in @('3x','4x') -and -not $script:HardwareProfile.NativeMfg -and -not $script:Config.launch.useMfgUnlocker) { [void]$issues.Add("Frame Generation $fg sans RTX 50 et sans MFG-Unlocker : le pilote la limitera à 2×.") }
+    if ($fg -in @('3x','4x') -and -not $script:HardwareProfile.NativeMfg -and -not $script:Config.launch.useMfgUnlocker -and -not (Test-MfgAuto)) { [void]$issues.Add("Frame Generation $fg sans RTX 50 et sans MFG-Unlocker : le pilote la limitera à 2×.") }
     if ($fg -in @('4x','5x','6x') -and -not $script:HardwareProfile.NativeMfg) { [void]$issues.Add("Frame Generation $fg sur une carte sans génération multiple native : chaque fausse image coûte du temps à la carte, donc moins de vraies images et plus de latence. 2× ou 3× est plus fluide en vrai.") }
     $disp = Get-DisplayCheck
     if ($disp.Wrong) { [void]$issues.Add(('Windows affiche ton écran en {0}×{1} alors qu''il est fait pour {2}×{3} : le jeu sera étiré et flou. Paramètres Windows > Affichage > Résolution de l''écran.' -f $disp.CurrentW,$disp.CurrentH,$disp.NativeW,$disp.NativeH)) }
@@ -3366,13 +3366,14 @@ function Get-MfgUnlockerState {
     $mult = Get-UiValue 'mfgMultiplier' ([string]$script:Config.launch.mfgMultiplier)
     $nr = Get-UiValue 'neural_rendering' ([string]$script:Ini['neural_rendering'])
     $on = if ($script:Controls.ContainsKey('useMfgUnlocker')) { [bool]$script:Controls.useMfgUnlocker.IsChecked } else { [bool]$script:Config.launch.useMfgUnlocker }
+    if (-not $on) { $on = Test-MfgAuto; $mult = 'auto' }
     $genOk = $gen -eq 'dlss'; $fgOk = $fg -match '^[2-4]x$'
     $active = [bool]($on -and $hw.MfgUnlockerAvailable -and -not $hw.NativeMfg -and $genOk -and $fgOk -and $file -ne 'absent')
     $factor = if ($fgOk) { [int]$fg.Substring(0,1) } else { 1 }
     if ($active -and $mult -in @('5','6')) { $factor = [int]$mult }
     # Without the Unlocker, an RTX 40 stays at DLSS 2× (the launch check limits it) and an RTX 20/30 has no DLSS FG.
     if ($genOk -and -not $active -and -not $hw.NativeMfg) { if ($hw.IsRtx40) { $factor = [Math]::Min($factor,2) } else { $factor = 1 } }
-    $conflict = [bool]($nr -eq 'on' -and -not $hw.IsRtx50 -and ($fgOk -or $active))
+    $conflict = [bool]($nr -eq 'on' -and -not $hw.IsRtx50 -and ($fgOk -or $active) -and -not ($genOk -and $factor -le 2 -and (Test-Dlss5WithFrameGen $fg $active)))
     return [pscustomobject]@{ File=$file; Gen=$gen; Fg=$fg; Mult=$mult; On=$on; GenOk=$genOk; FgOk=$fgOk; Active=$active; Factor=$factor; Conflict=$conflict }
 }
 
@@ -3416,7 +3417,7 @@ function Update-MfgPanel {
     else { Set-Chip $ui.Pill 'INDISPONIBLE SUR CE PC' '#F87171' }
     $ui.Big.Text = $s.Factor.ToString() + '×'
     $ui.Explain.Text = $(if ($s.Factor -gt 1) { '1 vraie image + ' + ($s.Factor - 1) + ' générée' + $(if ($s.Factor -gt 2) { 's' } else { '' }) + ' : jusqu''à ' + $s.Factor + ' fois plus d''images affichées. La réactivité suit les vraies images : garde au moins 30 vraies images par seconde, sinon le mouvement se dégrade.' } else { 'Pas de Frame Generation : chaque image affichée est une vraie image (latence la plus basse).' })
-    $ui.Warn.Text = $(if ($s.Conflict) { 'DLSS 5 est activé avec la Frame Generation : sur RTX 20/30/40, Nebula Engine met DLSS 5 en pause dès que la Frame Generation tourne (vu dans tes journaux de jeu). Garde l''un ou l''autre.' } else { '' })
+    $ui.Warn.Text = $(if ($s.Conflict) { 'DLSS 5 est activé avec la Frame Generation : sur RTX 20/30/40, Nebula Engine met DLSS 5 en pause au-dessus de 2× (sur RTX 40), car la carte peut planter. Mets 2× pour voir DLSS 5.' } else { '' })
     $ui.Warn.Visibility = $(if ($s.Conflict) { 'Visible' } else { 'Collapsed' })
     foreach ($n in @($ui.Seg.Keys)) {
         $sel = ([int]$n -eq $s.Factor) -or ([int]$n -eq 1 -and $s.Factor -le 1)
@@ -3539,11 +3540,20 @@ function Get-Dlss5LookLines([string]$Look) {
 
 # DLSS 5 with DLSS Frame Generation: on an RTX 40, engine 0.9+ keeps both at 2x when MFG-Unlocker is not loaded.
 # 3x to 6x need MFG-Unlocker, and the engine then pauses DLSS 5 (known GPU hang): that guard is never bypassed.
+# Nebula Engine 1.3 holds that guard with MFG-Unlocker loaded too: 2x and DLSS 5 run together, above 2x DLSS 5 waits.
+function Test-EngineDlss5Guard { return (Test-EngineFeature 'DLSS 5 paused: this frame generation') }
+# RTX 40: the verified MFG-Unlocker is loaded by itself, so that 3x and 4x work from the launcher and from F10.
+function Test-MfgAuto {
+    if (-not ($script:HardwareProfile.IsRtx40 -and $script:HardwareProfile.MfgUnlockerAvailable)) { return $false }
+    $comp = $script:VodkaComponents | Where-Object { $_.Id -eq 'MFG' } | Select-Object -First 1
+    try { return ((Get-RuntimeFileState (Join-Path $script:CoreRoot $comp.Path) $comp.Sha) -eq 'vérifié') } catch { return $false }
+}
 function Test-Dlss5WithFrameGen([string]$Factor,[bool]$Unlocker) {
     if ($script:HardwareProfile.IsRtx50) { return $true }
-    if ($Unlocker) { return $false }
+    $guard = Test-EngineDlss5Guard
+    if ($Unlocker -and (-not $guard -or (Get-UiValue 'mfgMultiplier' ([string]$script:Config.launch.mfgMultiplier)) -in @('5','6'))) { return $false }
     if ($Factor -notmatch '^[2-4]x$') { return $true }
-    return [bool]($Factor -eq '2x' -and $script:HardwareProfile.IsRtx40 -and (Test-EngineFeature 'neural_rendering_style'))
+    return [bool]($Factor -eq '2x' -and $script:HardwareProfile.IsRtx40 -and ($guard -or (Test-EngineFeature 'neural_rendering_style')))
 }
 
 # DLSS 5 on a card of 8 GB or less. Logs of 2026-12-23 (RTX 4060): with the 100 % model the engine turned DLSS 5 off for lack
@@ -3560,11 +3570,12 @@ function Get-Dlss5Fit([hashtable]$Now,[int]$VramGb) {
 
 # The engine loads NVIDIA's frame generation only at the start; without it F10 can only answer « Restart required ».
 # Returns what to do with MFG-Unlocker for this launch: 'keep', 'drop' (DLSS 5 on an RTX 40: native 2x, both work) or
-# 'load' (frame generation off: the unlocker is what makes the engine load the module anyway).
-function Get-FrameGenLoad([bool]$Dlss5,[string]$Factor,[string]$Generator,[bool]$Unlocker,[bool]$UnlockerFile,$Hardware) {
+# 'load' (frame generation off: the unlocker is what makes the engine load the module anyway; RTX 40: 3x/4x need it).
+# $Guarded: the engine pauses DLSS 5 above 2x by itself. $Fixed: MFG-Unlocker's own 5x/6x, which the engine cannot see.
+function Get-FrameGenLoad([bool]$Dlss5,[string]$Factor,[string]$Generator,[bool]$Unlocker,[bool]$UnlockerFile,$Hardware,[bool]$Guarded=$false,[bool]$Fixed=$false) {
     if (-not $Hardware.IsNvidiaRtx -or $Hardware.IsRtx50 -or $Generator -ne 'dlss') { return 'keep' }
-    if ($Dlss5) { return $(if ($Hardware.IsRtx40 -and $Unlocker) { 'drop' } else { 'keep' }) }
-    if ($Factor -eq 'off' -and -not $Unlocker -and $UnlockerFile) { return 'load' }
+    if ($Dlss5 -and -not ($Guarded -and $Hardware.IsRtx40 -and -not ($Unlocker -and $Fixed))) { return $(if ($Hardware.IsRtx40 -and $Unlocker) { 'drop' } else { 'keep' }) }
+    if (($Factor -eq 'off' -or $Hardware.IsRtx40) -and -not $Unlocker -and $UnlockerFile) { return 'load' }
     return 'keep'
 }
 
@@ -3631,7 +3642,7 @@ function Update-Dlss5Card {
     $fg = Get-UiValue 'frame_generation' ([string]$script:Ini['frame_generation'])
     $mfgOn = $script:Controls.ContainsKey('useMfgUnlocker') -and [bool]$script:Controls.useMfgUnlocker.IsChecked
     $clash = $on -and -not (Test-Dlss5WithFrameGen $fg $mfgOn)
-    $ui.Warn.Text = $(if ($clash) { 'Attention : Frame Generation ' + $(if ($mfgOn) { 'ou MFG-Unlocker ' } else { '' }) + 'activé en même temps. Sur RTX 20/30/40, Nebula Engine met alors DLSS 5 en pause : l''effet ne se verra pas. Le profil « DLSS 5 visible » les coupe.' } else { '' })
+    $ui.Warn.Text = $(if ($clash) { 'Attention : Frame Generation ' + $(if ($mfgOn) { 'ou MFG-Unlocker ' } else { '' }) + 'activé en même temps. Sur RTX 20/30/40, Nebula Engine met alors DLSS 5 en pause : l''effet ne se verra pas. Sur RTX 40, 2× marche avec DLSS 5.' } else { '' })
     $ui.Warn.Visibility = $(if ($clash) { 'Visible' } else { 'Collapsed' })
 }
 
@@ -4561,20 +4572,24 @@ function Start-GameDirect {
     if($frameSelection -ne 'off' -and -not $frameGenSupported) {
         Select-Combo $script:Controls.frame_generation 'off'
         Message 'Ce générateur ou ses runtimes ne sont pas confirmés pour cette carte et cette version de Nebula Engine. Nebula le désactive pour éviter un échec au démarrage.' 'Mode graphique compatible' 'Warning'
-    } elseif($frameGenerator -eq 'dlss' -and $frameSelection -in @('3x','4x') -and -not ($script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.MfgUnlockerAvailable -and $mfgEnabled -and $xeMfgReady))) {
+    } elseif($frameGenerator -eq 'dlss' -and $frameSelection -in @('3x','4x') -and -not ($script:HardwareProfile.NativeMfg -or ($script:HardwareProfile.MfgUnlockerAvailable -and (($mfgEnabled -and $xeMfgReady) -or (Test-MfgAuto))))) {
         Select-Combo $script:Controls.frame_generation '2x'
         Message 'Le mode multi-images choisi nécessite le MFG-Unlocker compatible ou une RTX 50 native. Nebula limite ce PC à 2×.' 'Frame Generation limitée' 'Warning'
     }
     $dlss5On = $script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on'
     # RTX 40: DLSS 5 and NVIDIA's own 2x work together once MFG-Unlocker is out; nothing to ask, F10 keeps both switches live.
-    if ($dlss5On -and $script:HardwareProfile.IsRtx40 -and (Test-Dlss5WithFrameGen '2x' $false) -and $frameGenerator -eq 'dlss') {
+    # Engine 1.3 and later: the player's 3x/4x is kept; the engine makes DLSS 5 wait above 2x and says so in F10.
+    $dlss5Guarded = $dlss5On -and $script:HardwareProfile.IsRtx40 -and $frameGenerator -eq 'dlss' -and (Test-EngineDlss5Guard)
+    if ($dlss5Guarded) {
+        if ((Get-ComboValue $script:Controls.frame_generation) -in @('3x','4x')) { Write-NebulaLog 'DLSS 5 : en pause tant que la Frame Generation est au-dessus de 2x (protection de la carte).' }
+    } elseif ($dlss5On -and $script:HardwareProfile.IsRtx40 -and (Test-Dlss5WithFrameGen '2x' $false) -and $frameGenerator -eq 'dlss') {
         if ((Get-ComboValue $script:Controls.frame_generation) -in @('3x','4x')) {
             Select-Combo $script:Controls.frame_generation '2x'
             Write-NebulaLog 'DLSS 5 : Frame Generation ramenée à 2x (au-dessus, le moteur met DLSS 5 en pause).'
         }
         $mfgEnabled = $false
     }
-    if ($script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on' -and -not (Test-Dlss5WithFrameGen (Get-ComboValue $script:Controls.frame_generation) $mfgEnabled)) {
+    if ($script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on' -and -not $dlss5Guarded -and -not (Test-Dlss5WithFrameGen (Get-ComboValue $script:Controls.frame_generation) $mfgEnabled)) {
         $fgAnswer = [System.Windows.MessageBox]::Show($script:Window,('DLSS 5 est activé, mais la Frame Generation (' + (Get-ComboValue $script:Controls.frame_generation) + ')' + $(if ($mfgEnabled) { ' et le MFG-Unlocker sont' } else { ' est' }) + ' aussi activés. Sur ta carte, Nebula Engine 0.7.7 met alors DLSS 5 en pause pour toute la partie (« paused for openNR with DLSS FG and MFG Unlocker ») : tu n''aurais pas DLSS 5.' + [Environment]::NewLine + [Environment]::NewLine + 'Oui : couper Frame Generation et MFG-Unlocker pour avoir DLSS 5.' + [Environment]::NewLine + 'Non : lancer quand même (sans DLSS 5).' + [Environment]::NewLine + 'Annuler : ne pas lancer.'),'DLSS 5 et Frame Generation',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Warning)
         if ($fgAnswer -eq [System.Windows.MessageBoxResult]::Cancel) { return }
         if ($fgAnswer -eq [System.Windows.MessageBoxResult]::Yes) {
@@ -4661,10 +4676,18 @@ function Start-GameDirect {
     }
     foreach($key in $playOnly.Keys){ $environment[$key]=$playOnly[$key] }
     if($null -eq [Environment]::GetEnvironmentVariable('LARP_MOUSE_RAW_THREAD','Process') -and (Test-TrueKeysInstalled ([string]$script:Config.paths.gameDir))){ $environment['LARP_MOUSE_RAW_THREAD']='0' }
-    switch (Get-FrameGenLoad ([string]$ini.neural_rendering -eq 'on') ([string]$ini.frame_generation) ([string]$ini.frame_generator) ($null -ne $environment['LARP_MFG_UNLOCKER']) (Test-Path -LiteralPath $mfgPath) $script:HardwareProfile) {
+    switch (Get-FrameGenLoad ([string]$ini.neural_rendering -eq 'on') ([string]$ini.frame_generation) ([string]$ini.frame_generator) ($null -ne $environment['LARP_MFG_UNLOCKER']) $(if ($script:HardwareProfile.IsRtx40) { Test-MfgAuto } else { Test-Path -LiteralPath $mfgPath }) $script:HardwareProfile (Test-EngineDlss5Guard) ([string]$launch.mfgMultiplier -in @('5','6'))) {
         'drop' { $environment['LARP_MFG_UNLOCKER'] = $null; Write-NebulaLog 'DLSS 5 : MFG-Unlocker laissé de côté pour cette partie, Frame Generation NVIDIA 2x gardée.' }
-        'load' { $environment['LARP_MFG_UNLOCKER'] = $mfgPath; Write-NebulaLog 'Frame Generation coupée mais module NVIDIA demandé au moteur, pour pouvoir l''activer avec F10.' }
+        'load' {
+            $environment['LARP_MFG_UNLOCKER'] = $mfgPath
+            # Loaded by itself, it follows the game's own choice: never a 5x/6x left in its file.
+            try { $null = Set-MfgUnlockerChoice (Join-Path $script:CoreRoot 'RTXMFG-Universal.json') $true $(if ([string]$ini.frame_generation -match '^([2-4])x$') { [int]$Matches[1] } else { 2 }) (Join-Path $script:ConfigBackupPath ('mfg-settings-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')) } catch { Write-NebulaLog ('MFG-Unlocker : fichier de choix non écrit : ' + $_.Exception.Message) }
+            Write-NebulaLog 'MFG-Unlocker chargé : Frame Generation 2x, 3x et 4x au choix dans F10.'
+        }
     }
+    # Tequila's own default lets DLSS 5 run above 2x, a known GPU hang on RTX 20/30/40: the guard is always asked for.
+    $environment['LARP_NR_DIRECT_LEGACY'] = '0'
+    if ([string]$launch.mfgMultiplier -in @('5','6') -and $launch.useMfgUnlocker) { $environment['NEBULA_MFG_FIXED'] = [string]$launch.mfgMultiplier }
     # Values the engine would ignore are given their closest working equivalent for this session (the file is unchanged).
     $legacy=Get-LegacyConversion $ini
     foreach($key in $legacy.Environment.Keys){ $environment[$key]=[string]$legacy.Environment[$key] }

@@ -1,5 +1,11 @@
 # Notes de version
 
+## 1.40.1 — x3 et x4 de nouveau possibles, DLSS 5 corrigé
+
+- RTX 40 : MFG-Unlocker (fichier vérifié) est chargé tout seul. Frame Generation 2×, 3× et 4× au choix, dans Nebula et dans F10.
+- Au-dessus de 2×, le moteur met DLSS 5 en pause, car la carte peut planter. En 2×, les deux marchent ensemble.
+- Nebula Engine 1.3 : DLSS 5 n'écrase plus les noirs et ne colore plus les bords. Contrôlé par le calcul, pas encore en jeu.
+
 ## 1.40.0 — Nebula Engine 1.1, sans Vodka
 
 - Nebula Engine 1.1 : nouveau compteur F9 et nouveau panneau F10, en français, dessinés par Nebula. Le compteur ajoute la température et la fréquence de la carte NVIDIA. Contrôlé hors du jeu, pas encore en partie.
