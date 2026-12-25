@@ -3,7 +3,7 @@
    Laisse url vide ("") et le bouton affiche « Téléchargement indisponible ». */
 window.NEBULA = {
   nom: "Nebula Launcher",
-  version: "1.42.1",
+  version: "1.42.2",
   depot: "https://github.com/lvblight/NebulaLauncher",
   // Avant cette heure, les boutons du .exe sont bloqués. Mets "" pour ouvrir tout de suite.
   ouverture: "2026-12-25T23:50:00+01:00",
@@ -12,14 +12,14 @@ window.NEBULA = {
       nom: "Nebula Launcher",
       description: "Le launcher complet dans un seul fichier, avec le menu Zenix prêt à installer.",
       fichier: "NebulaLauncher.exe",
-      url: "https://github.com/lvblight/NebulaLauncher/releases/download/v1.42.1/NebulaLauncher.exe",
-      version: "1.42.1",
+      url: "https://github.com/lvblight/NebulaLauncher/releases/download/v1.42.2/NebulaLauncher.exe",
+      version: "1.42.2",
       taille: "31,4 Mo",
       systeme: "Windows",
-      sha256: "b768df408e397d6c36c3ab5c26a07cc53c475cd3a8157397f1bb2a0c6486646a"
+      sha256: "4057303190631e27d81fee40b90a658d27fe49ed6ec1822ba17fe213f6207f75"
     }
   ],
-  source: "https://github.com/lvblight/NebulaLauncher/archive/refs/tags/v1.42.1.zip",
+  source: "https://github.com/lvblight/NebulaLauncher/archive/refs/tags/v1.42.2.zip",
   captures: {
     accueil:    { image: "assets/accueil",    legende: "L'accueil reconnaît ta carte graphique et propose trois façons de jouer." },
     graphiques: { image: "assets/graphiques", legende: "Cinq profils calculés pour ta carte et ton écran. Rien n'est écrit avant « Appliquer »." },
