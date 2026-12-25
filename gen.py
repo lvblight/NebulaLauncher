@@ -1,3 +1,16 @@
+import base64, hashlib
+
+
+def sri(p):
+    """Empreinte lue par le navigateur : un fichier modifié ailleurs qu'ici n'est pas exécuté. Relance gen.py après chaque changement."""
+    b = open(p, 'rb').read()
+    return 'sha384-' + base64.b64encode(hashlib.sha384(b).digest()).decode()
+
+
+def ver(p):
+    return hashlib.sha256(open(p, 'rb').read()).hexdigest()[:10]
+
+
 # Fabrique index.html et developpeurs.html (même en-tête, même pied). Usage : python gen.py
 URL="https://lvblight.github.io/NebulaLauncher/"; DEPOT="https://github.com/lvblight/NebulaLauncher"
 def page(fichier,titre,desc,corps,plus=""):
@@ -7,6 +20,8 @@ def page(fichier,titre,desc,corps,plus=""):
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; upgrade-insecure-requests">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{titre}</title>
 <meta name="description" content="{desc}">
@@ -17,8 +32,7 @@ def page(fichier,titre,desc,corps,plus=""):
 <meta property="og:url" content="{canon}"><meta property="og:image" content="{URL}assets/partage.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/icone.png" type="image/png">
-<style>:root{{--ciel:url(assets/espace.webp)}}@media (max-width:860px){{:root{{--ciel:url(assets/espace-900.webp)}}}}</style>
-<link rel="stylesheet" href="style.css">{plus}
+<link rel="stylesheet" href="style.css?v={ver('style.css')}" integrity="{sri('style.css')}">{plus}
 </head>
 <body>
 <a class="saut" href="#contenu">Aller au contenu</a>
@@ -35,7 +49,7 @@ def page(fichier,titre,desc,corps,plus=""):
   <p>Projet de fans indépendant, sans lien avec Rockstar Games ni Take-Two Interactive. Aucun fichier du jeu n'est fourni. Zenix est basé sur Kerosene et ViceHook (licence MIT).</p>
   <ul><li><a href="{b}#telecharger">Téléchargement</a></li><li><a href="{DEPOT}">Code source</a></li><li><a href="{DEPOT}/blob/main/CHANGELOG.md">Notes de version</a></li><li><a href="{DEPOT}/issues">Signaler un problème</a></li><li><a href="developpeurs.html">Développeurs</a></li></ul>
 </div></footer>
-<script src="config.js?v=2"></script><script src="site.js?v=2"></script>
+<script src="config.js?v={ver('config.js')}" integrity="{sri('config.js')}"></script><script src="site.js?v={ver('site.js')}" integrity="{sri('site.js')}"></script>
 </body>
 </html>
 ''')
@@ -117,7 +131,7 @@ page("developpeurs.html","Nebula cherche des développeurs","Rejoins Nebula : mo
   <label><span>Un lien vers ton travail <small>(facultatif)</small></span><input name="lien" type="url" placeholder="https://"></label>
   <button class="touche" type="submit"><span class="ombre"></span><span class="tranche"></span><span class="dessus"><span class="rond"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-5.500-5.500L18 12l-5.500 5.500"/></svg></span><span><b>Continuer sur GitHub</b><small>Rien n'est envoyé avant ta relecture</small></span></span></button></form>
 </div></section>
-<section class="commencer zone"><h2>Commencer sans attendre</h2><p class="suite" style="margin-top:24px">Récupère le code, choisis un problème ouvert et propose ta correction.</p>
+<section class="commencer zone"><h2>Commencer sans attendre</h2><p class="suite" data-espace>Récupère le code, choisis un problème ouvert et propose ta correction.</p>
 <pre><code>git clone {DEPOT}
 cd NebulaLauncher</code></pre><a class="lien" href="{DEPOT}/issues">Voir les problèmes ouverts</a></section>
 '''.replace(".500",".5"))

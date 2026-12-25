@@ -1,4 +1,5 @@
-/* Tout ce qui change d'une version à l'autre est ici.
+/* Après chaque modification de ce fichier : python gen.py (sinon le navigateur le refuse).
+   Tout ce qui change d'une version à l'autre est ici.
    Laisse url vide ("") et le bouton affiche « Téléchargement indisponible ». */
 window.NEBULA = {
   nom: "Nebula Launcher",

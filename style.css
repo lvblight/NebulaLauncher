@@ -1,3 +1,4 @@
+:root{--ciel:url(assets/espace.webp)}@media (max-width:860px){:root{--ciel:url(assets/espace-900.webp)}}
 :root{
   --fond:#080711; --fond-2:#0d0b1a; --panneau:#14111f; --trait:#ffffff1c;
   --texte:#f5f4fa; --texte-2:#c4c1d4; --texte-3:#a09db3;
@@ -202,3 +203,5 @@ form .touche{justify-self:start;margin-top:16px;border:0;background:none;padding
   html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}
   .js .monte{opacity:1;transform:none}
 }
+
+[data-espace]{margin-top:24px}

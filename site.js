@@ -1,4 +1,6 @@
 (() => {
+  // Le site refuse d'être affiché dans la page de quelqu'un d'autre
+  if (window.top !== window.self) { document.documentElement.hidden = true; return; }
   const C = window.NEBULA, d = document, $ = (s, r = d) => r.querySelector(s), $$ = (s, r = d) => [...r.querySelectorAll(s)];
   const calme = matchMedia("(prefers-reduced-motion: reduce)");
   d.documentElement.classList.add("js");
