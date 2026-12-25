@@ -33,13 +33,25 @@
     if (f.url && !bloque) a.href = f.url; else { a.setAttribute("role", "link"); a.setAttribute("aria-disabled", "true"); a.tabIndex = 0; }
     return a;
   };
+  // Avant l'ouverture, rien sur le site ne mène au dépôt : on y trouve aussi le fichier
+  const ouvrirDepot = () => {
+    $$("[data-depot]").forEach(e => e.href = C.depot + e.dataset.depot);
+    $$("[data-source]").forEach(e => e.href = C.source);
+    $$("[data-clone]").forEach(e => e.textContent = C.depot);
+    $$("[data-ouvert]").forEach(e => e.hidden = false);
+  };
   const poser = () => {
+    const envoi = $("#candidature form button[type=submit], #candidature form button:not([type])");
+    if (envoi) {
+      envoi.dataset.texte ||= envoi.textContent;
+      envoi.disabled = ferme(); envoi.textContent = ferme() ? quand() : envoi.dataset.texte;
+    }
+    if (!ferme()) ouvrirDepot();
     $$("[data-bouton]").forEach(e => e.replaceChildren(bouton(C.telechargements[0])));
     $$(".fichier > .touche").forEach((e, i) => e.replaceWith(bouton(C.telechargements[i])));
   };
   poser();
   $$("[data-version]").forEach(e => e.textContent = C.version);
-  $$("[data-source]").forEach(e => e.href = C.source);
   const liste = $("[data-fichiers]");
   if (liste) liste.replaceChildren(...C.telechargements.map(f => {
     const art = d.createElement("article"); art.className = "fichier";
@@ -57,7 +69,7 @@
   if (heure) {
     const battre = () => {
       if (ferme()) { $$("[data-attente]").forEach(e => e.textContent = attente()); setTimeout(battre, 1000); }
-      else if ($("[data-attente]")) poser();
+      else if ($("[data-attente]") || $("[data-ouvert][hidden]")) poser();
     };
     battre();
     fetch("config.js", { method: "HEAD", cache: "no-store" }).then(x => {
@@ -108,7 +120,7 @@
   if (f) {
     $$(".choisir").forEach(b => b.addEventListener("click", () => { f.poste.value = b.dataset.poste; $("#candidature").scrollIntoView(); f.fait.focus({ preventScroll: true }); }));
     f.addEventListener("submit", e => {
-      e.preventDefault();
+      e.preventDefault(); if (ferme()) return;
       const corps = `### Poste\n${f.poste.value}\n\n### Ce que je sais faire\n${f.fait.value}\n\n### Mon travail\n${f.lien.value || "Aucun lien pour le moment"}`;
       open(`${C.depot}/issues/new?title=${encodeURIComponent("Candidature : " + f.poste.value)}&body=${encodeURIComponent(corps)}`, "_blank", "noopener");
     });

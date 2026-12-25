@@ -47,7 +47,7 @@ def page(fichier,titre,desc,corps,plus=""):
 <main id="contenu">{corps}</main>
 <footer><div class="zone">
   <p>Projet de fans indépendant, sans lien avec Rockstar Games ni Take-Two Interactive. Aucun fichier du jeu n'est fourni. Zenix est basé sur Kerosene et ViceHook (licence MIT).</p>
-  <ul><li><a href="{b}#telecharger">Téléchargement</a></li><li><a href="{DEPOT}">Code source</a></li><li><a href="{DEPOT}/blob/main/CHANGELOG.md">Notes de version</a></li><li><a href="{DEPOT}/issues">Signaler un problème</a></li><li><a href="developpeurs.html">Développeurs</a></li></ul>
+  <ul><li><a href="{b}#telecharger">Téléchargement</a></li><li data-ouvert hidden><a data-depot="">Code source</a></li><li data-ouvert hidden><a data-depot="/blob/main/CHANGELOG.md">Notes de version</a></li><li data-ouvert hidden><a data-depot="/issues">Signaler un problème</a></li><li><a href="developpeurs.html">Développeurs</a></li></ul>
 </div></footer>
 <script src="config.js?v={ver('config.js')}" integrity="{sri('config.js')}"></script><script src="site.js?v={ver('site.js')}" integrity="{sri('site.js')}"></script>
 </body>
@@ -56,7 +56,7 @@ def page(fichier,titre,desc,corps,plus=""):
 ic=dict(accueil='<path d="M4 11l8-7 8 7v9h-5.500v-6h-5v6H4z"/>',graphiques='<rect x="5" y="5" width="14" height="10" rx="1.500"/><path d="M2.500 19h19"/>',mods='<path d="M9 4c-3 0-2 3.500-2 5s-1 3-2.500 3C6 12 7 13.500 7 15s-1 5 2 5m6-16c3 0 2 3.500 2 5s1 3 2.500 3C18 12 17 13.500 17 15s1 5-2 5"/>',outils='<path d="M14.500 6.500a4.500 4.500 0 0 1 5.500-2l-3 3 .5 2.500 2.500.5 0 0a4.500 4.500 0 0 1-6 3L7.500 20 4 16.500l6.500-6.500a4.500 4.500 0 0 1 4-3.500z"/>')
 noms=dict(accueil="Accueil",graphiques="Graphiques",mods="Mods",outils="Outils")
 ong="".join(f'<button role="tab" id="o-{k}" data-vue="{k}" aria-controls="ecran" aria-selected="{"true" if k=="accueil" else "false"}"{"" if k=="accueil" else " tabindex=-1"}><span><svg viewBox="0 0 24 24" aria-hidden="true">{ic[k].replace(".500",".5")}</svg></span>{noms[k]}</button>' for k in noms)
-SECOURS=f'<noscript><a class="lien" href="{DEPOT}/releases/latest">Télécharger sur GitHub</a></noscript>'
+SECOURS='<noscript><p>Active JavaScript pour afficher le téléchargement.</p></noscript>'
 fct=[("Il reconnaît ton matériel","Carte graphique, mémoire vidéo et écran sont détectés au démarrage. Les choix proposés tiennent compte de ce que ta carte sait faire."),
 ("Des profils, pas des devinettes","Économie, Performances, Équilibré, Qualité et Qualité max. Chacun affiche son effet sur la fluidité et sur l'image."),
 ("Une copie avant chaque changement","Tu vois les réglages, puis tu décides. Nebula garde l'ancien fichier avant d'écrire le nouveau."),
@@ -71,7 +71,7 @@ page("index.html","Nebula Launcher, le launcher qui règle ton jeu pour ton PC",
     <h1>Ton jeu, réglé pour ton PC.</h1>
     <p class="suite">Nebula reconnaît ta carte graphique, prépare les bons réglages et garde une copie de tes fichiers avant d'y toucher.</p>
     <div data-bouton>{SECOURS}</div>
-    <p class="infos"><span>Version <span data-version>1.40.1</span></span><span>Un seul fichier</span><a href="{DEPOT}">Code source public</a></p>
+    <p class="infos"><span>Version <span data-version>1.40.1</span></span><span>Un seul fichier</span><a data-depot="" data-ouvert hidden>Code source public</a></p>
   </div>
   <div class="scene"><div class="objet"><div class="flotte">
     <div class="lueur"></div><div class="ombres"></div>
@@ -108,13 +108,13 @@ page("index.html","Nebula Launcher, le launcher qui règle ton jeu pour ton PC",
   <div class="savoir">
     <div class="monte"><h3>Ce qu'il te faut</h3><p>Un PC sous Windows, ta propre copie du jeu et un moteur compatible déjà présent. Ni le jeu ni le moteur ne sont fournis avec le launcher.</p></div>
     <div class="monte"><h3>Au premier lancement</h3><p>Le fichier n'est pas signé : Windows peut afficher un avertissement. Compare l'empreinte ci-dessus avant de continuer.</p></div>
-    <div class="monte"><h3>Le code est ouvert à tous</h3><p>Lis-le, compile-le toi-même ou propose une amélioration.</p><a class="lien" href="{DEPOT}">Voir le code sur GitHub</a><br><a class="lien" data-source href="{DEPOT}/archive/refs/heads/main.zip">Télécharger les sources (.zip)</a></div>
+    <div class="monte" data-ouvert hidden><h3>Le code est ouvert à tous</h3><p>Lis-le, compile-le toi-même ou propose une amélioration.</p><a class="lien" data-depot="">Voir le code sur GitHub</a><br><a class="lien" data-source>Télécharger les sources (.zip)</a></div>
   </div>
 </section>
 
 <section class="fin"><div class="zone"><img src="assets/embleme.webp" width="512" height="512" loading="lazy" alt=""><div><h2>Installe Nebula, puis joue.</h2><div data-bouton>{SECOURS}</div></div></div></section>
 ''',f'''
-<script type="application/ld+json">{{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Nebula Launcher","operatingSystem":"Windows","applicationCategory":"UtilitiesApplication","softwareVersion":"1.40.1","url":"{URL}","image":"{URL}assets/partage.jpg","downloadUrl":"{DEPOT}/releases/latest"}}</script>''')
+<script type="application/ld+json">{{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Nebula Launcher","operatingSystem":"Windows","applicationCategory":"UtilitiesApplication","softwareVersion":"1.40.1","url":"{URL}","image":"{URL}assets/partage.jpg"}}</script>''')
 postes=[("Moteur graphique","Rendu, traduction de shaders, mémoire vidéo et fluidité.","Rust, Direct3D 12, HLSL"),
 ("Menu Zenix","Nouvelles pages, stabilité et outils pour le mode histoire.","C++, Windows"),
 ("Launcher","Interface, détection du matériel, installation et mises à jour.","PowerShell, WPF, C#"),
@@ -131,9 +131,9 @@ page("developpeurs.html","Nebula cherche des développeurs","Rejoins Nebula : mo
   <label><span>Un lien vers ton travail <small>(facultatif)</small></span><input name="lien" type="url" placeholder="https://"></label>
   <button class="touche" type="submit"><span class="ombre"></span><span class="tranche"></span><span class="dessus"><span class="rond"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13m-5.500-5.500L18 12l-5.500 5.500"/></svg></span><span><b>Continuer sur GitHub</b><small>Rien n'est envoyé avant ta relecture</small></span></span></button></form>
 </div></section>
-<section class="commencer zone"><h2>Commencer sans attendre</h2><p class="suite" data-espace>Récupère le code, choisis un problème ouvert et propose ta correction.</p>
-<pre><code>git clone {DEPOT}
-cd NebulaLauncher</code></pre><a class="lien" href="{DEPOT}/issues">Voir les problèmes ouverts</a></section>
+<section class="commencer zone" data-ouvert hidden><h2>Commencer sans attendre</h2><p class="suite" data-espace>Récupère le code, choisis un problème ouvert et propose ta correction.</p>
+<pre><code>git clone <span data-clone></span>
+cd NebulaLauncher</code></pre><a class="lien" data-depot="/issues">Voir les problèmes ouverts</a></section>
 '''.replace(".500",".5"))
 open("sitemap.xml","w",newline="\n").write(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{URL}</loc></url><url><loc>{URL}developpeurs.html</loc></url></urlset>\n')
 open("robots.txt","w",newline="\n").write(f"User-agent: *\nAllow: /\nSitemap: {URL}sitemap.xml\n"); open(".nojekyll","w").close()

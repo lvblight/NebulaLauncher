@@ -205,3 +205,5 @@ form .touche{justify-self:start;margin-top:16px;border:0;background:none;padding
 }
 
 [data-espace]{margin-top:24px}
+[hidden]{display:none!important}
+button:disabled{cursor:not-allowed;filter:grayscale(1) brightness(.75)}
