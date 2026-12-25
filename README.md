@@ -1,10 +1,12 @@
 # Nebula Launcher
 
-Lanceur Windows avec détection matérielle, profils, options HDR, alertes de performance, mise à jour automatique et HUD FPS/VRAM intégré au moteur (F9). Nebula récupère et lance **Nebula Engine**, son fork de Nebula Engine, sans interface Nebula Engine séparée. Le moteur conserve les optimisations de Nebula Engine 0.8.1 et reçoit l'identité violette Nebula dans F9 et F10. Il n'embarque aucun exécutable du jeu ni sauvegarde personnelle. Zenix s'installe explicitement dans le dossier `mods`.
+Site et téléchargement : https://lvblight.github.io/NebulaLauncher/
+
+Lanceur Windows avec détection matérielle, profils graphiques, options HDR, alertes de performance, mise à jour contrôlée et menu Zenix. Il n'embarque aucun fichier du jeu, aucun moteur et aucune sauvegarde personnelle. Projet de fans indépendant, sans lien avec Rockstar Games ni Take-Two Interactive.
 
 ## Installation
 
-Téléchargez `NebulaLauncher.exe` depuis la dernière publication GitHub et placez-le dans un dossier utilisateur. Au premier lancement, Nebula réutilise la configuration existante si elle est présente. Sinon, il demande le dossier du jeu une seule fois, puis télécharge Nebula Engine et les runtimes nécessaires depuis leurs éditeurs. L'archive du moteur est vérifiée avec le SHA-256 publié par GitHub; les runtimes gardent leurs propres contrôles. Le moteur est conservé dans `%LOCALAPPDATA%\NebulaLauncher\engine`; les fichiers du jeu restent fournis par l'utilisateur.
+Téléchargez `NebulaLauncher.exe` depuis la dernière publication GitHub et placez-le dans un dossier utilisateur. Il faut votre propre copie du jeu et un moteur compatible déjà présent sur le PC : Nebula ne les fournit pas et ne télécharge plus de moteur. Au premier lancement, Nebula réutilise la configuration existante si elle est présente. Sinon, il demande le dossier du jeu une seule fois.
 
 Sur une installation neuve, Nebula amorce un profil Qualité selon le matériel détecté uniquement si aucun `settings.ini` n'existe dans le dossier de données. Les réglages existants ne sont jamais réécrits au démarrage. Sur un PC déjà configuré, les profils restent un choix manuel et le bouton d'application sauvegarde d'abord les fichiers actuels.
 
