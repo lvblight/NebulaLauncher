@@ -320,7 +320,7 @@ function Get-LegacyConversion([hashtable]$Ini) {
         'on' { if (& $isUnset 'display_mode') { $edits.display_mode = 'borderless'; $environment.LARP_DISPLAY_MODE = 'borderless' }; [void]$notes.Add('fullscreen = on → fenêtre sans bordure plein écran') }
         'off' { if (& $isUnset 'display_mode') { $edits.display_mode = 'windowed'; $environment.LARP_DISPLAY_MODE = 'windowed' }; [void]$notes.Add('fullscreen = off → fenêtré') }
     }
-    if ([string]$Ini.memory_saver -in @('on','auto')) { [void]$notes.Add('memory_saver : pas d''équivalent dans Nebula Engine 0.7.2, qui rend la VRAM plus tôt quand elle dépasse le budget et garde moins de pages sous 16 Go de RAM. Pour la VRAM, utilise la réserve VRAM / le garde-fou 8 Go de Nebula.') }
+    if ([string]$Ini.memory_saver -in @('on','auto')) { [void]$notes.Add('memory_saver : pas d''équivalent dans Nebula Engine Beta, qui rend la VRAM plus tôt quand elle dépasse le budget et garde moins de pages sous 16 Go de RAM. Pour la VRAM, utilise la réserve VRAM / le garde-fou 8 Go de Nebula.') }
     if ([string]$Ini.prompts -notin @('','default')) { [void]$notes.Add('prompts : Nebula Engine garde les icônes de boutons du jeu; ligne mise en commentaire.') }
     return [pscustomobject]@{ Edits=$edits; Environment=$environment; Rt=$rt; Notes=$notes; Needed=[bool]($edits.Count -gt 0 -or $null -ne $rt -or @($script:VodkaObsoleteKeys | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$Ini[$_]) -and [string]$Ini[$_] -ne 'default' }).Count -gt 0) }
 }
@@ -534,7 +534,7 @@ function Get-FileSha256([string]$Path) {
 function Install-NebulaRuntime {
     # The engine is built from its own source and kept on this PC: nothing is downloaded. When the path in the
     # settings no longer leads to it, look for an engine Nebula already has, checked against its engine.json.
-    foreach ($card in @(Get-ChildItem -Path (Join-Path $script:RuntimeRoot '*\engines\*\engine.json') -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)) {
+    foreach ($card in @(Get-ChildItem -Path (Join-Path $script:RuntimeRoot '*\engines\*\engine.json') -File -ErrorAction SilentlyContinue | Sort-Object @{Expression={ $_.Directory.Name -eq 'nebula-1.1' };Descending=$true},@{Expression='LastWriteTime';Descending=$true})) {
         try {
             $about = Get-Content -LiteralPath $card.FullName -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
             $kept = Join-Path $card.DirectoryName 'vodka.exe'
@@ -544,8 +544,34 @@ function Install-NebulaRuntime {
             return [string]$core
         } catch { continue }
     }
-    Write-NebulaLog 'Aucun moteur trouvé sur ce PC : Nebula s''ouvre sans moteur.'
+    # Nebula Engine Beta itself, wherever it was put, is used at once. Any other program is only proposed: a file
+    # with an engine's name can be anything, so the player decides.
+    $script:FoundEngine = $null
+    foreach ($exe in @(Find-EngineOnPc)) {
+        try { if ((Get-FileSha256 $exe) -ieq $script:MainEngineSha256) { Write-NebulaLog ('Nebula Engine Beta trouvé : ' + $exe); return [string]$exe } } catch { continue }
+        if (-not $script:FoundEngine) { $script:FoundEngine = [string]$exe }
+    }
+    Write-NebulaLog $(if ($script:FoundEngine) { 'Moteur trouvé, proposé au joueur : ' + $script:FoundEngine } else { 'Aucun moteur trouvé sur ce PC : Nebula s''ouvre sans moteur.' })
     return $null
+}
+
+$script:MainEngineName = 'Nebula Engine Beta'
+$script:MainEngineSha256 = 'B34C854436EF6C2704803A214B2587AB05BC8B6ED0FAC2EF4A004B9D8B4A3775'
+# Complete engine folders in the usual places (three levels deep, a few seconds at most).
+function Find-EngineOnPc {
+    $names = @('vodka.exe','tequila.exe','larp.exe'); $watch = [Diagnostics.Stopwatch]::StartNew()
+    $todo = New-Object 'System.Collections.Generic.Queue[object]'; $seen = @{}
+    $roots = @([Environment]::GetFolderPath('Desktop'),(Join-Path $env:USERPROFILE 'Desktop'),(Join-Path $env:USERPROFILE 'Downloads'),[Environment]::GetFolderPath('MyDocuments'),$script:RuntimeRoot,(Join-Path $env:LOCALAPPDATA 'Programs'))
+    if ($null -ne $script:Config -and $script:Config.paths.gameDir) { $roots += @([string]$script:Config.paths.gameDir,(Split-Path -Parent ([string]$script:Config.paths.gameDir))) }
+    try { foreach ($d in [IO.DriveInfo]::GetDrives()) { if ($d.DriveType -eq 'Fixed' -and $d.IsReady) { $roots += $d.RootDirectory.FullName } } } catch { }
+    foreach ($r in $roots) { if (-not [string]::IsNullOrWhiteSpace($r) -and [IO.Directory]::Exists($r)) { $todo.Enqueue(@($r,0)) } }
+    while ($todo.Count -gt 0 -and $watch.ElapsedMilliseconds -lt 5000) {
+        $item = $todo.Dequeue(); $folder = [string]$item[0]; $key = $folder.TrimEnd('\').ToLowerInvariant()
+        if ($seen.ContainsKey($key)) { continue }; $seen[$key] = $true
+        foreach ($n in $names) { $exe = Join-Path $folder $n; if ([IO.File]::Exists($exe) -and -not (Get-EngineFolderIssue $exe)) { $exe } }
+        if ([int]$item[1] -ge 3) { continue }
+        try { foreach ($sub in [IO.Directory]::EnumerateDirectories($folder)) { if ((Split-Path -Leaf $sub) -notmatch '^(Windows|Program Files.*|ProgramData|Users|\$.*|System Volume Information|AppData|node_modules|\..*|backup-.*)$') { $todo.Enqueue(@($sub,([int]$item[1] + 1))) } } } catch { }
+    }
 }
 
 function Test-EnginePresent { return [bool](Test-Path -LiteralPath $script:CorePath -PathType Leaf) }
@@ -564,11 +590,14 @@ function Get-EngineFolderIssue([string]$Exe) {
 function Select-EngineFile {
     $dialog = New-Object Microsoft.Win32.OpenFileDialog
     $dialog.Title = 'Choisis le programme du moteur, dans son dossier complet'
-    $dialog.Filter = 'Moteur (vodka.exe, tequila.exe, larp.exe)|vodka.exe;tequila.exe;larp.exe'
+    $dialog.Filter = 'Programme du moteur|vodka.exe;tequila.exe;larp.exe'
     if (-not $dialog.ShowDialog($script:Window)) { return $false }
-    $issue = Get-EngineFolderIssue $dialog.FileName
+    return (Use-EngineFile $dialog.FileName)
+}
+function Use-EngineFile([string]$Exe) {
+    $issue = Get-EngineFolderIssue $Exe
     if ($issue) { Message $issue 'Moteur' 'Warning'; return $false }
-    $script:CorePath = [string]$dialog.FileName
+    $script:CorePath = $Exe; $script:FoundEngine = $null
     $script:Config.paths | Add-Member -NotePropertyName larpExe -NotePropertyValue $script:CorePath -Force
     Save-Json $script:ConfigPath $script:Config
     $script:CoreRoot = Split-Path -Parent $script:CorePath
@@ -579,12 +608,16 @@ function Select-EngineFile {
     try { Initialize-LauncherState } catch { Write-NebulaLog ('État du launcher non affiché : ' + $_.Exception.Message) }
     return $true
 }
-$script:EngineMissingText = 'Nebula ne fournit pas le moteur : il te faut un moteur compatible (Vodka, Tequila ou LARP) déjà présent sur ton PC, dans son dossier complet. Indique à Nebula où il se trouve. En attendant, tu peux déjà visiter le launcher.'
+$script:EngineMissingText = 'Nebula Engine Beta n''est pas sur ce PC. Le launcher ne le contient pas : il lui faut un moteur déjà présent, dans son dossier complet. En attendant, tu peux visiter le launcher.'
 function New-EngineMissingCard {
     $p = Panel 18 '#FBBF24'; $p.Margin = [System.Windows.Thickness]::new(0,14,14,0); $v = New-Object System.Windows.Controls.StackPanel
     [void]$v.Children.Add((Txt 'Il manque le moteur du jeu' 17 '#FBBF24' 'Bold'))
     $d = Txt $script:EngineMissingText 13 '#F3F6FA'; $d.TextWrapping = 'Wrap'; $d.Margin = [System.Windows.Thickness]::new(0,6,0,0); [void]$v.Children.Add($d)
-    $b = Button 'Choisir mon moteur' { [void](Select-EngineFile) } $true; $b.HorizontalAlignment = 'Left'; $b.Margin = [System.Windows.Thickness]::new(0,12,0,0); [void]$v.Children.Add($b)
+    if ($script:FoundEngine) {
+        $f = Txt ('Nebula a trouvé un moteur ici : ' + $script:FoundEngine + '. Utilise-le seulement si tu sais d''où il vient.') 13 '#F3F6FA'; $f.TextWrapping = 'Wrap'; $f.Margin = [System.Windows.Thickness]::new(0,8,0,0); [void]$v.Children.Add($f)
+        $u = Button 'Utiliser ce moteur' { [void](Use-EngineFile $script:FoundEngine) } $true; $u.HorizontalAlignment = 'Left'; $u.Margin = [System.Windows.Thickness]::new(0,12,0,0); [void]$v.Children.Add($u)
+    }
+    $b = Button 'Choisir mon moteur' { [void](Select-EngineFile) } (-not $script:FoundEngine); $b.HorizontalAlignment = 'Left'; $b.Margin = [System.Windows.Thickness]::new(0,12,0,0); [void]$v.Children.Add($b)
     $p.Child = $v; return $p
 }
 
@@ -814,7 +847,8 @@ function Repair-ShaderHeap {
 }
 
 function New-EnginePicker {
-    $choices = @(Get-EngineChoices); if ($choices.Count -lt 2) { return $null }
+    # Nebula Engine Beta is the one engine offered; another one shows only while it is still in use.
+    $choices = @(Get-EngineChoices | Where-Object { $_.Name -eq $script:MainEngineName -or $_.Active }); if ($choices.Count -lt 2) { return $null }
     $grid = New-Object System.Windows.Controls.Primitives.UniformGrid; $grid.Columns = [Math]::Min(3,$choices.Count); $grid.Margin = [System.Windows.Thickness]::new(0,20,0,0)
     foreach ($c in $choices) {
         $card = New-Object System.Windows.Controls.Border; $card.CornerRadius = [System.Windows.CornerRadius]::new(16); $card.Padding = [System.Windows.Thickness]::new(20,16,20,14); $card.Margin = [System.Windows.Thickness]::new(0,0,14,0)
@@ -975,8 +1009,8 @@ function Get-HardwareProfile {
     elseif ($isNvidiaRtx -and ($hasFsr -or $hasXeSsfG)) { $featureNote = 'RTX : FSR/XeSS Frame Generation 2× est disponible en option avec les runtimes; le profil laisse cette génération désactivée par défaut.' }
     elseif ($isIntelArc -and $hasXeSS) { $featureNote = 'Intel Arc : XeSS est choisi comme upscaler si son runtime est installé; FSR reste disponible en secours. La génération XeSS se règle séparément.' }
     elseif ($isIntelArc) { $featureNote = 'Intel Arc : sans runtime XeSS, le profil choisit FSR si disponible, sinon le rendu du jeu.' }
-    elseif ($isRadeonRdna2Plus -and $vodkaSupportsRadeon) { $featureNote = 'Radeon RDNA 2+ avec Nebula Engine 0.7+ : prise en charge expérimentale. FSR est le profil par défaut; FG FSR/XeSS 2× reste optionnelle et dépend des runtimes.' }
-    elseif ($isRadeon) { $featureNote = 'Support Radeon expérimental dans Nebula Engine 0.7+ pour RX 6000/7000/9000; cette carte ou cette version n''est pas confirmée. Utilise FSR/Auto et garde la Frame Generation désactivée.' }
+    elseif ($isRadeonRdna2Plus -and $vodkaSupportsRadeon) { $featureNote = 'Radeon RDNA 2+ avec Nebula Engine Beta : prise en charge expérimentale. FSR est le profil par défaut; FG FSR/XeSS 2× reste optionnelle et dépend des runtimes.' }
+    elseif ($isRadeon) { $featureNote = 'Support Radeon expérimental dans Nebula Engine Beta pour RX 6000/7000/9000; cette carte ou cette version n''est pas confirmée. Utilise FSR/Auto et garde la Frame Generation désactivée.' }
     elseif (($isRtx50 -or $isRtx40 -or $isRtx30) -and -not $hasStreamline) { $featureNote = 'Streamline manque : Frame Generation désactivée; DLSS Super Resolution reste disponible si son runtime est installé.' }
     else { $featureNote = 'Profil prudent basé sur le matériel détecté; les fonctions non confirmées restent désactivées.' }
     $preferredFrameGenerator = if ($isRadeon -and $hasFsr) { 'fsr' } elseif ($isNvidiaRtx -and $hasStreamline) { 'dlss' } elseif ($isRadeon -and $hasXeSsfG) { 'xess' } elseif ($hasFsr) { 'fsr' } else { 'dlss' }
@@ -1317,7 +1351,7 @@ function Get-FrameWarpState {
     $dll = @((Join-Path $script:CoreRoot 'dlss\nvngx_latewarp.dll'),(Join-Path $script:CoreRoot 'streamline\nvngx_latewarp.dll')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $hw.IsNvidiaRtx) { return [pscustomobject]@{ Ready=$false; Installable=$false; Hint='Indisponible : Reflex 2 Frame Warp demande une NVIDIA RTX.' } }
     if (-not $dll) { return [pscustomobject]@{ Ready=$false; Installable=$false; Hint='Ta carte est compatible, mais nvngx_latewarp.dll (signé NVIDIA) manque dans le dossier dlss. Nebula ne le télécharge plus : sa source n''est plus sûre.' } }
-    return [pscustomobject]@{ Ready=$true; Installable=$false; Hint='Expérimental (Nebula Engine 0.7.5) : tourne la vue 3D vers ta visée juste avant l''affichage, HUD intact. Demande un upscaler; marche seul ou avec la Frame Generation DLSS, pas avec celle de FSR/XeSS.' }
+    return [pscustomobject]@{ Ready=$true; Installable=$false; Hint='Expérimental (Nebula Engine Beta) : tourne la vue 3D vers ta visée juste avant l''affichage, HUD intact. Demande un upscaler; marche seul ou avec la Frame Generation DLSS, pas avec celle de FSR/XeSS.' }
 }
 
 # Reads the engine's own log of the last session Nebula started and says what held the frame rate back:
@@ -1816,7 +1850,7 @@ function Get-NeuralRenderingState {
         if (Test-Path -LiteralPath $signed) { return [pscustomobject]@{ Ready=$true; Hint=$about } }
         return [pscustomobject]@{ Ready=$false; Hint='RTX 50 : il manque dlss\nvngx_dlssnr.dll (signé NVIDIA) : bouton ci-dessous, empreinte vérifiée.' }
     }
-    if ($version -lt [version]'0.7.3') { return [pscustomobject]@{ Ready=$false; Hint='Sur RTX 20/30/40, il faut Nebula Engine 0.7.3 ou plus récent.' } }
+    if ($version -lt [version]'0.7.3') { return [pscustomobject]@{ Ready=$false; Hint='Sur RTX 20/30/40, il faut Nebula Engine Beta.' } }
     if ($driver -gt 0 -and $driver -lt 610.88) { return [pscustomobject]@{ Ready=$false; Hint=(('Pilote NVIDIA {0:0.00} : ' + $script:EngineName + ' ' + $script:VodkaVersion + ' demande 610.88 ou plus récent pour les RTX 20/30/40.') -f $driver) } }
     if (Test-Path -LiteralPath $compat) { return [pscustomobject]@{ Ready=$true; Hint=('RTX 20/30/40 via le chargeur openNR de ' + $script:EngineName + ' ' + $script:VodkaVersion + ' (empreinte fixée par Nebula Engine). ' + $about) } }
     return [pscustomobject]@{ Ready=$false; Hint='Ta carte et ton pilote sont compatibles (' + $script:EngineName + ' ' + $script:VodkaVersion + '). Il manque dlss-nr-compat\nvngx_dlssnr.dll : bouton ci-dessous (archive de 711 Mo, empreintes fixées par Nebula Engine vérifiées).' }
@@ -3219,7 +3253,6 @@ function New-EngineOrbit {
         @('Nebula','#FBBF24','Anti-crash','Une donnée 3D disparue est ignorée au lieu de fermer le jeu.',1,2,262,146,62)
     )
     if ([string]$script:EngineName -ne 'Nebula Engine') { $parts = @(
-        @('Ancien moteur','#A0ADBF','Secours','Gardé le temps que tu essaies Nebula Engine. Il n''a ni le nouveau compteur, ni le nouveau panneau.',-1,0,262,146,244),
         @('Nebula','#C4B0FF','Anti-crash','Une donnée 3D disparue est ignorée au lieu de fermer le jeu.',1,0,262,146,322),
         @('Nebula','#34D399','Protections','Ray tracing réglé pour les RTX 20, 30 et 40, textures suivies en conduite.',1,2,262,146,62)
     ) }
@@ -3245,7 +3278,7 @@ function Page-Engines {
     $acts=New-Object System.Windows.Controls.StackPanel; $acts.Orientation='Horizontal'; $acts.VerticalAlignment='Center'
     [void]$acts.Children.Add((Button 'Réglages' { Set-Page 'graphics' })); [System.Windows.Controls.DockPanel]::SetDock($acts,'Right'); [void]$top.Children.Add($acts)
     $names=New-Object System.Windows.Controls.StackPanel; [void]$names.Children.Add((Txt-Display 'Moteurs' 44))
-    [void]$names.Children.Add((Txt ($(if (Test-EnginePresent) { 'En service : ' + $script:EngineName + ' ' + [string]$script:VodkaVersion + '. ' } else { '' }) + 'Tes réglages, tes mods et tes sauvegardes restent les mêmes avec chaque moteur.') 14 '#A0ADBF'))
+    [void]$names.Children.Add((Txt ($(if (Test-EnginePresent) { 'En service : ' + $script:EngineName + ' ' + [string]$script:VodkaVersion + '. ' } else { '' }) + 'Tes réglages, tes mods et tes sauvegardes ne changent pas quand il est mis à jour.') 14 '#A0ADBF'))
     [void]$top.Children.Add($names); [void]$script:Stack.Children.Add($top)
     if (-not (Test-EnginePresent)) { [void]$script:Stack.Children.Add((New-EngineMissingCard)); return }
     $picker = New-EnginePicker; if ($null -ne $picker) { [void]$script:Stack.Children.Add($picker) }
@@ -4011,7 +4044,7 @@ function New-Dlss5Panel {
         $tip.Margin = [System.Windows.Thickness]::new(0,2,0,8); [void]$body.Children.Add($tip)
     }
     $engineTunes = Test-EngineNrTuning
-    $lookHint = 'Force du « ton local » du modèle DLSS 5 : c''est elle qui retouche la lumière et les contrastes par zone. Nebula Engine 0.9.1 utilise 1, la valeur par défaut du kit NVIDIA (l''ancien moteur mettait 0, effet discret). Plus haut = effet DLSS 5 plus visible, image plus éloignée de l''étalonnage d''origine du jeu.'
+    $lookHint = 'Force du « ton local » du modèle DLSS 5 : c''est elle qui retouche la lumière et les contrastes par zone. Nebula Engine Beta utilise 1, la valeur par défaut du kit NVIDIA (l''ancien moteur mettait 0, effet discret). Plus haut = effet DLSS 5 plus visible, image plus éloignée de l''étalonnage d''origine du jeu.'
     if (-not $engineTunes) { $lookHint = 'Le moteur utilisé ne lit pas encore ce réglage (il faut le moteur Nebula avec réglage DLSS 5) : il est enregistré mais sans effet pour l''instant. ' + $lookHint }
     [void]$body.Children.Add((ComboRow 'nrLook' 'Rendu DLSS 5' $lookHint @(@('Très visible (cinéma)','vivid'),@('Visible (valeur NVIDIA, par défaut)','nvidia'),@('Équilibré (ton local 0,5)','balanced'),@('Discret (ancien rendu)','discreet'))))
     $warn = Txt '' 11 '#F87171' 'SemiBold'; $warn.Margin = [System.Windows.Thickness]::new(0,0,0,8); [void]$body.Children.Add($warn)
@@ -4254,7 +4287,7 @@ function Page-Graphics {
     $fovOptions = New-Object 'System.Collections.Generic.List[object]'
     [void]$fovOptions.Add(@('Défaut du jeu','default'))
     foreach ($deg in @(70,75,80,85,90,95,100,105,110,115,120)) { [void]$fovOptions.Add(@(([string]$deg + '°'),[string]$deg)) }
-    [void]$screen.Children.Add((ComboRow 'first_person_fov' 'Champ de vision 1re personne' 'Nouveau dans Nebula Engine 0.7.0 (build 1.0.2.1). Degrés horizontaux en 16:9; le zoom reste actif. Réglable aussi en jeu avec F10; F7 bascule la vue 1re personne.' $fovOptions.ToArray()))
+    [void]$screen.Children.Add((ComboRow 'first_person_fov' 'Champ de vision 1re personne' 'Option de Nebula Engine Beta (build 1.0.2.1). Degrés horizontaux en 16:9; le zoom reste actif. Réglable aussi en jeu avec F10; F7 bascule la vue 1re personne.' $fovOptions.ToArray()))
     $left.Child=$l; [System.Windows.Controls.Grid]::SetColumn($left,0); [void]$grid.Children.Add($left)
 
     $right=Panel 20; $r=New-Object System.Windows.Controls.StackPanel
@@ -4374,7 +4407,7 @@ function Page-Graphics {
     [void]$av.Children.Add((Section 'RÉGLAGES INTERNES DU JEU (AVANCÉ)' 'Champs graphiques du jeu que Nebula Engine écrit mais classe « non testés » : leur effet exact sur PC n''est pas vérifié. Défaut = valeur du jeu. Le launcher officiel ne les montre pas.'))
     $advGrid=New-Object System.Windows.Controls.Primitives.UniformGrid; $advGrid.Columns=2
     $q=@(@('Défaut','default'),@('Faible','low'),@('Moyen','medium'),@('Élevé','high'),@('Ultra','ultra'))
-    foreach($entry in @(@('reflection_quality','Reflets','Qualité des reflets (appliquée au démarrage : un crash a été signalé en la changeant en jeu).'),@('directional_shadow_quality','Ombres du soleil','Qualité des ombres directionnelles.'),@('local_shadow_quality','Ombres des lumières','Ombres des lampes et phares.'),@('volumetrics_quality','Volumétrie','Brouillard et rayons de lumière.'),@('water_quality','Eau','Qualité de l''eau.'),@('particle_quality','Particules','Fumée, étincelles, débris.'),@('global_illumination_quality','Illumination globale','Lumière indirecte. Nebula Engine 0.7.0/0.7.1 a corrigé les reflets rayés et l''eau en Ultra.'),@('lighting_quality','Éclairage','Qualité de l''éclairage du jeu.'))) {
+    foreach($entry in @(@('reflection_quality','Reflets','Qualité des reflets (appliquée au démarrage : un crash a été signalé en la changeant en jeu).'),@('directional_shadow_quality','Ombres du soleil','Qualité des ombres directionnelles.'),@('local_shadow_quality','Ombres des lumières','Ombres des lampes et phares.'),@('volumetrics_quality','Volumétrie','Brouillard et rayons de lumière.'),@('water_quality','Eau','Qualité de l''eau.'),@('particle_quality','Particules','Fumée, étincelles, débris.'),@('global_illumination_quality','Illumination globale','Lumière indirecte. Nebula Engine Beta/0.7.1 a corrigé les reflets rayés et l''eau en Ultra.'),@('lighting_quality','Éclairage','Qualité de l''éclairage du jeu.'))) {
         [void]$advGrid.Children.Add((ComboRow $entry[0] $entry[1] $entry[2] $q))
     }
     $dist=@(@('Défaut','default'),@('×0.5','0.5'),@('×0.75','0.75'),@('×1','1'),@('×1.5','1.5'),@('×2','2'))
@@ -4405,19 +4438,19 @@ function Page-Graphics {
     [void]$a.Children.Add((ComboRow 'subrenderWorkers' 'Workers de rendu' ('Profil auto : ' + [string]$script:HardwareProfile.Workers + ' workers pour ' + [string]$script:HardwareProfile.CpuName + '.') @(@('Auto (Nebula Engine selon le processeur)','0'),@('5','5'),@('6','6'),@('7','7'),@('8','8'))))
     [void]$a.Children.Add((ComboRow 'shaderPrepMode' 'Préparation shaders / pipelines' 'Équilibré prépare les pipelines déjà utilisés; Complet en prépare davantage avant de jouer (moins de saccades de première visite); Rapide compile en jeu. Le cache n''est jamais vidé.' @(@('Équilibré — conseillé','balanced'),@('Complet — plus long','full'),@('Rapide — compilation en jeu','fast'))))
     $mfgHint = if($script:HardwareProfile.IsTarget3070Profile) { 'Activé en MFG 2× pour le profil RTX 3070 si XeMFG est vérifié; les autres RTX 30 le gardent désactivé par défaut.' } else { 'Option tierce (dashdogy/MFG-Unlocker) intégrée par Nebula Engine; nécessaire pour 3×/4× sur RTX 40.' }
-    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Accélère la préparation mais crée des saccades quand un nouveau pipeline arrive; désactivé conseillé.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Décoché : Nebula Engine reçoit LARP_NO_TEARING=1.'),@('fpsCounter','Petit compteur FPS Nebula','Un seul chiffre en haut à droite de l''écran : les images que tu vois, Frame Generation comprise (sans Frame Generation : les vraies). Calculé depuis le journal Nebula Engine (vraies images × images affichées par vraie image), mis à jour toutes les 5 secondes. Les clics passent au travers.'),@('perfOverlay','HUD Nebula Engine au lancement','F9 bascule son affichage en jeu (FPS, temps par image, VRAM).'),@('autoMinimize','Réduire Nebula après lancement','Nebula ne dessine plus rien pendant le jeu.'),@('ultrawide','Ultrawide / taille d''écran','VI-Ultrawide intégré à Nebula Engine : sortie à la taille réelle de l''écran.'),@('weatherFix','Correctif météo','Option de compatibilité Nebula Engine.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('parachuteGuard','Garde-fou mission parachute','LARP_PARACHUTE_GUARD (Nebula Engine 0.7.0) : protection facultative contre un crash connu de la mission en parachute, build Series X 1.0.2.1.'),@('recordPriority','Priorité des threads de rendu (test)','LARP_RECORD_PRIORITY (Nebula Engine 0.7.1, expérimental) : priorité plus haute pendant l''enregistrement du rendu, dans la limite du jeu. À mesurer avec F9.'),@('instanceListGuard','Garde anti-crash : liste d''instances (Nebula Engine 0.7.7)','LARP_INSTANCE_LIST_GUARD=1 (coupé par défaut) : le jeu 1.0.2.1 remplit une liste de taille fixe sans vérifier sa capacité; au-delà de 47 500 entrées il écrase sa propre mémoire et plante (crash reproductible à la fin du chapitre 1, hôpital). Ce garde l''empêche. Rien n''est accroché sans cette case.'),@('gpuTimes','Mesurer ce qui coûte des FPS (diagnostic)','LARP_CARD_TIMES=1 (coupé par défaut) : le moteur note dans son journal le temps de carte graphique pris par chaque effet. Active-le pour une partie de 5 minutes, puis coupe-le : la mesure elle-même coûte un peu.'),@('reflectionStripeFix','Reflets sans rayures (Nebula Engine 0.7.7)','LARP_P11_SPLIT=0 (coupé par défaut) : la découpe « phase 11 » de Nebula Engine peut laisser des rayures dans les reflets sur certaines cartes NVIDIA; la couper les enlève, pour un léger coût CPU. La découpe de l''éclairage (LARP_LIGHTING_SPLIT) est déjà coupée par défaut depuis 0.7.7.'),@('adaptiveMipLimits','Textures rattrapées plus vite (test)','LARP_ADAPTIVE_MIP_LIMITS (Nebula Engine, expérimental, coupé par défaut) : après deux images lentes, jusqu''à 4× plus de demandes de textures par image pour rattraper le flou; garde le budget de pages du jeu et revient à la normale sous pression RAM ou VRAM.'),@('dstoragePriorityMatch','Priorité du chargement disque (test)','LARP_DSTORAGE_PRIORITY=match (Nebula Engine, coupé par défaut) : les workers de stockage prennent la priorité des traducteurs de commandes, pour que la ville charge plus tôt quand ça saccade en « Chargement du monde ».'),@('textureAtCache','Cache de textures par worker (test)','LARP_TEXTURE_AT_CACHE (Nebula Engine 0.7.1, expérimental) : chaque worker réutilise ses recherches de textures récentes. À mesurer avec F9.'),@('gpuCrashDiagnostics','Diagnostic de crash GPU','LARP_D3D12_DRED : détails supplémentaires dans les journaux si la carte plante. Un peu de coût CPU; à activer pour enquêter sur un crash.'),@('batchDetile','Décompression des textures par vagues (test)','décompression groupée (Nebula Engine 0.7.3, optionnel) : regroupe le détuilage GPU des textures en streaming. À comparer avec F9 en roulant vite.'),@('rainFix','Correctif pluie (Nebula Engine 0.7.4)','LARP_RAIN_FIX : rend la pluie qui manquait en balade libre (préréglages météo humides remplacés par des pluvieux). Missions et cinématiques gardent leur météo. F10 peut le changer en direct.'),@('heapDirect','Envoi GPU direct (test)','LARP_HEAP_DIRECT (Nebula Engine 0.7.4, optionnel) : chemin d''envoi direct vers la carte. À comparer avec F9; à couper en cas de souci.'),@('scopedBarriers','Barrières GPU ciblées (test)','barrières GPU ciblées (Nebula Engine 0.7.3, optionnel) : attentes GPU limitées aux ressources concernées. À comparer avec F9; à couper en cas de souci.'))) {
+    foreach($entry in @(@('asyncCompute','Calcul asynchrone','Utiliser les files de calcul GPU en parallèle.'),@('lazyPipelines','Pipelines différés','Accélère la préparation mais crée des saccades quand un nouveau pipeline arrive; désactivé conseillé.'),@('vsync','V-Sync','Synchroniser la présentation à lʼécran.'),@('allowTearing','Autoriser le tearing','Décoché : Nebula Engine reçoit LARP_NO_TEARING=1.'),@('fpsCounter','Petit compteur FPS Nebula','Un seul chiffre en haut à droite de l''écran : les images que tu vois, Frame Generation comprise (sans Frame Generation : les vraies). Calculé depuis le journal Nebula Engine (vraies images × images affichées par vraie image), mis à jour toutes les 5 secondes. Les clics passent au travers.'),@('perfOverlay','HUD Nebula Engine au lancement','F9 bascule son affichage en jeu (FPS, temps par image, VRAM).'),@('autoMinimize','Réduire Nebula après lancement','Nebula ne dessine plus rien pendant le jeu.'),@('ultrawide','Ultrawide / taille d''écran','VI-Ultrawide intégré à Nebula Engine : sortie à la taille réelle de l''écran.'),@('weatherFix','Correctif météo','Option de compatibilité Nebula Engine.'),@('skipIntro','Ignorer lʼintroduction','Passer la séquence de démarrage.'),@('parachuteGuard','Garde-fou mission parachute','LARP_PARACHUTE_GUARD (Nebula Engine Beta) : protection facultative contre un crash connu de la mission en parachute, build Series X 1.0.2.1.'),@('recordPriority','Priorité des threads de rendu (test)','LARP_RECORD_PRIORITY (Nebula Engine Beta, expérimental) : priorité plus haute pendant l''enregistrement du rendu, dans la limite du jeu. À mesurer avec F9.'),@('instanceListGuard','Garde anti-crash : liste d''instances (Nebula Engine Beta)','LARP_INSTANCE_LIST_GUARD=1 (coupé par défaut) : le jeu 1.0.2.1 remplit une liste de taille fixe sans vérifier sa capacité; au-delà de 47 500 entrées il écrase sa propre mémoire et plante (crash reproductible à la fin du chapitre 1, hôpital). Ce garde l''empêche. Rien n''est accroché sans cette case.'),@('gpuTimes','Mesurer ce qui coûte des FPS (diagnostic)','LARP_CARD_TIMES=1 (coupé par défaut) : le moteur note dans son journal le temps de carte graphique pris par chaque effet. Active-le pour une partie de 5 minutes, puis coupe-le : la mesure elle-même coûte un peu.'),@('reflectionStripeFix','Reflets sans rayures (Nebula Engine Beta)','LARP_P11_SPLIT=0 (coupé par défaut) : la découpe « phase 11 » de Nebula Engine peut laisser des rayures dans les reflets sur certaines cartes NVIDIA; la couper les enlève, pour un léger coût CPU. La découpe de l''éclairage (LARP_LIGHTING_SPLIT) est déjà coupée par défaut depuis 0.7.7.'),@('adaptiveMipLimits','Textures rattrapées plus vite (test)','LARP_ADAPTIVE_MIP_LIMITS (Nebula Engine, expérimental, coupé par défaut) : après deux images lentes, jusqu''à 4× plus de demandes de textures par image pour rattraper le flou; garde le budget de pages du jeu et revient à la normale sous pression RAM ou VRAM.'),@('dstoragePriorityMatch','Priorité du chargement disque (test)','LARP_DSTORAGE_PRIORITY=match (Nebula Engine, coupé par défaut) : les workers de stockage prennent la priorité des traducteurs de commandes, pour que la ville charge plus tôt quand ça saccade en « Chargement du monde ».'),@('textureAtCache','Cache de textures par worker (test)','LARP_TEXTURE_AT_CACHE (Nebula Engine Beta, expérimental) : chaque worker réutilise ses recherches de textures récentes. À mesurer avec F9.'),@('gpuCrashDiagnostics','Diagnostic de crash GPU','LARP_D3D12_DRED : détails supplémentaires dans les journaux si la carte plante. Un peu de coût CPU; à activer pour enquêter sur un crash.'),@('batchDetile','Décompression des textures par vagues (test)','décompression groupée (Nebula Engine Beta, optionnel) : regroupe le détuilage GPU des textures en streaming. À comparer avec F9 en roulant vite.'),@('rainFix','Correctif pluie (Nebula Engine Beta)','LARP_RAIN_FIX : rend la pluie qui manquait en balade libre (préréglages météo humides remplacés par des pluvieux). Missions et cinématiques gardent leur météo. F10 peut le changer en direct.'),@('heapDirect','Envoi GPU direct (test)','LARP_HEAP_DIRECT (Nebula Engine Beta, optionnel) : chemin d''envoi direct vers la carte. À comparer avec F9; à couper en cas de souci.'),@('scopedBarriers','Barrières GPU ciblées (test)','barrières GPU ciblées (Nebula Engine Beta, optionnel) : attentes GPU limitées aux ressources concernées. À comparer avec F9; à couper en cas de souci.'))) {
         $toggleKey=[string]$entry[0]
         $toggle=ToggleRow $toggleKey $entry[1] $entry[2] ([bool]$script:Config.launch.$toggleKey)
         $toggle.Add_Click({ Update-VramGuard })
         [void]$a.Children.Add($toggle)
     }
-    $weatherHint = 'Variée (Nebula Engine 0.15.0, venue de larp-more-better 0.8.1 et Beer 0.13.0) : plus de pluie, de brouillard, de nuages et d''orages en balade, par épisodes de 4 à 48 heures de jeu; 40 % du temps, le jeu garde sa propre météo. Les missions gardent la leur. Rien ne coûte en FPS. Remplace la météo corrigée pendant la partie.'
-    if (-not (Test-EngineFeature 'LARP_WEATHER_VARIANCE')) { $weatherHint = 'Le moteur utilisé n''a pas encore la météo variée (il faut Nebula Engine 0.15.0) : le choix est enregistré mais sans effet. ' + $weatherHint }
+    $weatherHint = 'Variée (Nebula Engine Beta, venue de larp-more-better 0.8.1 et Beer 0.13.0) : plus de pluie, de brouillard, de nuages et d''orages en balade, par épisodes de 4 à 48 heures de jeu; 40 % du temps, le jeu garde sa propre météo. Les missions gardent la leur. Rien ne coûte en FPS. Remplace la météo corrigée pendant la partie.'
+    if (-not (Test-EngineFeature 'LARP_WEATHER_VARIANCE')) { $weatherHint = 'Le moteur utilisé n''a pas encore la météo variée (il faut Nebula Engine Beta) : le choix est enregistré mais sans effet. ' + $weatherHint }
     [void]$a.Children.Add((ComboRow 'weatherMode' 'Météo' $weatherHint @(@('Corrigée (selon la case Correction météo, par défaut)','fix'),@('Variée (plus de pluie et d''orages)','varied'))))
     [void]$a.Children.Add((ComboRow 'perfOverlayMode' 'Mode du HUD F9 au lancement' 'Simple : FPS, images générées, temps par image, 1 % bas. Complet : graphe, GPU, CPU, RAM, détail VRAM, pipelines. F9 passe de l''un à l''autre en jeu.' @(@('Simple','mini'),@('Complet','medium'))))
     [void]$a.Children.Add((ComboRow 'dsInput' 'Manette PlayStation — lecture' 'Auto (défaut Nebula Engine) : HID natif, SDL en secours. Natif : lecture HID directe. SDL : si la manette ne répond plus en Auto (SDL3 à installer dans les runtimes Nebula Engine). Sans effet sur une manette Xbox.' @(@('Auto','auto'),@('Natif','native'),@('SDL','sdl'))))
     [void]$a.Children.Add((ComboRow 'perf_alerts' 'Alertes de performance (F11)' 'Auto : un bandeau seulement quand la mémoire vidéo, la mémoire du PC ou la compilation des shaders font vraiment baisser les FPS (F11 le cache). Toujours : montre en haut ce qui limite les FPS. Désactivé : rien. F9/F10 affichent aussi une ligne « Limiter: ».' @(@('Défaut (Auto)','default'),@('Auto','auto'),@('Toujours','always'),@('Désactivé','off'))))
-    [void]$a.Children.Add((ComboRow 'panel_scale' 'Taille du HUD F9' 'Nouveau dans Nebula Engine 0.7.0 : agrandit ou réduit le HUD F9 et son texte.' @(@('Défaut (100 %)','default'),@('75 %','75%'),@('100 %','100%'),@('125 %','125%'),@('150 %','150%'),@('200 %','200%'))))
+    [void]$a.Children.Add((ComboRow 'panel_scale' 'Taille du HUD F9' 'Option de Nebula Engine Beta : agrandit ou réduit le HUD F9 et son texte.' @(@('Défaut (100 %)','default'),@('75 %','75%'),@('100 %','100%'),@('125 %','125%'),@('150 %','150%'),@('200 %','200%'))))
     $advanced.Child=$a; [void]$script:Stack.Children.Add($advanced)
 
     $keys=Panel 17; $k=New-Object System.Windows.Controls.StackPanel
@@ -4913,7 +4946,7 @@ function Start-GameDirect {
         $mfgEnabled = $false
     }
     if ($script:Controls.ContainsKey('neural_rendering') -and (Get-ComboValue $script:Controls.neural_rendering) -eq 'on' -and -not $dlss5Guarded -and -not (Test-Dlss5WithFrameGen (Get-ComboValue $script:Controls.frame_generation) $mfgEnabled)) {
-        $fgAnswer = [System.Windows.MessageBox]::Show($script:Window,('DLSS 5 est activé, mais la Frame Generation (' + (Get-ComboValue $script:Controls.frame_generation) + ')' + $(if ($mfgEnabled) { ' et le MFG-Unlocker sont' } else { ' est' }) + ' aussi activés. Sur ta carte, Nebula Engine 0.7.7 met alors DLSS 5 en pause pour toute la partie (« paused for openNR with DLSS FG and MFG Unlocker ») : tu n''aurais pas DLSS 5.' + [Environment]::NewLine + [Environment]::NewLine + 'Oui : couper Frame Generation et MFG-Unlocker pour avoir DLSS 5.' + [Environment]::NewLine + 'Non : lancer quand même (sans DLSS 5).' + [Environment]::NewLine + 'Annuler : ne pas lancer.'),'DLSS 5 et Frame Generation',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Warning)
+        $fgAnswer = [System.Windows.MessageBox]::Show($script:Window,('DLSS 5 est activé, mais la Frame Generation (' + (Get-ComboValue $script:Controls.frame_generation) + ')' + $(if ($mfgEnabled) { ' et le MFG-Unlocker sont' } else { ' est' }) + ' aussi activés. Sur ta carte, Nebula Engine Beta met alors DLSS 5 en pause pour toute la partie (« paused for openNR with DLSS FG and MFG Unlocker ») : tu n''aurais pas DLSS 5.' + [Environment]::NewLine + [Environment]::NewLine + 'Oui : couper Frame Generation et MFG-Unlocker pour avoir DLSS 5.' + [Environment]::NewLine + 'Non : lancer quand même (sans DLSS 5).' + [Environment]::NewLine + 'Annuler : ne pas lancer.'),'DLSS 5 et Frame Generation',[System.Windows.MessageBoxButton]::YesNoCancel,[System.Windows.MessageBoxImage]::Warning)
         if ($fgAnswer -eq [System.Windows.MessageBoxResult]::Cancel) { return }
         if ($fgAnswer -eq [System.Windows.MessageBoxResult]::Yes) {
             Select-Combo $script:Controls.frame_generation 'off'
@@ -5461,7 +5494,7 @@ function Page-Tools {
     $monPanel.Child=$mp; [void]$script:Stack.Children.Add($monPanel)
     Start-HwMonitor $monText
     $photoPanel=Panel 20; $pp=New-Object System.Windows.Controls.StackPanel
-    [void]$pp.Children.Add((Txt 'MODE PHOTO (Nebula Engine 0.7.7)' 15 '#F0F5F9' 'SemiBold'))
+    [void]$pp.Children.Add((Txt 'MODE PHOTO (Nebula Engine Beta)' 15 '#F0F5F9' 'SemiBold'))
     $photoDir = Join-Path ([string]$script:Config.paths.dataDir) 'screenshots'
     $photoCount = 0; try { if (Test-Path -LiteralPath $photoDir) { $photoCount = @(Get-ChildItem -LiteralPath $photoDir -Filter *.png -File -ErrorAction Stop).Count } } catch { }
     [void]$pp.Children.Add((Txt ('Dans le mode photo du jeu, l''action de capture enregistre un PNG en pleine taille (converti en SDR si tu joues en HDR). Dossier : ' + $photoDir + ' • ' + $photoCount + ' photo(s).') 11 '#A89F96'))
@@ -5539,7 +5572,7 @@ function Page-Tools {
     [void]$r.Children.Add((Txt 'TOUCHES EN JEU' 14 '#F0F5F9' 'SemiBold'))
     [void]$r.Children.Add((Txt ('F9  overlay performances Nebula Engine (FPS, VRAM)  •  F10  panneau Nebula Engine  •  F4 / R1 + ←  menu Zenix ' + $script:ZenixVersion + '  •  Insert  panneau performances Zenix  •  Alt+Entrée  plein écran fenêtré') 11 '#C1CEDA'))
     [void]$r.Children.Add((Txt 'Nebula utilise son moteur Nebula Engine, conserve les caches et lance directement le jeu.' 11 '#A8B7C6'))
-    if ($script:HardwareProfile.IsRadeon) { [void]$r.Children.Add((Txt 'AMD Radeon RDNA 2+ : support expérimental dans Nebula Engine 0.7+. Profil FSR, Frame Generation FSR/XeSS 2× facultative; DLSS et Reflex restent indisponibles.' 11 '#FFBD96' 'SemiBold')) }
+    if ($script:HardwareProfile.IsRadeon) { [void]$r.Children.Add((Txt 'AMD Radeon RDNA 2+ : support expérimental dans Nebula Engine Beta. Profil FSR, Frame Generation FSR/XeSS 2× facultative; DLSS et Reflex restent indisponibles.' 11 '#FFBD96' 'SemiBold')) }
     $dlssVersion = $null
     try { $dlssVersion = (Get-Item -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlss.dll') -ErrorAction Stop).VersionInfo.FileVersion } catch { }
     $dlssNote = 'DLSS : Nebula Engine charge ' + $(if($dlssVersion){'nvngx_dlss ' + ($dlssVersion -replace ',\s*','.')}else{'aucun nvngx_dlss.dll trouvé'}) + '. DLSS 5 Neural Rendering (expérimental) : RTX 50 avec dlss\nvngx_dlssnr.dll signé NVIDIA, RTX 20/30/40 avec dlss-nr-compat\nvngx_dlssnr.dll (openNR, pilote 610.88+)' + $(if((Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss\nvngx_dlssnr.dll')) -or (Test-Path -LiteralPath (Join-Path $script:CoreRoot 'dlss-nr-compat\nvngx_dlssnr.dll'))){' (présent ici)'}else{' (absent ici : installable depuis Graphiques)'}) + '. Nebula ne remplace aucune DLL; il propose seulement les modes que Nebula Engine accepte (DLSS, préréglages K/L/M, Ray Reconstruction, Frame Generation 2× officielle sur RTX 40, 3×/4× via MFG-Unlocker non officiel).'

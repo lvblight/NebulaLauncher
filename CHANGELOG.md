@@ -1,5 +1,10 @@
 # Notes de version
 
+## 1.42.2 — Un seul moteur : Nebula Engine Beta
+
+- La page Moteurs ne propose plus que Nebula Engine Beta; les textes ne citent plus les anciennes versions.
+- Nebula cherche tout seul le moteur sur le PC : Nebula Engine Beta est utilisé dès qu'il est trouvé; un autre moteur est proposé, à accepter en un clic.
+
 ## 1.42.1 — Nebula s'ouvre même sans moteur
 
 - Corrigé : sur un PC sans moteur, Nebula affichait « Nebula ne peut pas démarrer » et se fermait. Il s'ouvre maintenant, dit ce qui manque, et le bouton « Choisir mon moteur » permet d'indiquer un moteur déjà présent sur le PC.
