@@ -4728,7 +4728,8 @@ function Get-VodkaSharedEnvironment {
         LARP_MODS_DIR=$(if(-not [string]::IsNullOrWhiteSpace($modsDir)){$modsDir}else{$null})
         LARP_NO_MODS=$(if(-not $script:LocalSettings.modsEnabled){'1'}else{$null})
         LARP_MIP_BIAS=$(if(-not [string]::IsNullOrWhiteSpace([string]$launch.mipBias) -and [string]$launch.mipBias -ne 'default'){[string]$launch.mipBias}else{$null})
-        LARP_D3D12_DRED=$(if($launch.gpuCrashDiagnostics){'1'}else{$null})
+        # « 1 » writes a text for each draw and turns off barrier folding and late list closes; « hw » keeps the crash report without that.
+        LARP_D3D12_DRED=$(if($launch.gpuCrashDiagnostics){'hw'}else{$null})
         LARP_DLSS_INT8=$(if(-not [string]::IsNullOrWhiteSpace([string]$launch.dlssInt8) -and [string]$launch.dlssInt8 -ne 'off'){[string]$launch.dlssInt8}else{$null})
         LARP_DLSS_INT8_DIR=$(if(-not [string]::IsNullOrWhiteSpace([string]$launch.dlssInt8) -and [string]$launch.dlssInt8 -ne 'off'){Join-Path $script:CoreRoot 'dlss-int8'}else{$null})
         # PlayStation input (the engine 0.7.0+): Native wins over SDL in the runtime, so SDL resets the HID preference.

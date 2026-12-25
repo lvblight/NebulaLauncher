@@ -8,6 +8,7 @@
 - Contrôle routier : le véhicule se gare au bord, tu parles au conducteur, tu juges ses papiers (vrais ou faux) et tu fouilles le véhicule. L2 ou Alt avec les flèches, sans ouvrir le menu.
 - Pistolet paralysant, armes et radar donnés dès la prise de service ou l'uniforme. 23 véhicules de police et 28 tenues ou personnages de plus, dont Mendez.
 - Policiers de la ville en bleu sur la carte : on peut leur parler et les emmener. Commissariats : arrivée dans la rue, entrée quand le jeu a un intérieur.
+- Moins de travail par image sur toutes les cartes quand « Diagnostic des crashs GPU » est allumé : le moteur n'écrit plus un texte pour chaque objet dessiné et regroupe de nouveau ses barrières. Le rapport de crash reste, sans le nom du programme de chaque dessin. Mesuré hors du jeu (11 000 dessins) : de 4,7 à 3,5 ms, contre 2,0 ms éteint.
 - Contrôlé hors du jeu, pas encore en partie.
 
 ## 1.41.0 — Mise à jour depuis l'accueil et bilan de fin de partie
