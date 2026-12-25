@@ -1,10 +1,13 @@
 # Notes de version
 
-## 1.41.0 — Mise à jour depuis l'accueil
+## 1.41.0 — Mise à jour depuis l'accueil et bilan de fin de partie
 
 - Quand une nouvelle version est publiée, l'accueil l'affiche en haut : « Une nouvelle mise à jour est disponible. Voulez-vous la faire ? ». Oui la télécharge avec sa progression, vérifie son empreinte, l'installe et rouvre Nebula. Non laisse la version actuelle jusqu'au prochain démarrage.
 - Nebula s'ouvre sans attendre la réponse d'internet. La fenêtre qui s'affichait avant l'ouverture n'existe plus.
 - Si le téléchargement échoue ou n'est pas complet, rien n'est remplacé et l'accueil le dit.
+- Quand le jeu se ferme, Nebula lit son journal et dit combien de saccades il y a eu, leur cause, et ce qui a fait crasher la partie.
+- S'il connaît une correction, il propose de l'essayer à la partie suivante, puis compare : elle est gardée si elle aide, retirée sinon. Tes réglages ne sont jamais modifiés. Une case permet de le laisser corriger sans demander.
+- Quand aucune correction n'est connue, l'accueil le dit.
 
 ## 1.40.1 — x3 et x4 de nouveau possibles, DLSS 5 corrigé
 

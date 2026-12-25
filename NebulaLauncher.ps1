@@ -1290,6 +1290,198 @@ function Get-LastSessionReport {
     return $report
 }
 
+# --- After each game: what went wrong, one correction tried at the next launch, then checked on that game ---------
+# A correction is only a variable given to the engine for the launch: settings.ini and runtime-config.json are never
+# written. One stutter correction at a time, so the next game tells whether it helped; one that did not is dropped.
+$script:CareFixes = [ordered]@{
+    'reflex-on'       = @{ Title='Reflex sur « Activé » au lieu de « Boost »'; Env=@{ LARP_REFLEX='on' }; Hitch=@('reflex_ms'); Crash=@()
+                           Need={ [string]$script:Ini.reflex -eq 'boost' } }
+    'images-2x'       = @{ Title='Frame Generation à 2x au lieu de 3x ou 4x'; Env=@{ LARP_FRAME_GENERATION='2x'; LARP_MFG_UNLOCKER=$null; NEBULA_MFG_FIXED=$null }; Hitch=@('gpu_wait_ms','present_ms'); Crash=@('gpu','freeze')
+                           Need={ [string]$script:Ini.frame_generator -eq 'dlss' -and ([string]$script:Ini.frame_generation -in @('3x','4x') -or [bool]$script:Config.launch.useMfgUnlocker) -and ($script:HardwareProfile.IsRtx40 -or $script:HardwareProfile.NativeMfg) } }
+    'images-coupees'  = @{ Title='Frame Generation coupée'; Env=@{ LARP_FRAME_GENERATION='off'; LARP_MFG_UNLOCKER=$null; NEBULA_MFG_FIXED=$null }; Hitch=@(); Crash=@('gpu')
+                           Need={ [string]$script:Ini.frame_generation -in @('2x','3x','4x') } }
+    'dessin-prioritaire' = @{ Title='Commandes de dessin prioritaires sur le processeur'; Env=@{ LARP_RECORD_PRIORITY='1' }; Hitch=@('thin_wait_ms','prep_ms'); Crash=@()
+                           Need={ -not [bool]$script:Config.launch.recordPriority -and (Test-EngineFeature 'LARP_RECORD_PRIORITY') } }
+    'shaders-avant'   = @{ Title='Shaders préparés avant de jouer'; Env=@{ LARP_LAZY_PIPELINES='0' }; Hitch=@('pso_wait_ms'); Crash=@()
+                           Need={ [bool]$script:Config.launch.lazyPipelines } }
+    'garde-liste'     = @{ Title='Garde anti-crash du jeu'; Env=@{ LARP_INSTANCE_LIST_GUARD='1' }; Hitch=@(); Crash=@('game')
+                           Need={ -not [bool]$script:Config.launch.instanceListGuard -and (Test-EngineFeature 'LARP_INSTANCE_LIST_GUARD') } }
+    'sans-mods'       = @{ Title='Partie sans aucun mod'; Env=@{ LARP_NO_MODS='1' }; Hitch=@(); Crash=@('mod')
+                           Need={ [bool]$script:LocalSettings.modsEnabled } }
+}
+$script:CareMinutes = 5.0
+$script:CareNote = $null
+
+function Read-CareNote {
+    if ($null -ne $script:CareNote) { return $script:CareNote }
+    $note = [pscustomobject]@{ auto=$false; reviewed=''; launchLog=''; launchIds=@(); said=@(); offer=$null; items=@() }
+    $file = Join-Path $script:AppDataPath 'bilan-parties.json'
+    if (Test-Path -LiteralPath $file -PathType Leaf) {
+        try {
+            $kept = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($name in @('auto','reviewed','launchLog','offer')) { if ($null -ne $kept.$name) { $note.$name = $kept.$name } }
+            foreach ($name in @('launchIds','said','items')) { $note.$name = @($kept.$name | Where-Object { $null -ne $_ }) }
+        } catch { Write-NebulaLog ('Bilan des parties illisible, repris à zéro : ' + $_.Exception.Message) }
+    }
+    $note.items = @($note.items | Where-Object { $script:CareFixes.Contains([string]$_.id) })
+    $script:CareNote = $note
+    return $note
+}
+function Save-CareNote { try { Save-Json (Join-Path $script:AppDataPath 'bilan-parties.json') $script:CareNote } catch { Write-NebulaLog ('Bilan des parties non enregistré : ' + $_.Exception.Message) } }
+
+# The corrections of the next launch: those on trial or kept that the settings still call for.
+function Get-CareActive {
+    $note = Read-CareNote
+    return @($note.items | Where-Object { $_.state -in @('trial','kept') -and (& $script:CareFixes[[string]$_.id].Need) })
+}
+
+# The correction to try for these causes, the first one neither in use, nor found useless, nor refused this week.
+function Find-CareFix([string]$Kind,[string[]]$Causes) {
+    $note = Read-CareNote
+    foreach ($cause in $Causes) {
+        foreach ($id in $script:CareFixes.Keys) {
+            $fix = $script:CareFixes[$id]
+            if (@($fix[$Kind]) -notcontains $cause) { continue }
+            $was = @($note.items | Where-Object { $_.id -eq $id })[0]
+            if ($null -ne $was -and ($was.state -ne 'refused' -or [DateTime]$was.at -gt (Get-Date).AddDays(-7))) { continue }
+            if (& $fix.Need) { return [pscustomobject]@{ id=$id; kind=$Kind; cause=$cause } }
+        }
+    }
+    return $null
+}
+
+function Add-CareItem($Offer,[string]$State) {
+    $note = Read-CareNote
+    $note.items = @($note.items | Where-Object { $_.id -ne $Offer.id }) + [pscustomobject]@{ id=[string]$Offer.id; kind=[string]$Offer.kind; cause=[string]$Offer.cause; state=$State; before=$Offer.before; fps=$Offer.fps; after=$null; games=0; at=(Get-Date).ToString('o') }
+    $note.offer = $null; Save-CareNote
+    Write-NebulaLog ('Bilan des parties : ' + $script:CareFixes[[string]$Offer.id].Title + ' -> ' + $State)
+}
+
+# Reads the last game once: checks the correction it was played with, then looks for the next one.
+function Update-CareReview($Session) {
+    $note = Read-CareNote
+    if ((Get-GameProcess).Count -gt 0) { return }
+    $log = Get-ChildItem -LiteralPath $script:LogPath -Filter 'vodka-*.stderr.log' -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($null -eq $log -or $note.reviewed -eq $log.Name) { return }
+    $crash = $null
+    $all = Get-RecentLogCrashes
+    if ($all.Count -gt 0 -and $all[$all.Count - 1].When -eq $log.LastWriteTime) { $crash = $all[$all.Count - 1] }
+    $minutes = 0.0; $total = 0; $rate = 0.0; $fps = 0.0; $causes = @()
+    if ($null -ne $Session -and $Session.When -eq $log.LastWriteTime) {
+        $minutes = [double]$Session.PlayMinutes; $fps = [double]$Session.AvgFps
+        foreach ($k in $Session.PlayCauses.Keys) { $total += [int]$Session.PlayCauses[$k] }
+        if ($minutes -gt 0) { $rate = [Math]::Round($total / $minutes,1) }
+        $causes = @($Session.PlayCauses.GetEnumerator() | Where-Object { $_.Key -ne 'other' -and $_.Value -ge 20 -and $_.Value -ge 0.25 * $total } | Sort-Object Value -Descending | ForEach-Object { [string]$_.Key })
+    }
+    $said = New-Object 'System.Collections.Generic.List[string]'
+    $played = @(); if ([string]$note.launchLog -eq $log.Name) { $played = @($note.launchIds) }
+    foreach ($item in @($note.items | Where-Object { $_.state -eq 'trial' -and $played -contains $_.id })) {
+        $title = $script:CareFixes[[string]$item.id].Title
+        if ($item.kind -eq 'Crash') {
+            if ($null -ne $crash -and $crash.Cause -eq $item.cause) { $item.state = 'useless'; [void]$said.Add($title + ' : le même crash est revenu, correction retirée.') }
+            elseif ($null -eq $crash -and $minutes -ge 10) {
+                $item.games = [int]$item.games + 1
+                if ($item.games -ge 3) { $item.state = 'kept'; [void]$said.Add($title + ' : 3 parties sans ce crash, correction gardée.') }
+                else { [void]$said.Add($title + ' : ' + $item.games + ' partie(s) sans ce crash. Il en faut 3 pour la garder.') }
+            }
+        } elseif ($null -ne $crash) { [void]$said.Add($title + ' : la partie a crashé, essai à refaire.') }
+        elseif ($minutes -lt $script:CareMinutes) { [void]$said.Add($title + ' : partie trop courte pour juger, essai à refaire.') }
+        else {
+            $item.after = $rate
+            $figures = ('{0:0.#} saccades par minute avant, {1:0.#} après ; {2:0} vraies images par seconde avant, {3:0} après' -f [double]$item.before,$rate,[double]$item.fps,$fps)
+            # Two games are never the same drive: only a clear change counts, and not one paid for in frames.
+            if ($rate -le 0.7 * [double]$item.before -and $fps -ge 0.9 * [double]$item.fps) { $item.state = 'kept'; [void]$said.Add($title + ' : ça aide (' + $figures + '), correction gardée.') }
+            else { $item.state = 'useless'; [void]$said.Add($title + ' : ça n''aide pas (' + $figures + '), correction retirée.') }
+        }
+    }
+    $note.offer = $null; $offer = $null
+    if ($null -ne $crash) {
+        # The driver setting is a repair of its own, with its button on this page: it comes before any trial.
+        if ($crash.Cause -eq 'gpu' -and (Get-ShaderHeapState) -eq 'missing') { [void]$said.Add('Le réglage NVIDIA anti-crash a disparu : remets-le avec le bouton plus bas, avant d''essayer autre chose.') }
+        elseif ($crash.Cause -eq 'memory-lock' -and [string]$script:VodkaVersion -like '1.*') { [void]$said.Add('Le moteur installé maintenant corrige cette cause.') }
+        else { $offer = Find-CareFix 'Crash' @([string]$crash.Cause) }
+        if ($null -eq $offer -and $said.Count -eq 0) { [void]$said.Add('Pas de correction automatique connue pour ce crash. Sa cause est détaillée plus bas.') }
+    } elseif ($minutes -ge $script:CareMinutes -and $rate -ge 1 -and @($note.items | Where-Object { $_.kind -eq 'Hitch' -and $_.state -eq 'trial' }).Count -eq 0) {
+        $offer = Find-CareFix 'Hitch' $causes
+        if ($null -eq $offer -and $causes.Count -gt 0) { [void]$said.Add($(if (@($note.items | Where-Object { $_.kind -eq 'Hitch' -and $_.cause -eq $causes[0] }).Count -gt 0) { 'Pas d''autre correction à essayer pour cette cause.' } else { 'Pas de correction automatique pour cette cause. ' + $script:HitchCauseText[$causes[0]][2] })) }
+    }
+    if ($null -ne $offer) { $offer | Add-Member -NotePropertyName before -NotePropertyValue $rate; $offer | Add-Member -NotePropertyName fps -NotePropertyValue $fps }
+    $head = $(if ($null -ne $crash) { 'Ta dernière partie a crashé : ' + $(switch ($crash.Cause) { 'gpu' { 'la carte graphique ou son pilote a cessé de répondre.' } 'freeze' { 'le jeu est resté bloqué trop longtemps.' } 'mod' { 'un mod est en cause (' + $crash.Mod + ').' } 'game' { 'l''erreur vient du code du jeu.' } 'memory-lock' { 'le ray tracing du moteur a ouvert une donnée disparue.' } default { 'l''erreur vient de ' + $crash.Module + '.' } }) }
+              elseif ($minutes -lt $script:CareMinutes) { '' }
+              elseif ($rate -lt 1) { 'Ta dernière partie était propre : ' + $total + ' saccades en ' + [Math]::Round($minutes) + ' minutes de jeu.' }
+              else { 'Ta dernière partie : ' + $total + ' saccades en ' + [Math]::Round($minutes) + ' minutes de jeu, à ' + [Math]::Round($fps) + ' vraies images par seconde' + $(if ($causes.Count -gt 0) { ', surtout à cause de : ' + $script:HitchCauseText[$causes[0]][0] + '.' } else { ', sans cause principale.' }) })
+    $note.said = @(@($head) + @($said) | Where-Object { $_ }); $note.reviewed = $log.Name; $note.offer = $offer
+    Save-CareNote
+    foreach ($line in $note.said) { Write-NebulaLog ('Bilan de la partie : ' + $line) }
+    if ($null -ne $offer -and [bool]$note.auto) { Add-CareItem $offer 'trial' }
+}
+
+function Show-CareCard {
+    if ($null -eq $script:CareHost) { return }
+    $script:CareHost.Children.Clear()
+    $note = Read-CareNote; $active = Get-CareActive
+    if (@($note.said).Count -eq 0 -and $null -eq $note.offer -and @($active).Count -eq 0) { return }
+    $p=Panel 18 '#8B6CFF'; $s=New-Object System.Windows.Controls.StackPanel
+    $lines=@($note.said)
+    [void]$s.Children.Add((Txt $(if ($lines.Count -gt 0) { $lines[0] } else { 'Corrections de Nebula' }) 16 '#FFFFFF' 'SemiBold'))
+    foreach ($line in @($lines | Select-Object -Skip 1)) { $t=Txt $line 13 '#D8E0E9'; $t.TextWrapping='Wrap'; $t.Margin=[System.Windows.Thickness]::new(0,4,0,0); [void]$s.Children.Add($t) }
+    if ($null -ne $note.offer) {
+        $t=Txt ('Essayer à la prochaine partie : ' + $script:CareFixes[[string]$note.offer.id].Title + ' ?') 14 '#FFFFFF' 'SemiBold'; $t.TextWrapping='Wrap'; $t.Margin=[System.Windows.Thickness]::new(0,12,0,0); [void]$s.Children.Add($t)
+        $t=Txt 'Tes réglages ne sont pas modifiés. Nebula compare ensuite les deux parties et retire la correction si elle n''aide pas. Pendant l''essai, cette option ne bouge pas dans F10.' 12 '#A0ADBF'; $t.TextWrapping='Wrap'; $t.Margin=[System.Windows.Thickness]::new(0,3,0,10); [void]$s.Children.Add($t)
+        $row=New-Object System.Windows.Controls.StackPanel; $row.Orientation='Horizontal'
+        $yes=Button 'Oui' { Add-CareItem (Read-CareNote).offer 'trial'; Show-CareCard } $true; $yes.Margin=[System.Windows.Thickness]::new(0,0,8,0); $yes.Padding=[System.Windows.Thickness]::new(28,9,28,9)
+        $no=Button 'Non' { Add-CareItem (Read-CareNote).offer 'refused'; Show-CareCard }; $no.Margin=[System.Windows.Thickness]::new(0); $no.Padding=[System.Windows.Thickness]::new(24,9,24,9)
+        [void]$row.Children.Add($yes); [void]$row.Children.Add($no); [void]$s.Children.Add($row)
+    }
+    foreach ($item in @($active)) {
+        $line=New-Object System.Windows.Controls.DockPanel; $line.Margin=[System.Windows.Thickness]::new(0,12,0,0)
+        $id=[string]$item.id
+        $off=Button 'Retirer' ({ Remove-CareItem $id }.GetNewClosure()); $off.Margin=[System.Windows.Thickness]::new(12,0,0,0); $off.Padding=[System.Windows.Thickness]::new(16,6,16,6); [System.Windows.Controls.DockPanel]::SetDock($off,'Right'); [void]$line.Children.Add($off)
+        $t=Txt ($script:CareFixes[$id].Title + $(if ($item.state -eq 'kept') { ' : gardée, active à chaque partie.' } else { ' : à l''essai à la prochaine partie.' })) 13 '#C4B0FF' 'SemiBold'; $t.VerticalAlignment='Center'; $t.TextWrapping='Wrap'; [void]$line.Children.Add($t)
+        [void]$s.Children.Add($line)
+    }
+    $auto=New-Object System.Windows.Controls.CheckBox; $auto.Content='Corriger tout seul, sans me demander'; $auto.IsChecked=[bool]$note.auto; $auto.Margin=[System.Windows.Thickness]::new(0,14,0,0); $auto.FontSize=13
+    $auto.Foreground=[System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(216,224,233))
+    $auto.Add_Click({ param($sender,$e) $n=Read-CareNote; $n.auto=[bool]$sender.IsChecked; if ($n.auto -and $null -ne $n.offer) { Add-CareItem $n.offer 'trial' } else { Save-CareNote }; Show-CareCard })
+    [void]$s.Children.Add($auto)
+    $p.Child=$s; [void]$script:CareHost.Children.Add($p)
+}
+function Remove-CareItem([string]$Id) {
+    foreach ($item in @((Read-CareNote).items | Where-Object { $_.id -eq $Id })) { $item.state='refused'; $item.at=(Get-Date).ToString('o') }
+    Save-CareNote; Show-CareCard
+}
+
+# What the launch adds for the corrections in use, and the note of which ones this game is played with.
+function Add-CareEnvironment($Environment,[string]$LogName) {
+    $active = @(Get-CareActive); $note = Read-CareNote
+    foreach ($item in $active) {
+        $fix = $script:CareFixes[[string]$item.id]
+        foreach ($name in $fix.Env.Keys) { $Environment[$name] = $fix.Env[$name] }
+        Write-NebulaLog ('Correction de Nebula pour cette partie : ' + $fix.Title)
+    }
+    $note.launchLog = $LogName; $note.launchIds = @($active | ForEach-Object { [string]$_.id }); $note.offer = $null
+    Save-CareNote
+}
+
+# Once the game Nebula started has ended, its window comes back with the review of that game.
+function Start-CareWatch($Process) {
+    if ($null -ne $script:CareTimer) { $script:CareTimer.Stop() }
+    $script:CareProcess = $Process
+    $script:CareTimer = New-Object System.Windows.Threading.DispatcherTimer; $script:CareTimer.Interval = [TimeSpan]::FromSeconds(3)
+    $script:CareTimer.Add_Tick({
+        try {
+            if ($null -ne $script:CareProcess -and -not $script:CareProcess.HasExited) { return }
+            if ((Get-GameProcess).Count -gt 0) { return }
+            $script:CareTimer.Stop(); $script:CareProcess = $null
+            try { Set-NebulaCardUse $false } catch { }
+            if ([string]$script:Window.WindowState -eq 'Minimized') { $script:Window.WindowState = 'Normal' }
+            Set-Page 'home'
+        } catch { $script:CareTimer.Stop(); Write-NebulaLog ('Bilan de la partie impossible : ' + $_.Exception.Message) }
+    })
+    $script:CareTimer.Start()
+}
+$script:CareHost=$null; $script:CareTimer=$null; $script:CareProcess=$null
+
 $script:HitchCauseText = @{
     present_ms   = @('Affichage','l''image attend son tour pour l''écran (V-Sync, Frame Generation, rythme de l''écran)','Une limite de FPS un peu sous la fréquence de l''écran ou G-Sync aide; ce n''est pas une question de VRAM.')
     thin_wait_ms = @('Commandes de dessin','le processeur traduit les commandes du jeu pour la carte, et l''image les attend','Plus il y a d''objets, plus c''est long : foule et trafic plus bas, et pas de programme lourd ouvert pendant le jeu.')
@@ -1421,6 +1613,7 @@ function Read-LastSessionReport($log) {
     $causeKeys = @('present_ms','thin_wait_ms','prep_ms','gpu_wait_ms','reflex_ms','pso_wait_ms','copies_ms','heapfeed_ms')
     $causeCount = @{}; $causeMs = @{}; foreach ($k in $causeKeys + @('other')) { $causeCount[$k] = 0; $causeMs[$k] = 0.0 }
     $estGb = 0.0
+    $playMinutes = 0.0; $playAt = [DateTime]::MinValue; $playCount = @{}; foreach ($k in $causeCount.Keys) { $playCount[$k] = 0 }
     $slowLists = 0; $slowWork = 0.0; $slowQueue = 0.0; $slowIdle = 0.0
     $logLines = New-Object 'System.Collections.Generic.List[string]'
     $fs = [IO.FileStream]::new($log.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
@@ -1428,13 +1621,17 @@ function Read-LastSessionReport($log) {
     foreach ($raw in $logLines) {
         if ($raw.IndexOf('larp_gpu::',[StringComparison]::Ordinal) -lt 0) { continue }
         $line = $raw -replace "`e\[[0-9;]*m",''
-        if ($line -match 'larp_gpu::host: ([0-9.]+) fps, [0-9.]+ ms/frame \(([0-9.]+) ms preparing' -and $line -notmatch ', \d{1,3} draws/frame') { [void]($line -match 'larp_gpu::host: ([0-9.]+) fps, [0-9.]+ ms/frame \(([0-9.]+) ms preparing'); [void]$fps.Add([double]::Parse($Matches[1],$inv)); [void]$prep.Add([double]::Parse($Matches[2],$inv)) }
+        if ($line -match 'larp_gpu::host: ([0-9.]+) fps, [0-9.]+ ms/frame \(([0-9.]+) ms preparing' -and $line -notmatch ', \d{1,3} draws/frame') { [void]($line -match 'larp_gpu::host: ([0-9.]+) fps, [0-9.]+ ms/frame \(([0-9.]+) ms preparing'); [void]$fps.Add([double]::Parse($Matches[1],$inv)); [void]$prep.Add([double]::Parse($Matches[2],$inv))
+            if ($line -match '(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)') { $at = [DateTime]::ParseExact($Matches[1],'yyyy-MM-ddTHH:mm:ss',$inv); $gap = ($at - $playAt).TotalSeconds; if ($gap -gt 0 -and $gap -le 30) { $playMinutes += $gap / 60 }; $playAt = $at }
+        }
         elseif ($line -match 'hitch: .*gpu_wait_ms=([0-9.]+)') {
             $hitches++; [void]$gpuWait.Add([double]::Parse($Matches[1],$inv))
             # The part of the late frame that took longest is its cause (the engine logs each part in ms).
             $top = 'other'; $topMs = 5.0
             foreach ($k in $causeKeys) { if ($line -match (' ' + $k + '=([0-9.]+)')) { $v = [double]::Parse($Matches[1],$inv); if ($v -gt $topMs) { $top = $k; $topMs = $v } } }
             $causeCount[$top]++
+            # Menus and loading draw next to nothing: their late frames are no stutter in the game.
+            if ($line -notmatch ' draws=\d{1,3} ') { $playCount[$top]++ }
             if ($line -match 'dt_ms=([0-9.]+)') { $causeMs[$top] += [double]::Parse($Matches[1],$inv) }
         }
         elseif ($line -match 'translate_overlap_us=(\d+) .*uncovered_us=(\d+) queue_overlap_us=(\d+)') {
@@ -1495,7 +1692,7 @@ function Read-LastSessionReport($log) {
     } catch { }
     if ($texture -eq 'default') { $texture = 'full' }
     $script:SessionHitchCauses = $causes
-    return [pscustomobject]@{ When=$log.LastWriteTime; AvgFps=[Math]::Round($avg,1); HitchCauses=$causes; EstGb=$estGb; Texture=$texture; LowFps=[Math]::Round($low,1); PrepMs=[Math]::Round($prepMs,1); GpuWaitMs=[Math]::Round($waitMs,1); Hitches=$hitches; CardMb=$cardMb; BudgetMb=$budgetMb; Verdict=$verdict; Tips=$tips; NrDropped=$nrDropped; Generated=$maxGenerated }
+    return [pscustomobject]@{ When=$log.LastWriteTime; AvgFps=[Math]::Round($avg,1); HitchCauses=$causes; EstGb=$estGb; Texture=$texture; LowFps=[Math]::Round($low,1); PrepMs=[Math]::Round($prepMs,1); GpuWaitMs=[Math]::Round($waitMs,1); Hitches=$hitches; CardMb=$cardMb; BudgetMb=$budgetMb; Verdict=$verdict; Tips=$tips; NrDropped=$nrDropped; Generated=$maxGenerated; PlayMinutes=[Math]::Round($playMinutes,1); PlayCauses=$playCount }
 }
 
 # The monitor's own (preferred) mode from its EDID, next to the mode Windows uses now.
@@ -3159,6 +3356,8 @@ function Page-Home {
     $script:HeroHost.Height=$(if ($null -ne $session) { 640 } else { 560 }); $script:HeroHost.ClipToBounds=$true
     [void]$script:HeroHost.Children.Add((New-CinematicBackdrop $session))
     $script:UpdateHost=New-Object System.Windows.Controls.StackPanel; $script:UpdateHost.VerticalAlignment='Top'; $script:UpdateHost.Margin=[System.Windows.Thickness]::new(30,58,30,0); [void]$script:HeroHost.Children.Add($script:UpdateHost); Show-UpdateBanner
+    try { Update-CareReview $session } catch { Write-NebulaLog ('Bilan de la partie impossible : ' + $_.Exception.Message) }
+    $script:CareHost=New-Object System.Windows.Controls.StackPanel; $script:CareHost.Margin=[System.Windows.Thickness]::new(0,14,0,0); [void]$script:Stack.Children.Add($script:CareHost); Show-CareCard
     $script:HogHost=New-Object System.Windows.Controls.StackPanel; $script:HogHost.Margin=[System.Windows.Thickness]::new(0,14,0,0); [void]$script:Stack.Children.Add($script:HogHost); Show-CpuHogs; Start-CpuHogCheck
     # Simple mode: three plain choices; each opens GRAPHIQUES with the values selected, nothing is written before « Appliquer ».
     $simple=Panel 18; $simple.Background=[System.Windows.Media.Brushes]::Transparent; $simple.BorderThickness=[System.Windows.Thickness]::new(0); $simple.Padding=[System.Windows.Thickness]::new(0,8,0,8); $sv=New-Object System.Windows.Controls.StackPanel
@@ -4772,6 +4971,8 @@ function Start-GameDirect {
     if($legacy.Notes.Count -gt 0){ Write-NebulaLog ('Conversion Nebula au lancement : ' + ($legacy.Notes -join ' | ')) }
     $guards=Get-EngineProtections ([string]$script:HardwareProfile.GpuName)
     foreach($key in $guards.Keys){ if($null -eq $environment[$key] -and $null -eq [Environment]::GetEnvironmentVariable($key,'Process')){ $environment[$key]=$guards[$key]; Write-NebulaLog ('Protection Nebula ajoutée au moteur : ' + $key + '=' + $guards[$key]) } }
+    $stamp=Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+    try { Add-CareEnvironment $environment "vodka-$stamp.stderr.log" } catch { Write-NebulaLog ('Corrections non ajoutées : ' + $_.Exception.Message) }
     $oldEnvironment=@{}
     foreach($key in $environment.Keys) {
         $oldEnvironment[$key]=[Environment]::GetEnvironmentVariable($key,'Process')
@@ -4782,7 +4983,6 @@ function Start-GameDirect {
             else{[Environment]::SetEnvironmentVariable($key,[string]$environment[$key],'Process')}
         }
         New-Item -ItemType Directory -Path $script:LogPath -Force | Out-Null
-        $stamp=Get-Date -Format 'yyyyMMdd-HHmmss-fff'
         $outLog=Join-Path $script:LogPath "vodka-$stamp.stdout.log"
         $errLog=Join-Path $script:LogPath "vodka-$stamp.stderr.log"
         $arguments='run "' + $script:GameExe + '" --execute --console ' + [string]$launch.console
@@ -4804,6 +5004,7 @@ function Start-GameDirect {
         }
         Write-NebulaLog ("Lancement Nebula Engine PID {0} console={1} rt={2} priorité={3} upscaler={4} mode={5} fg={6}" -f $process.Id,[string]$launch.console,$environment.LARP_RT,$priority,[string]$ini.upscaler,[string]$ini.upscaler_mode,[string]$ini.frame_generation)
         if($priorityNote){ Write-NebulaLog ($priorityNote.Trim()) }
+        try { Start-CareWatch $process } catch { Write-NebulaLog ('Bilan de fin de partie non armé : ' + $_.Exception.Message) }
         if($launch.fpsCounter){ try { Start-FpsCounter $process $errLog } catch { Write-NebulaLog ('Compteur FPS non démarré : ' + $_.Exception.Message) } }
         try { Set-NebulaCardUse $true } catch { }
         try { Compress-NebulaMemory } catch { }
