@@ -71,7 +71,7 @@ page("index.html","Nebula Launcher, le launcher qui règle ton jeu pour ton PC",
     <h1>Ton jeu, réglé pour ton PC.</h1>
     <p class="suite">Nebula reconnaît ta carte graphique, prépare les bons réglages et garde une copie de tes fichiers avant d'y toucher.</p>
     <div data-bouton>{SECOURS}</div>
-    <p class="infos"><span>Version <span data-version>1.41.0</span></span><span>Un seul fichier</span><a data-depot="" data-ouvert hidden>Code source public</a></p>
+    <p class="infos"><span>Version <span data-version>1.42.0</span></span><span>Un seul fichier</span><a data-depot="" data-ouvert hidden>Code source public</a></p>
   </div>
   <div class="scene"><div class="objet"><div class="flotte">
     <div class="lueur"></div><div class="ombres"></div>
@@ -114,7 +114,7 @@ page("index.html","Nebula Launcher, le launcher qui règle ton jeu pour ton PC",
 
 <section class="fin"><div class="zone"><img src="assets/embleme.webp" width="512" height="512" loading="lazy" alt=""><div><h2>Installe Nebula, puis joue.</h2><div data-bouton>{SECOURS}</div></div></div></section>
 ''',f'''
-<script type="application/ld+json">{{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Nebula Launcher","operatingSystem":"Windows","applicationCategory":"UtilitiesApplication","softwareVersion":"1.41.0","url":"{URL}","image":"{URL}assets/partage.jpg"}}</script>''')
+<script type="application/ld+json">{{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Nebula Launcher","operatingSystem":"Windows","applicationCategory":"UtilitiesApplication","softwareVersion":"1.42.0","url":"{URL}","image":"{URL}assets/partage.jpg"}}</script>''')
 postes=[("Moteur graphique","Rendu, traduction de shaders, mémoire vidéo et fluidité.","Rust, Direct3D 12, HLSL"),
 ("Menu Zenix","Nouvelles pages, stabilité et outils pour le mode histoire.","C++, Windows"),
 ("Launcher","Interface, détection du matériel, installation et mises à jour.","PowerShell, WPF, C#"),
